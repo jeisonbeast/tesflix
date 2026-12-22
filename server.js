@@ -71,6 +71,8 @@ import * as warm from './lib/warm.js';
 import * as scores from './lib/scores.js';
 import * as devbrowse from './lib/devbrowse.js';
 import * as invites from './lib/invites.js';
+import * as personLimits from './lib/limits.js';
+import * as brand from './lib/brand.js';
 
 // The last 50 warnings and errors, for Settings → Diagnostics (the container log has them
 // all). Links are cut to their host: they can carry tokens and IPTV passwords.
@@ -124,7 +126,7 @@ app.use('/api', (req, res, next) => {
   };
   next();
 }); // (a page left open across an update sees it has an old copy of the app: public/core.js)
-app.use((req, res, next) => req.path === '/api/pc/games' || req.path === '/api/car/front' || req.path === '/api/car/state' ? next() : smallJson(req, res, next)); // the games list, a rear screen's list of songs, and a screen's report (its music queue) have their own limits
+app.use((req, res, next) => req.path === '/api/pc/games' || req.path === '/api/car/front' || req.path === '/api/car/state' || req.path === '/api/admin/brand/logo' ? next() : smallJson(req, res, next)); // the games list, a rear screen's list of songs, and a screen's report (its music queue) have their own limits
 // Changes to sources, libraries, access, friends, YouTube or games: screens and phones refresh.
 const SETTINGS_POST = /^\/api\/(sources\/[^/]+(\/(libraries|refresh|remove|streams\/remove))?|plex\/link|access\/\w+|friends\/[^/]+(\/decline)?|yt\/(signout|enable|music)|twitch\/(enable|signout)|ytv\/signout|stremio\/(signout|server|friend-torrents)|pins|xbox\/signout|gfn\/signout|games\/(ps\/register|ps\/[^/]+\/remove|link|pc\/[^/]+\/remove)|pc\/(games|remove))$/;
 // Whose screens a change reaches. A person's own sign-ins, pins and sources are theirs alone, the owner's included.
@@ -355,6 +357,14 @@ const origin = (req) => settings.publicUrl || `${req.protocol}://${req.get('host
 const hostOf = (req) => settings.publicUrl ? new URL(settings.publicUrl).host : req.get('host');
 const str = (v, max = 2000) => String(v ?? '').trim().slice(0, max);
 
+// This server's own name, colour and logo (lib/brand.js): what the pages people meet before they are in show.
+app.get('/api/brand', (req, res) => { res.set('Cache-Control', 'no-cache').json(brand.shown()); });
+app.get('/brand/logo', (req, res) => {
+  const f = brand.logoFile();
+  if (!f) return res.status(404).type('text/plain').send('Not found');
+  res.set({ 'Content-Type': f.type, 'Cache-Control': req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+  fs.createReadStream(f.path).on('error', () => res.status(404).end()).pipe(res);
+});
 // An invite's own page (invite.html): whoever holds its link accepts it with their Plex account (lib/invites.js).
 invites.mountInvite(app, { wrap, origin, ipOf, changed: () => remote.settingsChanged() });
 
@@ -850,7 +860,7 @@ app.get('/api/session', wrap(async (req, res) => {
   // Where the owner reaches this server (kept for the page a Chrome on the server opens for a friend's advertisements, below).
   if (req.who && req.who.role !== 'friend' && req.protocol === 'https' && HOST_OK.test(String(req.get('host') || '')) && String(req.get('host')).toLowerCase() !== config.get().reachedAt) config.update({ reachedAt: String(req.get('host')).toLowerCase() });
   const w = req.who, s = req.carSession;
-  const out = { authed: true, version: `${VERSION} (${BUILD})`, repo: admin.REPO, role: w.role, testSource: settings.testSource };
+  const out = { authed: true, version: `${VERSION} (${BUILD})`, repo: admin.REPO, custom: admin.CUSTOM, upstream: admin.UPSTREAM, role: w.role, testSource: settings.testSource };
   if (w.role === 'friend') {
     const f = friends.get(w.uid) || {};
     out.friend = { state: req.friendState, name: f.title || f.username || '', thumb: f.thumb ? '/api/avatar?u=' + encodeURIComponent(f.thumb) : '' };
@@ -1126,7 +1136,7 @@ const adminOnly = (fn) => wrap(async (req, res) => {
 });
 admin.mount(app, { adminOnly, version: VERSION, build: BUILD, active: () => active, streams: () => [...streams], str });
 // Access: who may sign in, invites by email and Live TV for everyone (lib/invites.js, lib/access.js).
-invites.mountAdmin(app, { adminOnly, origin, signOut: (uid) => remote.forgetCarsOf(uid), changed: () => remote.settingsChanged() });
+invites.mountAdmin(app, { adminOnly, origin, signOut: (uid) => remote.forgetCarsOf(uid), changed: () => remote.settingsChanged(), bigJson: express.json({ limit: '600kb' }) });
 app.post('/api/client-error', (req, res) => {
   const b = req.body || {};
   log.problem({ svc: 'page', op: 'script error', error: str(b.msg, 300), where: str(b.at, 120), page: str(b.page, 60), build: str(b.build, 12), car: String(req.get('x-tc-car') || '').slice(0, 12) });
@@ -1955,7 +1965,7 @@ app.get('/api/src/:sk/item/:id', (req, res, next) => {
 });
 app.get('/api/src/:sk/next/:id', (req, res, next) => (WEB.has(req.params.sk) ? res.json({ next: null }) : next()));
 app.post('/api/src/:sk/progress', (req, res, next) => (WEB.has(req.params.sk) ? res.status(204).end() : next()));
-app.get('/api/src/:sk/item/:id', wrap(async (req, res) => res.json(await sources.item(sk(req), req.params.id, { maxHeight: LEVEL_OK(req.query.q), play: req.query.q !== undefined, at: Math.max(0, Number(req.query.at) || 0) })))); // (q: asked by the player, which needs what will play; at: what was on then, for a live channel with a guide)
+app.get('/api/src/:sk/item/:id', wrap(async (req, res) => res.json(await sources.item(sk(req), req.params.id, { maxHeight: Math.min(LEVEL_OK(req.query.q), capFor(req).maxHeight), play: req.query.q !== undefined, at: Math.max(0, Number(req.query.at) || 0) })))); // (q: asked by the player, which needs what will play; at: what was on then, for a live channel with a guide)
 // Look up YouTube videos ahead of a tap (the top of a feed, a card being touched).
 app.post('/api/yt/warm', (req, res) => { const b = req.body || {}; youtube.warm((Array.isArray(b.ids) ? b.ids : []).slice(0, 4).map(String), LEVEL_OK(b.q)); res.status(204).end(); });
 app.get('/api/src/:sk/music/:key', wrap(async (req, res) => res.json(await sources.musicHome(sk(req), req.params.key))));
@@ -2183,14 +2193,27 @@ const streams = new Set(); // what's playing: {stop}
 // it lets go of the old: wait that moment (the front and the rear changing at once, a quick run through channels) before
 // saying no. Taken: an entry among the videos playing (`fields` with it: the admin's Live view, and its `stop`), counted
 // until its `free()`. Null when there was no room (answered: 503) or the request went.
+// A month's data used up (lib/limits.js): nothing new starts playing for that person until the month turns. What is
+// already playing goes on to its end, and browsing goes on. Asked before anything is fetched for the video, so a
+// provider's stream isn't opened for nothing. True: the request was answered (403).
+function outOfData(res, me = who.ctx()) {
+  if (me.role !== 'friend') return false;
+  const cap = personLimits.of(me.uid).bytes;
+  if (!Number.isFinite(cap) || ((friends.usage(me.uid) || {}).month || 0) < cap) return false;
+  res.status(403).json({ error: 'You have used this month’s data on this TesFlix. It starts again on the 1st.', code: 'DATA_CAP' });
+  return true;
+}
 async function takeRoom(req, res, fields) {
   const me = who.ctx();
   const mine = () => [...streams].filter(e => e.uid === me.uid).length;
-  const room = () => friends.roomFor(active, mine(), me.role === 'friend', settings.maxStreams, settings.friendStreams);
+  // What the owner set for this person on the admin page (lib/limits.js), else the container's MAX_STREAMS and FRIEND_STREAMS.
+  const lim = me.role === 'friend' ? personLimits.of(me.uid) : null, most = personLimits.total();
+  if (outOfData(res, me)) return null;
+  const room = () => friends.roomFor(active, mine(), me.role === 'friend', most, lim ? lim.streams : Infinity);
   for (let i = 0; i < 12 && !room() && !res.destroyed; i++) await new Promise(r => setTimeout(r, 250));
   if (res.destroyed) return null;
   if (!room()) {
-    res.status(503).json({ error: active >= settings.maxStreams ? 'Too many videos are playing. Stop one and try again.' : 'You have as many videos playing as one person can. Stop one and try again.', code: 'BUSY' });
+    res.status(503).json({ error: active >= most ? 'Too many videos are playing. Stop one and try again.' : 'You have as many videos playing as one person can. Stop one and try again.', code: 'BUSY' });
     return null;
   }
   active++;
@@ -2331,7 +2354,10 @@ process.on('unhandledRejection', (err) => console.error('Unhandled:', err && err
 process.on('uncaughtException', (err) => { console.error('Crashed:', err && err.stack || err); shutdown('crash', 1); });
 
 const startOf = (req) => Math.max(0, Number(req.query.t) || 0);
-const limits = (req) => ({ ...limitsFor(Number(req.query.q) || 0, settings), encoder: settings.encoder });
+// The picture a request may be sent: the size its screen asked for (q), under the server's own (MAX_HEIGHT, MAX_VIDEO_KBPS)
+// and, for a friend, under the size the owner set for them (lib/limits.js).
+const capFor = (req) => { const w = req.who || who.ctx(); return w.role === 'friend' ? limitsFor(personLimits.of(w.uid).height, settings) : settings; };
+const limits = (req) => ({ ...limitsFor(Number(req.query.q) || 0, capFor(req)), encoder: settings.encoder });
 
 app.get('/api/stream/test', (req, res) => {
   if (!settings.testSource) return res.status(404).end();
@@ -2347,6 +2373,7 @@ app.get('/api/stream/test', (req, res) => {
 
 app.get('/api/stream/:sk/:id', wrap((req, res) => streamRoute(req, res)));
 async function streamRoute(req, res) {
+  if (outOfData(res)) return; // (whichever service the video is from)
   if (req.params.sk === 'netflix') return netflix.streamFilm(req, res);
   if (WEB.has(req.params.sk)) return WEB.get(req.params.sk).streamFilm(req, res);
   if (req.params.sk === 'ytv') return ytvplay.stream(req, res, req.params.id);

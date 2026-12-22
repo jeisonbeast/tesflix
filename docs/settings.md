@@ -140,7 +140,7 @@ Diagnostics tests the one in use and, if it fails, names the ones that work; the
 
 ## Access, invites and Live TV for everyone
 
-On the admin page (`/admin` → **Access**, owners only). Nothing here needs a setting on the container.
+On the admin page (`/admin` → **Access**, owners only): who may sign in, invites and the mail server, limits, Live TV sharing and branding. Nothing here needs a setting on the container.
 
 ### Who may sign in
 
@@ -182,14 +182,45 @@ Invites are sent through an SMTP server you name: your mail provider’s, or a r
 
 **Send a test** sends one message and says what the mail server answered. The password is kept in `/config/tesflix.json` and is never shown again or sent to the page.
 
-### Live TV for everyone
+### Limits
 
-Switch on any of your own Live TV sources and everyone who signs in gets it, beside the Live TV they add themselves.
+How much each person may use. One line for everyone, and a line of their own for anyone it should differ for (**Change** beside their name). A change holds from the next video on; nothing needs a restart.
 
+| Limit | What it does |
+|---|---|
+| Whole server, at once | Videos playing at once for everybody together. Not set: `MAX_STREAMS`. |
+| Each person, at once | Videos one person may have at once. Not set: `FRIEND_STREAMS`. |
+| Best picture | The tallest picture a person is sent: 1080p, 720p, 480p or 360p. Not set: `MAX_HEIGHT`. |
+| Data a month | Everything this server sends a person in a calendar month. |
+
+- Each person’s row shows what they have used this month beside their limit.
+- **Out of data**, a person can still browse and what is playing goes on to its end, but nothing new plays until the 1st.
+- **Best picture** holds for what the server sends through its own player: Plex, Jellyfin, Live TV and YouTube. A file the vehicle can play as it is, at or under that size, still goes as it is. A service played from its own web page (Netflix and the like) is recorded at the server’s size.
+- You, the owner, have no limit but the whole server’s.
+
+### Live TV sharing
+
+Give people one of your own Live TV sources, beside the Live TV they add themselves.
+
+- **Only me**, **Everyone**, or **Chosen people**: pick who gets it from the people who have a place here.
+- **All of it**, or **some channel groups**: with groups chosen, a person gets the live channels in those groups and nothing else of the source, not its other channels and not its films or series. A channel outside them isn’t there for that person at all.
 - It stays yours: nobody else can rename, refresh or remove it, and nobody is shown its address or login.
 - Each person keeps their own favourites, their own Recent and where they left a film.
 - Each person watching uses one of your provider’s streams. Most plans allow one or two at a time.
-- Switched off, it is gone from everyone else at once.
+- Shared no more, it is gone from everyone else at once.
+
+### Branding
+
+Your own name, colour and logo for this server.
+
+- **Where it shows:** the sign-in screen, the phone’s sign-in page, an invite’s page and its email, the bar at the top of the app, the browser tab’s title and the admin page.
+- **Name:** up to 32 characters. Empty, it is TesFlix.
+- **Colour:** one of the swatches or any `#rrggbb`. It tints the pages people meet before they are in, and is the button in an invite’s email.
+- **Logo:** a PNG, JPEG or WebP picture; square works best. It is made 512 pixels across at most as it is uploaded. SVG isn’t taken.
+- A logo shows in an email only when the server’s address is `https` (set `PUBLIC_URL`), since the reader’s mail program fetches it from there.
+- The words inside the app (“Open TesFlix”, the tour) stay as they are.
+
+Settings → About carries this copy’s own line, **Custom Version By Jeison**, with the address of its code; the version beside it opens the same repository.
 
 ## On Unraid
 

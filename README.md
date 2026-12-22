@@ -23,7 +23,7 @@ One Docker container on your home server. The vehicle opens its address in the T
 </tr>
 </table>
 
-> This copy is [jeisonbeast/tesflix](https://github.com/jeisonbeast/tesflix), built on [TesFlix/tesflix](https://github.com/TesFlix/tesflix). It adds invites by email, a private or open server, and Live TV for everyone: see [Access](docs/settings.md#access-invites-and-live-tv-for-everyone).
+> This copy is [jeisonbeast/tesflix](https://github.com/jeisonbeast/tesflix), built on [TesFlix/tesflix](https://github.com/TesFlix/tesflix). It adds invites by email, a private or open server, per-person limits, Live TV sharing and your own branding: see [Access](docs/settings.md#access-invites-and-live-tv-for-everyone).
 
 ## Features
 
@@ -35,7 +35,7 @@ One Docker container on your home server. The vehicle opens its address in the T
 - **Live TV:** a week's guide with categories and favourites, from your provider's login, a playlist, a stream link or Plex's free channels.
 - **Player:** one player for everything, with skip intro, next episode, subtitles, audio tracks, quality and speed.
 - **People:** each person signs in to their own services. Friends you share Plex with get their own TesFlix.
-- **Access:** on the admin page, choose who may sign in (the people you share Plex with, only the people you invite, or anyone with a Plex account), let them in without waiting, invite people by email through your own mail server, and give everyone one of your Live TV sources.
+- **Access:** on the admin page, choose who may sign in (the people you share Plex with, only the people you invite, or anyone with a Plex account), let them in without waiting, invite people by email through your own mail server, set how many videos, how good a picture and how much data each person gets, share a Live TV source with everyone or the people and channel groups you choose, and give the server your own name, colour and logo.
 
 Prime Video, Apple TV, Disney+ and HBO Max play in standard definition: those services send only SD to a browser on Linux.
 

@@ -14,6 +14,8 @@ fs.writeFileSync(path.join(dir, 'tesflix.json'), JSON.stringify({
   plex: { token: 'mock-token', user: 'mock' }, plexLibs: { shown: ['1'], chosen: true },
   owner: { provider: 'plex', id: 'uuid-mockowner', label: 'mockowner' },
   // The owner's own Live TV: a list the test serves, with the login in its address (what a friend must never be shown).
+  // Someone who has already used 60 GB this month (a record from before: their sign-in below keeps it), for the data limit.
+  friends: { 'uuid-heavy': { uid: 'uuid-heavy', uuid: 'uuid-heavy', username: 'heavy', title: 'heavy', on: false, usage: { month: new Date().toISOString().slice(0, 7), bytes: 60e9, total: 60e9, sessions: 3 } } },
   sources: [{ id: 'tvmine01', kind: 'm3u', name: 'Home TV', url: `http://127.0.0.1:${TV_PORT}/list.m3u?username=secretuser&password=secretpass`, librariesChosen: true, shownSections: [], addedAt: 1 }],
 }));
 const procs = [];

@@ -1,5 +1,6 @@
 // First run and signing in: the setup pages' frame, the sign-in screen, adding a source
 // and choosing which libraries show.
+import { applyBrand } from './brand.js';
 import { $, esc, enc } from './util.js';
 import { isRear } from './phones.js';
 import { goTo, routeNow } from './util.js';
@@ -75,7 +76,7 @@ export async function showLogin(note) {
   if (!flags) { try { flags = await (await fetch('/api/session', { credentials: 'same-origin' })).json(); } catch { flags = {}; } }
   setupPage(`<div class="sc-qr" id="signin-qr"><div class="qr qr-wait"></div></div>
     <div class="sc-body">
-      ${LOGO_SVG}
+      <span class="sc-mark">${LOGO_SVG}</span>
       <h1>Sign in</h1>
       <p class="sc-lede">${isRear ? 'Allow it on the main screen,<br>or scan with your phone.' : 'Scan with your phone.<br>Sign in with Plex.'}</p>
       ${isRear ? '<p class="rear-code mono" id="rear-code"></p>' : ''}
@@ -86,6 +87,7 @@ export async function showLogin(note) {
       ${flags.accessCode ? '<button class="btn ghost" id="use-code">Use the access code</button>' : ''}
     </div>`, { step: flags.claimable ? 0 : null });
   if ($('use-code')) $('use-code').onclick = showCodeLogin;
+  applyBrand(view); // (the server's own logo, where its owner set one: public/brand.js)
   signinWall();
   let d;
   try {

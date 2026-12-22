@@ -80,7 +80,7 @@ const mailServer = net.createServer((sock) => {
 });
 await new Promise(r => mailServer.listen(MAIL_PORT, '127.0.0.1', r));
 const tvServer = http.createServer((req, res) => {
-  if (req.url.startsWith('/list.m3u')) return res.end('#EXTM3U\n#EXTINF:-1 tvg-id="one" group-title="News",Channel One\nhttp://127.0.0.1:' + TV_PORT + '/one.ts\n#EXTINF:-1 tvg-id="two" group-title="News",Channel Two\nhttp://127.0.0.1:' + TV_PORT + '/two.ts\n');
+  if (req.url.startsWith('/list.m3u')) return res.end('#EXTM3U\n#EXTINF:-1 tvg-id="one" group-title="News",Channel One\nhttp://127.0.0.1:' + TV_PORT + '/one.ts\n#EXTINF:-1 tvg-id="two" group-title="News",Channel Two\nhttp://127.0.0.1:' + TV_PORT + '/two.ts\n#EXTINF:-1 tvg-id="three" group-title="Sports",Channel Three\nhttp://127.0.0.1:' + TV_PORT + '/three.ts\n');
   res.statusCode = 404; res.end();
 });
 await new Promise(r => tvServer.listen(TV_PORT, '127.0.0.1', r));
@@ -110,7 +110,7 @@ const ownerIn = await plexSignIn(owner, 'mockowner');
 ok(ownerIn.got.body.state === 'approved', 'the owner signs in with Plex');
 let a = (await owner.req('GET', '/api/admin/access')).body;
 ok(a.mode === 'plex' && a.autoApprove === false && a.invites.length === 0 && a.smtp.ready === false && a.smtp.hasPass === false && !('pass' in a.smtp), 'Access as it comes: Plex sharing, people wait, no invites, no mail server');
-ok(a.tv.length === 1 && a.tv[0].id === 'tvmine01' && a.tv[0].everyone === false && a.tv[0].channels === 2 && !JSON.stringify(a.tv).includes('secret'), 'the owner’s Live TV is listed to share, by its name and channels alone');
+ok(a.tv.length === 1 && a.tv[0].id === 'tvmine01' && a.tv[0].everyone === false && a.tv[0].channels === 3 && !JSON.stringify(a.tv).includes('secret'), 'the owner’s Live TV is listed to share, by its name and channels alone');
 
 const strangerCar = jar();
 const refused = await plexSignIn(strangerCar, 'guest1');
@@ -244,6 +244,86 @@ ok(any2.check.body.waiting === false && (await anyone2.req('GET', '/api/session'
 await owner.req('POST', '/api/admin/access', { mode: 'plex', autoApprove: false });
 const after = (await anyone2.req('GET', '/api/session')).body;
 ok(after.friend.state === 'ended' && (await five.req('GET', '/api/session')).body.friend.state === 'on' && (await three.req('GET', '/api/session')).body.friend.state === 'on', 'back on Plex sharing, someone here with no share and no invite is out; the shared-with and the invited stay');
+
+// ---- Live TV for the people chosen, and for some channel groups -------------------------------------------------
+// (Here now: friend5, who the Plex server is shared with, on `five`; guest3, invited, on `three`.)
+const uidOf = (name) => (a.people.find(p => p.username === name) || {}).uid;
+a = (await owner.req('GET', '/api/admin/access')).body;
+ok(a.people.some(p => p.username === 'friend5' && p.on) && a.people.some(p => p.username === 'guest3' && p.on) && a.tv[0].share === 'none', 'the owner is shown the people who have a place here, to set things for');
+a = (await owner.req('POST', '/api/admin/tv/tvmine01', { share: 'people', people: [uidOf('guest3'), 'uuid-nobody'] })).body;
+ok(a.tv[0].share === 'people' && a.tv[0].people.join() === uidOf('guest3') && a.tv[0].everyone === false, 'Live TV is shared with one person chosen; someone who isn’t here can’t be named');
+const has = async (car) => ((await car.req('GET', '/api/session')).body.sources || []).some(x => x.id === 'tvmine01');
+ok((await has(three)) === true && (await has(five)) === false && (await five.req('GET', '/api/src/tvmine01/live/channels?group=News')).status === 404, '…that person has it, and nobody else does');
+const groupsOf = (await owner.req('GET', '/api/admin/tv/tvmine01/groups')).body.groups;
+ok(groupsOf.map(g => `${g.name}:${g.count}`).join() === 'News:2,Sports:1' && (await three.req('GET', '/api/admin/tv/tvmine01/groups')).status === 403, 'the owner is given its channel groups to choose from; nobody else is');
+a = (await owner.req('POST', '/api/admin/tv/tvmine01', { groups: ['Sports'] })).body;
+ok(a.tv[0].groups.join() === 'Sports' && a.tv[0].share === 'people', 'only one of its groups is shared');
+const seen = (await three.req('GET', '/api/src/tvmine01/live/groups')).body, sports = (await three.req('GET', '/api/src/tvmine01/live/channels?group=Sports')).body.channels, news = (await three.req('GET', '/api/src/tvmine01/live/channels?group=News')).body.channels;
+ok(seen.groups.map(g => g.name).join() === 'Sports' && seen.all === 1 && sports.length === 1 && sports[0].name === 'Channel Three' && news.length === 0, '…the person sees that group and its channels, and nothing of the others');
+const newsId = (await owner.req('GET', '/api/src/tvmine01/live/channels?group=News')).body.channels[0].id;
+const hidden = [await three.req('GET', `/api/src/tvmine01/item/${newsId}`), await three.req('GET', `/api/stream/tvmine01/${newsId}`), await three.req('POST', '/api/src/tvmine01/live/fav', { id: newsId, on: true })];
+ok(hidden[0].status === 404 && hidden[1].status === 404 && (await three.req('GET', '/api/src/tvmine01/live/channels?group=:fav')).body.channels.length === 0, `…a channel outside it isn’t there for them, asked for by its id (${hidden.map(x => x.status).join()})`);
+const found = (await three.req('GET', '/api/src/tvmine01/search?q=Channel')).body;
+ok((found.channels || []).map(c => c.name).join() === 'Channel Three', '…nor found by a search');
+ok((await owner.req('GET', '/api/src/tvmine01/live/channels?group=News')).body.channels.length === 2, '…while the owner still has all of it');
+a = (await owner.req('POST', '/api/admin/tv/tvmine01', { groups: [] })).body;
+ok(a.tv[0].groups.length === 0 && (await three.req('GET', '/api/src/tvmine01/live/channels?group=News')).body.channels.length === 2, 'all of it shared again, the other groups are back');
+ok((await owner.req('POST', '/api/admin/tv/tvmine01', { share: 'some' })).status === 400, 'a way of sharing that isn’t one is refused');
+await owner.req('POST', '/api/admin/tv/tvmine01', { share: 'all' });
+
+// ---- limits ------------------------------------------------------------------------------------------------------
+a = (await owner.req('GET', '/api/admin/access')).body;
+const g3 = a.people.find(p => p.username === 'guest3');
+ok(a.limits.total === null && Object.keys(a.limits.everyone).length === 0 && g3.streams === 2 && g3.height === 1080 && g3.bytes === 0, 'limits as they come: the server’s own (two videos a person, 1080p, no data limit)');
+a = (await owner.req('POST', '/api/admin/limits', { total: 6, streams: 3, height: 720, gb: 100 })).body;
+ok(a.limits.total === 6 && a.people.find(p => p.username === 'guest3').streams === 3 && a.people.find(p => p.username === 'guest3').height === 720 && a.people.find(p => p.username === 'guest3').bytes === 100e9, 'a line for everyone holds for each person');
+a = (await owner.req('POST', `/api/admin/limits/${g3.uid}`, { streams: 1, height: 480 })).body;
+const mine = a.people.find(p => p.username === 'guest3'), theirs = a.people.find(p => p.username === 'friend5');
+ok(mine.streams === 1 && mine.height === 480 && mine.bytes === 100e9 && mine.set.streams === 1 && theirs.streams === 3 && theirs.height === 720, 'one person’s own line holds for them alone; what it leaves out is as everyone’s');
+a = (await owner.req('POST', `/api/admin/limits/${g3.uid}`, { streams: 0, height: null })).body;
+ok(a.people.find(p => p.username === 'guest3').streams === 0 && a.people.find(p => p.username === 'guest3').height === 720 && !('height' in a.people.find(p => p.username === 'guest3').set), '0 is no limit; a field taken away goes back to everyone’s');
+ok((await owner.req('POST', '/api/admin/limits', { height: 900 })).status === 400 && (await owner.req('POST', '/api/admin/limits', { streams: -1 })).status === 400 && (await owner.req('POST', '/api/admin/limits/uuid-nobody', { streams: 1 })).status === 404
+  && (await three.req('POST', '/api/admin/limits', { streams: 9 })).status === 403, 'a limit that can’t be one is refused, as is one for nobody, and one set by anyone but the owner');
+// Data: someone who has used 60 GB this month (a record kept from before, test/run-access.mjs) under a 50 GB limit.
+const inv = await owner.req('POST', '/api/admin/invites', { email: 'heavy@example.test', send: false });
+await accept((/#i=([A-Za-z0-9_-]+)/.exec(inv.body.link) || [])[1], 'heavy');
+const heavy = jar();
+await plexSignIn(heavy, 'heavy');
+a = (await owner.req('POST', '/api/admin/limits/uuid-heavy', { gb: 50 })).body;
+const hv = a.people.find(p => p.username === 'heavy') || {};
+ok(hv.used >= 60e9 && hv.bytes === 50e9, 'the owner sees what a person has used this month beside their limit');
+const anyId = (await heavy.req('GET', '/api/src/tvmine01/live/channels?group=News')).body.channels[0].id;
+const capped = await heavy.req('GET', `/api/stream/tvmine01/${anyId}`);
+ok(capped.status === 403 && capped.body.code === 'DATA_CAP' && /this month’s data/.test(capped.body.error) && (await heavy.req('GET', '/api/src/tvmine01/live/channels?group=News')).status === 200, 'over their month’s data, nothing new plays for them; browsing goes on');
+await owner.req('POST', '/api/admin/limits/uuid-heavy', { gb: 500 });
+const freed = await heavy.req('GET', `/api/stream/tvmine01/${anyId}`);
+ok(freed.status !== 403, `the limit raised, it plays again (answered ${freed.status}: the test’s channel has no picture to send)`);
+await owner.req('POST', '/api/admin/limits', { total: null, streams: null, height: null, gb: null });
+
+// ---- this server's own name, colour and logo ---------------------------------------------------------------------
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+let br = (await signedOut.req('GET', '/api/brand')).body;
+ok(br.name === 'TesFlix' && br.custom === false && br.accent === null && br.logo === null && (await signedOut.req('GET', '/brand/logo')).status === 404, 'as it comes the server is TesFlix, with no colour or logo of its own; anyone may ask');
+a = (await owner.req('POST', '/api/admin/brand', { name: '  Beast  <b>TV</b> ', accent: '#FF5A36' })).body;
+br = (await signedOut.req('GET', '/api/brand')).body;
+ok(a.brand.name === 'Beast b TV /b' && br.custom === true && br.accent === '#ff5a36', `the owner names it and gives it a colour; a name keeps no markup (${a.brand.name})`);
+await owner.req('POST', '/api/admin/brand', { name: 'Beast TV' });
+ok((await owner.req('POST', '/api/admin/brand', { accent: 'red' })).status === 400 && (await owner.req('POST', '/api/admin/brand', { name: 'x'.repeat(33) })).status === 400 && (await three.req('POST', '/api/admin/brand', { name: 'Mine' })).status === 403, 'a colour that isn’t #rrggbb, a name too long, and anyone but the owner are refused');
+const up = await owner.req('POST', '/api/admin/brand/logo', { data: `data:image/png;base64,${PNG}` });
+br = (await signedOut.req('GET', '/api/brand')).body;
+const logo = await fetch(BASE + br.logo);
+ok(up.status === 200 && /^\/brand\/logo\?v=[0-9a-f]+$/.test(br.logo) && logo.status === 200 && logo.headers.get('content-type') === 'image/png' && logo.headers.get('x-content-type-options') === 'nosniff' && Buffer.from(await logo.arrayBuffer()).toString('base64') === PNG, 'a logo is kept and served to anyone, as the picture it is');
+const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64');
+ok((await owner.req('POST', '/api/admin/brand/logo', { data: `data:image/svg+xml;base64,${svg}` })).status === 400 && (await owner.req('POST', '/api/admin/brand/logo', { data: `data:image/png;base64,${svg}` })).status === 400
+  && (await three.req('POST', '/api/admin/brand/logo', { data: `data:image/png;base64,${PNG}` })).status === 403 && (await signedOut.req('GET', '/api/brand')).body.logo === br.logo, 'an SVG, a file that only says it is a PNG, and anyone but the owner are refused; the logo stays');
+r = await owner.req('POST', '/api/admin/invites', { email: 'branded@example.test', name: 'Bea' });
+const bm = (mails[mails.length - 1] || {}).body || '';
+ok(r.status === 200 && /^Subject: mockowner invited you to Beast TV\r$/m.test(bm) && /^From: Sam=?/m.test(bm) === false && part(bm, 'text/html').includes('>Beast TV<') && part(bm, 'text/html').includes('background:#ff5a36') && !part(bm, 'text/html').includes('<img'), 'an invite’s mail carries the server’s name and colour (and no picture from an address mail programs couldn’t reach)');
+ok((await owner.req('POST', '/api/admin/brand/logo', { remove: true })).status === 200 && (await signedOut.req('GET', '/api/brand')).body.logo === null && (await signedOut.req('GET', '/brand/logo')).status === 404, 'the logo is taken away');
+await owner.req('POST', '/api/admin/brand', { name: '', accent: '' });
+ok((await signedOut.req('GET', '/api/brand')).body.custom === false, 'the name and colour cleared, it is TesFlix again');
+const about = (await owner.req('GET', '/api/session')).body;
+ok(about.custom === 'Custom Version By Jeison' && about.repo === 'https://github.com/jeisonbeast/tesflix' && about.upstream === 'https://github.com/TesFlix/tesflix', 'About says whose version this is and where its code is');
 
 mailServer.close(); tvServer.close();
 console.log(failed ? `\n${failed} failed` : '\nall checks passed');

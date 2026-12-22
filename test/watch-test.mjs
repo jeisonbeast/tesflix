@@ -689,7 +689,7 @@ const PUBLIC = new Set([
   'POST /api/auth/device', 'GET /api/auth/device/:code', 'GET /api/auth/device/:code/info', 'POST /api/auth/device/:code/plex/start', 'POST /api/auth/device/:code/plex/check',
   'GET /api/card-art/:t', 'POST /api/remote/join/:code', 'POST /api/remote/leave',
   'GET /api/watch/join/:code', 'GET /api/watch/join/:code/art', 'POST /api/watch/join/:code',
-  'GET /invite', 'GET /invite.html', 'POST /api/invite', 'POST /api/invite/plex/start', 'POST /api/invite/plex/check', // (an invite's own page: its link's token is the permission, lib/invites.js)
+  'GET /api/brand', 'GET /brand/logo', 'GET /invite', 'GET /invite.html', 'POST /api/invite', 'POST /api/invite/plex/start', 'POST /api/invite/plex/check', // (an invite's own page: its link's token is the permission, lib/invites.js)
 ]);
 const isPair = (p) => /^\/api\/(pair\/|spotify\/signin\/|netflix\/signin\/|pc\/|games\/pc\/link|_relay|_guard)|^\/_(relay|guard)\//.test(p);
 const out = { allowed: [], refused: [], public: [], bad: [] };

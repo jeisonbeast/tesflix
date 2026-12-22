@@ -99,7 +99,7 @@ function status(s) {
     <span class="muted hide-s">${s.converted || 0} converted here</span><span class="muted hide-s">${plural(s.browsers, 'hidden browser')} of ${s.browsersMax}</span>
     <span class="muted hide-s">${s.sending ? `sending ${rateText(s.sending)}` : 'nothing sent'}</span><span class="muted hide-s">up ${span(s.upSecs)}</span>`;
   repo = s.repo || repo;
-  $('foot').innerHTML = `${versionLink(s.version)} · ${buildLink(s.build)}`;
+  $('foot').innerHTML = `${versionLink(s.version)} · ${buildLink(s.build)}${s.custom ? `<br>${repo ? outLink(repo, s.custom) : esc(s.custom)}` : ''}`;
 }
 
 // ---- Live ---------------------------------------------------------------------------------------------------------
@@ -502,6 +502,8 @@ const IC = {
   key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"></circle><path d="M11 12l9-9M16 7l3 3"></path></svg>',
   mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"></rect><path d="M4 8l8 5.5L20 8"></path></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"></path></svg>',
+  gauge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16a8 8 0 1116 0"></path><path d="M12 16l4-5"></path></svg>',
+  brush: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><circle cx="8.5" cy="10" r="1"></circle><circle cx="12" cy="7.5" r="1"></circle><circle cx="15.5" cy="10" r="1"></circle><path d="M12 21c-1.4 0-2-.9-2-1.9 0-1 1-1.4 1-2.6"></path></svg>',
   tv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="12" rx="2.5"></rect><path d="M8 3l4 4 4-4"></path></svg>',
 };
 const MODES = [
@@ -514,6 +516,15 @@ const SECURE = [['starttls', 'STARTTLS'], ['tls', 'TLS'], ['none', 'None']];
 const INV_ORDER = ['failed', 'ready', 'sent', 'accepted', 'expired', 'revoked']; // (what wants the owner first)
 const KIND = { xtream: 'Provider login', m3u: 'Playlist', streams: 'Stream links' };
 let ax = null, axLink = null, axMail = null, axSaid = null;
+let axTvOpen = new Set(), axTvGroups = {}, axBrand = null, axBrandSaid = null, axLimOpen = new Set();
+// Limits: a choice is a value, '' for "as everyone" (or as the server), 0 for no limit.
+const STREAM_OPTS = [1, 2, 3, 4, 6, 8], GB_OPTS = [5, 10, 25, 50, 100, 250, 500];
+const gbText = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(b >= 1e10 ? 0 : 1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : b > 0 ? 'under 1 MB' : '0';
+const pick = (id, cur, opts, first, none, unit, attrs = '') => `<select class="in sel" id="${id}" ${attrs}>${first ? `<option value=""${cur === undefined || cur === null ? ' selected' : ''}>${esc(first)}</option>` : ''}${[...new Set([...opts, ...(cur > 0 ? [cur] : [])])].sort((a, b) => a - b).map(v => `<option value="${v}"${cur === v ? ' selected' : ''}>${v}${unit}</option>`).join('')}${none ? `<option value="0"${cur === 0 ? ' selected' : ''}>${esc(none)}</option>` : ''}</select>`;
+const heightPick = (id, cur, first, attrs = '') => `<select class="in sel" id="${id}" ${attrs}><option value=""${cur ? '' : ' selected'}>${esc(first)}</option>${(ax.heights || [1080, 720, 480, 360]).map(h => `<option value="${h}"${cur === h ? ' selected' : ''}>${h}p</option>`).join('')}</select>`;
+const SWATCHES = ['#4c9dff', '#7c5cff', '#ff5a36', '#ff2d55', '#ffb020', '#30d158', '#14b8a6', '#f5f5f7'];
+const isHex = (c) => /^#[0-9a-f]{6}$/i.test(String(c || ''));
+const inkOn = (hex) => { const n = parseInt(String(hex).slice(1), 16), lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255) > 0.4 ? '#050506' : '#ffffff'; };
 const initial = (s) => (String(s || '?').trim()[0] || '?').toUpperCase();
 const sayBad = (t) => { say(t); $('toast').classList.add('bad'); setTimeout(() => $('toast').classList.remove('bad'), 2600); };
 async function accessView() {
@@ -573,18 +584,143 @@ function drawAccess() {
         <div class="row-end"><button class="b pri" type="submit" id="sm-save">Save</button><span class="said ${axSaid ? axSaid.cls : ''}" id="sm-said" role="status">${axSaid ? esc(axSaid.text) : ''}</span><span class="grow"></span>
           <input class="in" id="sm-to" type="email" placeholder="Send a test to…" aria-label="Send a test to" autocomplete="off"${d.smtp.ready ? '' : ' disabled'}><button class="b" type="button" id="sm-test"${d.smtp.ready ? '' : ' disabled'}>Send a test</button></div></form></div></div>
 
-    <div class="panel"><header><span class="ico">${IC.tv}</span><h2>Live TV for everyone</h2><span class="grow"></span><span class="state ${d.tv.some(t => t.everyone) ? 'good' : ''}">${d.tv.filter(t => t.everyone).length} shared</span></header>
-      <p class="sub">Give everyone who signs in one of your Live TV sources, beside any they add themselves. They can’t change it or see its login, and each keeps their own favourites.</p>
-      <div class="body">${d.tv.length ? `<div class="tvs">${d.tv.map(t => `<label class="tv-row"><span class="grow"><b>${esc(t.name)}</b><span class="d">${esc([KIND[t.kind] || 'Live TV', t.channels != null ? plural(t.channels, 'channel') : ''].filter(Boolean).join(' · '))}</span></span>
-          <input type="checkbox" class="sw" data-tv="${esc(t.id)}" ${t.everyone ? 'checked' : ''} aria-label="Share ${esc(t.name)} with everyone"></label>`).join('')}</div>
-        <p class="hintline plain">Each person watching uses one of your provider’s streams. Most plans allow one or two at a time.</p>`
-        : '<div class="empty"><b>No Live TV source yet</b>Add one in TesFlix: Settings → Sources → Watch → Add → Live TV. It shows up here to share.</div>'}</div></div></div>`;
+    ${limitsPanel(d)}
+    ${tvPanel(d)}
+    ${brandPanel(d)}</div>`;
+  widths(el);
+  paintBrand(el);
   wireAccess(el);
+  wireMore(el);
+}
+// Limits: one line for everyone, and a line of their own for anyone it should differ for (lib/limits.js on the server).
+function limitsPanel(d) {
+  const L = d.limits, sv = L.server, own = d.people.filter(p => Object.keys(p.set).length).length;
+  const person = (p) => {
+    const open = axLimOpen.has(p.uid), cap = p.bytes, share = cap ? Math.min(100, p.used / cap * 100) : 0, over = cap && p.used >= cap;
+    const line = [p.streams ? `${p.streams} at once` : 'no limit at once', `${p.height}p`, cap ? `${gbText(cap)} a month` : 'no data limit'].join(' · ');
+    return `<div class="lim ${p.on ? '' : 'off'}"><span class="av">${esc(initial(p.name))}</span><span class="who"><b>${esc(p.name)}</b><span>${esc(line)}${Object.keys(p.set).length ? ' <i class="own">own limits</i>' : ''}</span></span>
+      <span class="use"><span class="meter ${over ? 'over' : ''}"><i data-w="${share.toFixed(1)}"></i></span><span>${esc(gbText(p.used))}${cap ? ` of ${esc(gbText(cap))}` : ' this month'}</span></span>
+      <span class="acts"><button class="b sm ${open ? '' : 'quiet'}" data-lim-open="${esc(p.uid)}" aria-expanded="${open}">${open ? 'Done' : 'Change'}</button></span>
+      ${open ? `<div class="lim-edit"><label class="f"><span>Videos at once</span>${pick(`lp-s-${p.uid}`, p.set.streams, STREAM_OPTS, 'As everyone', 'No limit', '', `data-lim="${esc(p.uid)}" data-k="streams"`)}</label>
+        <label class="f"><span>Best picture</span>${heightPick(`lp-h-${p.uid}`, p.set.height, 'As everyone', `data-lim="${esc(p.uid)}" data-k="height"`)}</label>
+        <label class="f"><span>Data a month</span>${pick(`lp-g-${p.uid}`, p.set.gb, GB_OPTS, 'As everyone', 'No limit', ' GB', `data-lim="${esc(p.uid)}" data-k="gb"`)}</label></div>` : ''}</div>`;
+  };
+  return `<div class="panel"><header><span class="ico">${IC.gauge}</span><h2>Limits</h2><span class="grow"></span><span class="state ${own ? 'info' : ''}">${own ? `${plural(own, 'person', 'people')} with their own` : 'Same for everyone'}</span></header>
+    <p class="sub">How much each person may use. A change holds from the next video on, with no restart. You have no limit but the server’s.</p>
+    <div class="body"><div class="fields">
+        <label class="f c3"><span>Whole server, at once</span>${pick('lim-total', L.total, [2, 4, 6, 8, 12, 16], `Server setting (${sv.total || 'no limit'})`, 'No limit', ' videos', 'data-all="total"')}</label>
+        <label class="f c3"><span>Each person, at once</span>${pick('lim-streams', L.everyone.streams, STREAM_OPTS, `Server setting (${sv.streams || 'no limit'})`, 'No limit', '', 'data-all="streams"')}</label>
+        <label class="f c3"><span>Best picture</span>${heightPick('lim-height', L.everyone.height, `Server setting (${sv.height}p)`, 'data-all="height"')}</label>
+        <label class="f c3"><span>Data a month</span>${pick('lim-gb', L.everyone.gb || undefined, GB_OPTS, 'No limit', '', ' GB', 'data-all="gb"')}</label></div>
+      <div class="inv-list lim-list">${d.people.length ? d.people.map(person).join('') : '<div class="empty"><b>Nobody else yet</b>People show up here once they are let in, each with what they have used this month.</div>'}</div>
+      <p class="hintline plain">The picture’s size holds for Plex, Jellyfin, Live TV and YouTube. Out of data, a person can still browse; nothing new plays until the 1st.</p></div></div>`;
+}
+// Live TV: each of the owner's sources for nobody else, everyone, or the people chosen; all of it or some channel groups.
+function tvPanel(d) {
+  const shared = d.tv.filter(t => t.share !== 'none').length, on = d.people.filter(p => p.on);
+  const card = (t) => {
+    const open = axTvOpen.has(t.id), groups = axTvGroups[t.id], some = t.groups.length;
+    return `<div class="tv-card"><div class="tv-top"><span class="grow"><b>${esc(t.name)}</b><span class="d">${esc([KIND[t.kind] || 'Live TV', t.channels != null ? plural(t.channels, 'channel') : ''].filter(Boolean).join(' · '))}</span></span>
+        <div class="seg tv-seg" role="group" aria-label="Share ${esc(t.name)} with">${[['none', 'Only me'], ['all', 'Everyone'], ['people', 'Chosen people']].map(([v, n]) => `<button type="button" data-tvshare="${esc(t.id)}" data-v="${v}" aria-pressed="${t.share === v}">${n}</button>`).join('')}</div></div>
+      ${t.share === 'people' ? `<div class="tv-sub"><span class="lbl">Who gets it</span>${on.length ? `<div class="picks">${on.map(p => `<button type="button" class="chip" data-tvp="${esc(t.id)}" data-uid="${esc(p.uid)}" aria-pressed="${t.people.includes(p.uid)}">${esc(p.name)}</button>`).join('')}</div>` : '<p class="muted">Nobody else is let in yet. People show up here once they are.</p>'}</div>` : ''}
+      ${t.share !== 'none' ? `<div class="tv-sub"><span class="lbl">What they get</span><div class="picks"><button type="button" class="chip" data-tvall="${esc(t.id)}" aria-pressed="${!some}">All of it</button><button type="button" class="chip" data-tvopen="${esc(t.id)}" aria-pressed="${!!some}" aria-expanded="${open}">${some ? `${plural(some, 'channel group')} only` : 'Some channel groups…'}</button></div>
+          ${open ? (groups ? `<div class="picks groups">${groups.map(g => `<button type="button" class="chip sm" data-tvg="${esc(t.id)}" data-g="${esc(g.name)}" aria-pressed="${t.groups.includes(g.name)}">${esc(g.name)} <i>${g.count}</i></button>`).join('') || '<p class="muted">This source has no channel groups.</p>'}</div><p class="linknote">Chosen groups share live channels only: the source’s films and series stay yours.</p>` : '<p class="muted">Reading its groups…</p>') : ''}</div>` : ''}</div>`;
+  };
+  return `<div class="panel"><header><span class="ico">${IC.tv}</span><h2>Live TV sharing</h2><span class="grow"></span><span class="state ${shared ? 'good' : ''}">${shared} shared</span></header>
+    <p class="sub">Give people one of your Live TV sources, beside any they add themselves. They can’t change it or see its login, and each keeps their own favourites.</p>
+    <div class="body">${d.tv.length ? `<div class="tvs">${d.tv.map(card).join('')}</div><p class="hintline plain">Each person watching uses one of your provider’s streams. Most plans allow one or two at a time.</p>`
+      : '<div class="empty"><b>No Live TV source yet</b>Add one in TesFlix: Settings → Sources → Watch → Add → Live TV. It shows up here to share.</div>'}</div></div>`;
+}
+// Branding: this server's own name, colour and logo on the sign-in screen, the phone's pages, invites and their mail.
+function brandPanel(d) {
+  const b = axBrand || { name: d.brand.custom ? d.brand.name : '', accent: d.brand.accent || '' };
+  return `<div class="panel"><header><span class="ico">${IC.brush}</span><h2>Branding</h2><span class="grow"></span><span class="state ${d.brand.custom || d.brand.accent || d.brand.logo ? 'good' : ''}">${d.brand.custom || d.brand.accent || d.brand.logo ? 'Your own' : 'TesFlix’s own'}</span></header>
+    <p class="sub">Your name, colour and logo on the sign-in screen, the phone’s sign-in page, invites and their email, and the bar at the top of the app.</p>
+    <div class="body"><form id="ax-brand" novalidate><div class="brand-grid"><div class="brand-set">
+          <label class="f"><span>Name <i>up to 32 characters</i></span><input class="in" id="br-name" maxlength="32" value="${esc(b.name)}" placeholder="TesFlix" autocomplete="off"></label>
+          <div class="f"><span>Colour</span><div class="swatches">${SWATCHES.map(c => `<button type="button" class="sw-c" data-swatch="${c}" aria-label="${c}" aria-pressed="${String(b.accent).toLowerCase() === c}"></button>`).join('')}
+            <input class="in hex" id="br-accent" value="${esc(b.accent)}" placeholder="#4c9dff" maxlength="7" autocomplete="off" spellcheck="false" aria-label="Colour as #rrggbb"><button type="button" class="b sm quiet" id="br-noaccent">None</button></div></div>
+          <div class="f"><span>Logo <i>PNG, JPEG or WebP; square works best</i></span><div class="logo-row"><span class="logo-box" id="br-logobox">${d.brand.logo ? `<img src="${esc(d.brand.logo)}" alt="">` : '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#F5F5F7"></rect><path d="M12.5 9.5l10 6.5-10 6.5z" fill="#050506"></path></svg>'}</span>
+            <input type="file" id="br-file" accept="image/png,image/jpeg,image/webp" hidden><button type="button" class="b" id="br-pick">${d.brand.logo ? 'Replace…' : 'Choose a picture…'}</button>${d.brand.logo ? '<button type="button" class="b quiet danger" id="br-nologo">Remove</button>' : ''}</div></div>
+          <div class="row-end"><button class="b pri" type="submit" id="br-save">Save</button><span class="said ${axBrandSaid ? axBrandSaid.cls : ''}" id="br-said" role="status">${axBrandSaid ? esc(axBrandSaid.text) : ''}</span></div></div>
+        <div class="brand-view" aria-hidden="true"><span class="bv-cap">Preview</span><div class="bv-card" id="br-view"><div class="bv-glow"></div><div class="bv-mark"><span class="bv-logo">${d.brand.logo ? `<img src="${esc(d.brand.logo)}" alt="">` : '<svg width="22" height="22" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#F5F5F7"></rect><path d="M12.5 9.5l10 6.5-10 6.5z" fill="#050506"></path></svg>'}</span><b id="bv-name"></b></div>
+            <span class="bv-eye">Invitation</span><span class="bv-title">You’re invited</span><span class="bv-btn">Accept your invite</span></div></div></div></form></div></div>`;
+}
+// The preview, drawn from what is in the form now (colours are set from here: the page's content policy allows no inline styles).
+function paintBrand(el) {
+  const v = el.querySelector('#br-view'); if (!v) return;
+  const name = ($('br-name').value || '').trim() || 'TesFlix', c = isHex($('br-accent').value.trim()) ? $('br-accent').value.trim().toLowerCase() : '';
+  $('bv-name').textContent = name;
+  v.style.setProperty('--bv', c || '#f5f5f7'); v.style.setProperty('--bv-ink', inkOn(c || '#f5f5f7')); v.classList.toggle('tinted', !!c);
+  el.querySelectorAll('[data-swatch]').forEach(b => { b.style.background = b.dataset.swatch; b.setAttribute('aria-pressed', String(b.dataset.swatch === c)); });
+}
+// A chosen picture, made small enough to keep: drawn at 512 pixels across at most and handed on as a data: address.
+const readLogo = (file) => new Promise((resolve, reject) => {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return reject(new Error('A logo is a PNG, JPEG or WebP picture.'));
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    const k = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    let data = c.toDataURL('image/png');
+    if (data.length > 500000) data = c.toDataURL('image/webp', 0.9);
+    if (data.length > 540000 || !/^data:image\/(png|webp);base64,/.test(data)) return reject(new Error('That picture is too big to keep. Try a simpler or smaller one.'));
+    resolve(data);
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That file couldn’t be read as a picture.')); };
+  img.src = url;
+});
+function wireMore(el) {
+  const keep = () => { if ($('sm-host')) { const f = mailForm(); axMail = { ...f, pass: undefined }; } if ($('br-name')) axBrand = { name: $('br-name').value, accent: $('br-accent').value.trim() }; };
+  const change = async (path, body, done) => {
+    keep();
+    try { const r = await api(path, body); ax = r; if (done) done(r); }
+    catch (err) { sayBad(err.message); }
+    drawAccess();
+  };
+  const val = (e) => (e.value === '' ? null : Number(e.value));
+  // limits
+  el.querySelectorAll('[data-all]').forEach(i => { i.onchange = () => change('/api/admin/limits', { [i.dataset.all]: i.dataset.all === 'gb' && i.value === '' ? 0 : val(i) }, () => say('Saved. It holds from the next video on')); });
+  el.querySelectorAll('[data-lim-open]').forEach(b => { b.onclick = () => { keep(); const u = b.dataset.limOpen; if (axLimOpen.has(u)) axLimOpen.delete(u); else axLimOpen.add(u); drawAccess(); }; });
+  el.querySelectorAll('[data-lim]').forEach(i => { i.onchange = () => change(`/api/admin/limits/${encodeURIComponent(i.dataset.lim)}`, { [i.dataset.k]: val(i) }, () => say('Saved')); });
+  // Live TV
+  const tvOf = (id) => ax.tv.find(t => t.id === id) || { people: [], groups: [] };
+  const loadGroups = async (id) => { if (axTvGroups[id]) return; try { axTvGroups[id] = (await api(`/api/admin/tv/${encodeURIComponent(id)}/groups`)).groups; } catch (err) { axTvGroups[id] = []; sayBad(err.message); } drawAccess(); };
+  el.querySelectorAll('[data-tvshare]').forEach(b => { b.onclick = () => { if (b.getAttribute('aria-pressed') === 'true') return; change(`/api/admin/tv/${encodeURIComponent(b.dataset.tvshare)}`, { share: b.dataset.v }, () => say(b.dataset.v === 'all' ? 'Everyone has it now' : b.dataset.v === 'people' ? 'Choose who gets it' : 'It is yours alone again')); }; });
+  el.querySelectorAll('[data-tvp]').forEach(b => { b.onclick = () => { const t = tvOf(b.dataset.tvp), uid = b.dataset.uid, people = t.people.includes(uid) ? t.people.filter(x => x !== uid) : [...t.people, uid]; change(`/api/admin/tv/${encodeURIComponent(b.dataset.tvp)}`, { share: 'people', people }); }; });
+  el.querySelectorAll('[data-tvall]').forEach(b => { b.onclick = () => { axTvOpen.delete(b.dataset.tvall); change(`/api/admin/tv/${encodeURIComponent(b.dataset.tvall)}`, { groups: [] }, () => say('All of it is shared')); }; });
+  el.querySelectorAll('[data-tvopen]').forEach(b => { b.onclick = () => { keep(); const id = b.dataset.tvopen; if (axTvOpen.has(id)) axTvOpen.delete(id); else { axTvOpen.add(id); loadGroups(id); } drawAccess(); }; });
+  el.querySelectorAll('[data-tvg]').forEach(b => { b.onclick = () => { const t = tvOf(b.dataset.tvg), g = b.dataset.g, groups = t.groups.includes(g) ? t.groups.filter(x => x !== g) : [...t.groups, g]; change(`/api/admin/tv/${encodeURIComponent(b.dataset.tvg)}`, { groups }); }; });
+  // branding
+  if (!$('ax-brand')) return;
+  $('br-name').oninput = () => paintBrand(el);
+  $('br-accent').oninput = () => paintBrand(el);
+  el.querySelectorAll('[data-swatch]').forEach(b => { b.onclick = () => { $('br-accent').value = b.dataset.swatch; paintBrand(el); }; });
+  $('br-noaccent').onclick = () => { $('br-accent').value = ''; paintBrand(el); };
+  $('ax-brand').onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $('br-name').value.trim(), accent = $('br-accent').value.trim().toLowerCase();
+    if (accent && !isHex(accent)) { axBrandSaid = { cls: 'bad', text: 'A colour is written #rrggbb, such as #4c9dff.' }; keep(); return drawAccess(); }
+    keep();
+    try { ax = await api('/api/admin/brand', { name, accent }); axBrand = null; axBrandSaid = { cls: 'good', text: 'Saved. Pages show it the next time they open.' }; }
+    catch (err) { axBrandSaid = { cls: 'bad', text: err.message }; }
+    drawAccess();
+  };
+  $('br-pick').onclick = () => $('br-file').click();
+  $('br-file').onchange = async () => {
+    const f = $('br-file').files[0]; if (!f) return;
+    keep();
+    try { const data = await readLogo(f); ax = await api('/api/admin/brand/logo', { data }); axBrandSaid = { cls: 'good', text: 'Logo saved.' }; }
+    catch (err) { axBrandSaid = { cls: 'bad', text: err.message }; }
+    drawAccess();
+  };
+  if ($('br-nologo')) $('br-nologo').onclick = () => change('/api/admin/brand/logo', { remove: true }, () => { axBrandSaid = { cls: 'good', text: 'Logo removed.' }; });
 }
 const mailForm = () => ({ host: $('sm-host').value.trim(), port: Number($('sm-port').value), secure: (document.querySelector('#ax-mail .seg [aria-pressed="true"]') || {}).dataset?.sec || 'starttls', user: $('sm-user').value.trim(), pass: $('sm-pass').value, from: $('sm-from').value.trim(), fromName: $('sm-name').value.trim(), replyTo: $('sm-reply').value.trim() });
 function wireAccess(el) {
   // One change at a time: the answer is the whole view again. What was typed into the mail form is kept across a redraw.
-  const keepMail = () => { const f = mailForm(); axMail = { ...f, pass: undefined }; };
+  const keepMail = () => { const f = mailForm(); axMail = { ...f, pass: undefined }; if ($('br-name')) axBrand = { name: $('br-name').value, accent: $('br-accent').value.trim() }; };
   const change = async (path, body, done) => {
     keepMail();
     try { const r = await api(path, body); ax = r; if (done) done(r); if (r.error) sayBad(r.error); }
@@ -610,7 +746,6 @@ function wireAccess(el) {
   el.querySelectorAll('[data-inv-link]').forEach(b => { b.onclick = () => change(`/api/admin/invites/${encodeURIComponent(b.dataset.invLink)}/link`, {}, (r) => { const i = r.invites.find(x => x.id === b.dataset.invLink) || {}; axLink = { link: r.link, for: i.name || i.email || 'this invite' }; }); });
   el.querySelectorAll('[data-inv-revoke]').forEach(b => { b.onclick = () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Revoke: sure?'; b.classList.remove('quiet'); setTimeout(() => { if (b.isConnected) { b.dataset.sure = ''; b.textContent = 'Revoke'; b.classList.add('quiet'); } }, 4000); return; } change(`/api/admin/invites/${encodeURIComponent(b.dataset.invRevoke)}/revoke`, {}, () => say(`${b.dataset.name}’s invite is taken back`)); }; });
   el.querySelectorAll('[data-inv-remove]').forEach(b => { b.onclick = () => change(`/api/admin/invites/${encodeURIComponent(b.dataset.invRemove)}/remove`, {}); });
-  el.querySelectorAll('[data-tv]').forEach(i => { i.onchange = () => change(`/api/admin/tv/${encodeURIComponent(i.dataset.tv)}`, { everyone: i.checked }, () => say(i.checked ? 'Everyone has it now' : 'It is yours alone again')); });
   $('ax-mail').onsubmit = async (e) => {
     e.preventDefault();
     const f = mailForm();
