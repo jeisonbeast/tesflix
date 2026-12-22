@@ -325,6 +325,70 @@ ok((await signedOut.req('GET', '/api/brand')).body.custom === false, 'the name a
 const about = (await owner.req('GET', '/api/session')).body;
 ok(about.custom === 'Custom Version By Jeison' && about.repo === 'https://github.com/jeisonbeast/tesflix' && about.upstream === 'https://github.com/TesFlix/tesflix', 'About says whose version this is and where its code is');
 
+// ---- Plex for guests: one account for everyone with no share, each with their own watch history ------------------
+// (three: guest3, invited, no share of the Plex server. heavy: the same. five: friend5, who the server is shared with.)
+const mockSeen = async () => (await (await fetch(`${MOCK}/_seen`, { headers: { 'X-Plex-Token': 'mock-token' } })).json());
+const srcOf = async (car) => ((await car.req('GET', '/api/session')).body.sources || []).find(x => x.id === 'plex');
+const itemOf = async (car, id) => (await car.req('GET', `/api/src/plex/item/${id}`)).body;
+const homeOf = async (car) => (await car.req('GET', '/api/src/plex/home')).body;
+const dbg1 = [!(await srcOf(three)), (await three.req('GET', '/api/src/plex/home')).status, JSON.stringify(await srcOf(five))];
+ok(dbg1[0] && dbg1[1] === 404 && !!(await srcOf(five)), `with no account for guests, someone with no share has no Plex here; someone it is shared with has their own (${dbg1.join(' ')})`);
+const fiveBefore = { home: (await homeOf(five)).continue.map(i => `${i.id}@${i.viewOffset}`).join(), item: (await itemOf(five, 101)).viewOffset };
+ok((await three.req('POST', '/api/admin/guest-plex', { own: true })).status === 403, 'only the owner sets the account for guests');
+a = (await owner.req('POST', '/api/admin/guest-plex', { own: true })).body;
+ok(a.guest.on === true && a.guest.own === true && a.guest.reaches === true && a.guest.libs === null && a.guest.libraries.some(l => l.key === '1') && !JSON.stringify(a.guest).includes('mock-token'), 'the owner’s own account is set for guests: its libraries are listed, its token never is');
+const gsrc = await srcOf(three);
+ok(gsrc && gsrc.guest === true && /your own watch history/.test(gsrc.detail), 'someone with no share now has the owner’s Plex, marked as shared with them');
+let gh = await homeOf(three), gi = await itemOf(three, 101);
+ok(gh.sections.length > 0 && gh.continue.length === 0 && gi.viewOffset === 0 && gi.watched === false && gi.title === 'Mock Movie (H.264)', 'they start with a history of their own: nothing in Continue Watching, and the account’s own place in a film isn’t theirs');
+const seen0 = await mockSeen();
+// They watch five minutes of the film.
+ok((await three.req('POST', '/api/src/plex/progress', { id: '101', state: 'playing', time: 61, duration: 120 })).status === 204 && (await three.req('POST', '/api/src/plex/progress', { id: '101', state: 'stopped', time: 64, duration: 120 })).status === 204, 'where they are in a film is taken');
+gi = await itemOf(three, 101); gh = await homeOf(three);
+ok(gi.viewOffset === 64 && gh.continue.map(i => i.id).join() === '101' && gh.continue[0].viewOffset === 64, 'it is theirs to come back to: on the film, and in their Continue Watching');
+const otherItem = await itemOf(heavy, 101), otherHome = await homeOf(heavy);
+ok(otherItem.viewOffset === 0 && otherHome.continue.length === 0, 'another guest, through the same account, sees none of it');
+ok((await homeOf(five)).continue.map(i => `${i.id}@${i.viewOffset}`).join() === fiveBefore.home && (await itemOf(five, 101)).viewOffset === fiveBefore.item && (await srcOf(five)).guest !== true, 'someone the server is shared with still has their own Plex view, as before');
+// An episode finished: it is watched, and the next one is offered.
+await three.req('POST', '/api/src/plex/progress', { id: '102', state: 'playing', time: 40, duration: 60 });
+await three.req('POST', '/api/src/plex/progress', { id: '102', state: 'stopped', time: 59, duration: 60 });
+const ep = await itemOf(three, 102); gh = await homeOf(three);
+ok(ep.watched === true && ep.viewOffset === 0 && gh.continue.map(i => i.id).join() === '103,101' && gh.continue[0].title === 'The Next One', 'an episode watched to its end is finished for them, and the next one comes into Continue Watching');
+ok((await three.req('POST', '/api/src/plex/watched', { id: '101', watched: true })).status === 204 && (await itemOf(three, 101)).watched === true && (await homeOf(three)).continue.map(i => i.id).join() === '103', 'marking a film watched is theirs too');
+ok((await three.req('POST', '/api/src/plex/watched', { id: '101', watched: false })).status === 204 && (await itemOf(three, 101)).watched === false, '…and unwatched');
+const seen1 = await mockSeen();
+ok(seen1.timeline.length === seen0.timeline.length && (seen1.watched || []).length === (seen0.watched || []).length, 'Plex was told none of it: the account’s own history is as it was');
+ok((await itemOf(heavy, 102)).watched === false && (await homeOf(heavy)).continue.length === 0 && (await itemOf(owner, 101)).viewOffset === 45, '…and neither another guest’s nor the owner’s shows any of it');
+// The libraries guests see.
+a = (await owner.req('POST', '/api/admin/guest-plex', { libs: ['7'] })).body;
+gh = await homeOf(three);
+ok(a.guest.libs.join() === '7' && gh.sections.map(x => x.key).join() === '7' && (await three.req('GET', '/api/src/plex/section/1')).status === 404 && (await three.req('GET', '/api/sources/plex/libraries')).body.libraries.map(l => l.key).join() === '7'
+  && (await homeOf(owner)).sections.some(x => x.key === '1'), 'the owner chooses which libraries guests see; the owner’s own are as they were');
+a = (await owner.req('POST', '/api/admin/guest-plex', { libs: null })).body;
+const dbg2 = (await homeOf(three)).sections.map(x => x.key).join();
+ok(a.guest.libs === null && dbg2.split(',').includes('1'), `all of them again (${JSON.stringify(a.guest.libs)} ${dbg2})`);
+// A second Plex account, signed in on the admin page.
+ok((await three.req('POST', '/api/admin/guest-plex/start')).status === 403 && (await owner.req('POST', '/api/admin/guest-plex/check')).status === 400, 'a second account is signed in by the owner alone, and only once begun');
+await fetch(`${MOCK}/_nextUser?u=friend5`, { method: 'POST' });
+const gstart = await owner.req('POST', '/api/admin/guest-plex/start');
+await wait(3300);
+const gcheck = await owner.req('POST', '/api/admin/guest-plex/check');
+ok(/^https:\/\/app\.plex\.tv\/auth#/.test(gstart.body.authUrl) && gcheck.body.done === true && gcheck.body.guest.own === false && gcheck.body.guest.user === 'friend5' && gcheck.body.guest.reaches === true && !gcheck.text.includes('tok-friend5'), 'a second Plex account is signed in for guests: named, its token never sent');
+gi = await itemOf(three, 102);
+ok(!!(await srcOf(three)) && gi.watched === true && (await homeOf(three)).continue.map(i => i.id).join() === '103', 'guests watch through it, each with the history they already had');
+// An account that can't see the owner's server lets nobody in through it.
+await fetch(`${MOCK}/_nextUser?u=nolibs`, { method: 'POST' });
+await owner.req('POST', '/api/admin/guest-plex/start');
+await wait(3300);
+const none = await owner.req('POST', '/api/admin/guest-plex/check');
+ok(none.body.done === true && none.body.guest.on === true && none.body.guest.reaches === false && !(await srcOf(three)), 'an account the server isn’t shared with reaches nothing: the owner is told, and guests have no Plex through it');
+a = (await owner.req('POST', '/api/admin/guest-plex', { off: true })).body;
+const dbg3 = [a.guest.on, !(await srcOf(three)), (await three.req('GET', '/api/src/plex/home')).status, !!(await srcOf(five))];
+ok(dbg3[0] === false && dbg3[1] && dbg3[2] === 404 && dbg3[3], `turned off, guests have no Plex here again; the people it is shared with are untouched (${dbg3.join(' ')})`);
+await owner.req('POST', '/api/admin/guest-plex', { own: true });
+ok((await itemOf(three, 102)).watched === true, 'on again, a guest’s history is still theirs');
+await owner.req('POST', '/api/admin/guest-plex', { off: true });
+
 mailServer.close(); tvServer.close();
 console.log(failed ? `\n${failed} failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

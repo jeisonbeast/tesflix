@@ -140,7 +140,7 @@ Diagnostics tests the one in use and, if it fails, names the ones that work; the
 
 ## Access, invites and Live TV for everyone
 
-On the admin page (`/admin` → **Access**, owners only): who may sign in, invites and the mail server, limits, Live TV sharing and branding. Nothing here needs a setting on the container.
+On the admin page (`/admin` → **Access**, owners only): who may sign in, invites and the mail server, Plex for guests, limits, Live TV sharing and branding. Nothing here needs a setting on the container.
 
 ### Who may sign in
 
@@ -152,7 +152,7 @@ On the admin page (`/admin` → **Access**, owners only): who may sign in, invit
 
 - **Let people in at once**: a person who may sign in is in straight away. Off, they wait until you approve them in Settings → People. An invited person never waits.
 - **Everyone is a friend.** Whatever the mode, people sign in with their own Plex account and their own services, and get nothing of yours but the Plex libraries Plex shares with them and the Live TV you share below. Only an owner uses your services.
-- **Someone with no share of your Plex server** (invited, or on an open server) sees their own Plex servers, their own services and the Live TV you share. Your Plex server isn’t listed for them.
+- **Someone with no share of your Plex server** (invited, or on an open server) sees their own Plex servers, their own services and the Live TV you share. Your Plex server isn’t listed for them, unless you set an account for guests: see [Plex for guests](#plex-for-guests).
 - **Open is open.** Anyone who learns the address uses this server’s processor, memory and upload. Set `MAX_STREAMS` and `FRIEND_STREAMS`, and switch people off in Settings → People.
 - **Going back to Plex sharing** ends the place of anyone who came in while the server was private or open and has neither a share nor an invite.
 
@@ -181,6 +181,20 @@ Invites are sent through an SMTP server you name: your mail provider’s, or a r
 | Reply to | Optional: where a reply goes. |
 
 **Send a test** sends one message and says what the mail server answered. The password is kept in `/config/tesflix.json` and is never shown again or sent to the page.
+
+### Plex for guests
+
+One Plex account that everyone who has a place here, but no share of your Plex server, watches it through. People you do share your server with are untouched: they keep their own Plex view, as before.
+
+- **A second Plex account** (recommended): in Plex, share the libraries you choose with it, then **sign it in** here. Guests see those libraries and nothing else.
+- **Your own Plex account**: nothing to set up. Choose here which of your libraries guests see.
+- **Libraries guests see** narrows it further, for either kind. A title in a library left out isn’t there for a guest, asked for by its own id either.
+- **Each guest’s history is their own.** Where they left a film or an episode, what they have finished, their Continue Watching (with the next episode of a show they are following) and a show’s count of what is left are kept by TesFlix for that person, in `/config/watch`. A Plex Home profile picked on a vehicle has its own too.
+- **Plex is told nothing** of what guests watch, so nobody’s history mixes with anyone else’s, with the account’s own, or with yours.
+- A guest who is switched off in Settings → People has their history here deleted with their sign-ins.
+- The status says when the account can’t see your server (share libraries with it in Plex) or when Plex has signed it out (sign it in again).
+- Plex’s **Unwatched** filter in a library goes by the account, not the guest.
+- Plex’s terms are written for one person an account. Letting several people watch through one is at your own risk.
 
 ### Limits
 

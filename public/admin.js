@@ -503,6 +503,7 @@ const IC = {
   mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"></rect><path d="M4 8l8 5.5L20 8"></path></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"></path></svg>',
   gauge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16a8 8 0 1116 0"></path><path d="M12 16l4-5"></path></svg>',
+  plex: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="3"></rect><path d="M10 8.5l4.5 2.5-4.5 2.5z"></path><path d="M8 21h8"></path></svg>',
   brush: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><circle cx="8.5" cy="10" r="1"></circle><circle cx="12" cy="7.5" r="1"></circle><circle cx="15.5" cy="10" r="1"></circle><path d="M12 21c-1.4 0-2-.9-2-1.9 0-1 1-1.4 1-2.6"></path></svg>',
   tv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="12" rx="2.5"></rect><path d="M8 3l4 4 4-4"></path></svg>',
 };
@@ -530,6 +531,7 @@ const sayBad = (t) => { say(t); $('toast').classList.add('bad'); setTimeout(() =
 async function accessView() {
   const el = $('access-in');
   try { ax = await api('/api/admin/access'); } catch (err) { return fail(el, err); }
+  if (ax.guest && ax.guest.slow) setTimeout(() => { if (view === 'access' && ax && ax.guest && ax.guest.slow) accessView(); }, 5000); // (Plex was slow: asked again by itself)
   drawAccess();
 }
 function inviteRow(i) {
@@ -584,6 +586,7 @@ function drawAccess() {
         <div class="row-end"><button class="b pri" type="submit" id="sm-save">Save</button><span class="said ${axSaid ? axSaid.cls : ''}" id="sm-said" role="status">${axSaid ? esc(axSaid.text) : ''}</span><span class="grow"></span>
           <input class="in" id="sm-to" type="email" placeholder="Send a test to…" aria-label="Send a test to" autocomplete="off"${d.smtp.ready ? '' : ' disabled'}><button class="b" type="button" id="sm-test"${d.smtp.ready ? '' : ' disabled'}>Send a test</button></div></form></div></div>
 
+    ${guestPanel(d)}
     ${limitsPanel(d)}
     ${tvPanel(d)}
     ${brandPanel(d)}</div>`;
@@ -591,6 +594,23 @@ function drawAccess() {
   paintBrand(el);
   wireAccess(el);
   wireMore(el);
+}
+// Plex for guests: the one Plex account everyone with no share of the owner's server watches it through (lib/plex.js on
+// the server). Each such person's watch history is their own, kept by TesFlix; Plex is told nothing.
+let axGuestWait = null; // a Plex sign-in for a second account is under way: {timer, until}
+function guestPanel(d) {
+  const g = d.guest || { on: false }, libs = g.libs, all = !libs;
+  const state = !g.on ? ['', 'Off'] : g.ended ? ['bad', 'Signed out by Plex'] : g.slow ? ['', 'Checking…'] : g.reaches ? ['good', `On${g.user ? ` · ${g.user}` : ''}`] : ['warn', 'Can’t see your server'];
+  const body = axGuestWait ? `<div class="guest-wait"><span class="spin" aria-hidden="true"></span><span class="grow"><b>Waiting for Plex…</b><span class="d">Sign in to the account for guests in the tab that opened. This page carries on by itself.</span></span><button class="b" id="gp-cancel">Cancel</button></div>`
+    : !g.on ? `<div class="modes two"><button class="mode" id="gp-other"><span class="top"><b>A second Plex account</b><span class="tagline">Recommended</span></span><span class="d">Share only the libraries you choose with it in Plex, then sign it in here. Guests see those and nothing else.</span></button>
+        <button class="mode" id="gp-own"${d.plex ? '' : ' disabled'}><span class="top"><b>My own Plex account</b></span><span class="d">${d.plex ? 'Nothing to set up. You then choose here which of your libraries guests see.' : 'Link your own Plex first, in TesFlix: Settings → Sources.'}</span></button></div>`
+    : `<div class="opt"><span class="grow"><b>${g.own ? 'Your own Plex account' : esc(g.user || 'A second Plex account')}</b><span class="d">${g.ended ? 'Plex ended this sign-in. Sign the account in again.' : g.slow ? 'Plex is slow to answer. Open this view again in a moment.' : g.reaches ? 'Guests watch your Plex server through it, each with their own watch history.' : 'This account can’t see your Plex server. In Plex, share libraries with it, then open this view again.'}</span></span>
+        <button class="b sm" id="gp-other">${g.own ? 'Use another account' : 'Sign in again'}</button><button class="b sm quiet danger" id="gp-off">Turn off</button></div>
+      ${g.reaches && g.libraries.length ? `<div class="tv-sub flat"><span class="lbl">Libraries guests see</span><div class="picks"><button type="button" class="chip" data-gplib="" aria-pressed="${all}">All it has</button>${g.libraries.map(l => `<button type="button" class="chip" data-gplib="${esc(l.key)}" aria-pressed="${!all && libs.includes(l.key)}">${esc(l.title)}</button>`).join('')}</div></div>` : ''}`;
+  return `<div class="panel"><header><span class="ico">${IC.plex}</span><h2>Plex for guests</h2><span class="grow"></span><span class="state ${state[0]}">${esc(state[1])}</span></header>
+    <p class="sub">Everyone who has a place here but no share of your Plex server watches it through one Plex account you choose. People you do share your server with keep their own Plex view, as before.</p>
+    <div class="body">${body}
+      <p class="hintline plain">Each guest’s watch history, where they left off and their Continue Watching are their own, kept by TesFlix. Plex is told nothing, so nobody’s history mixes with anyone else’s or with the account’s. Plex’s terms are written for one person an account: sharing one is at your own risk.</p></div></div>`;
 }
 // Limits: one line for everyone, and a line of their own for anyone it should differ for (lib/limits.js on the server).
 function limitsPanel(d) {
@@ -671,6 +691,34 @@ const readLogo = (file) => new Promise((resolve, reject) => {
   img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That file couldn’t be read as a picture.')); };
   img.src = url;
 });
+function wireGuest(el, change) {
+  const stop = () => { if (axGuestWait) { clearInterval(axGuestWait.timer); axGuestWait = null; } };
+  if ($('gp-cancel')) $('gp-cancel').onclick = () => { stop(); drawAccess(); };
+  if ($('gp-own')) $('gp-own').onclick = () => change('/api/admin/guest-plex', { own: true }, () => say('Guests watch through your account. Choose their libraries below'));
+  if ($('gp-off')) $('gp-off').onclick = (e) => { const b = e.currentTarget; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Turn off: sure?'; b.classList.remove('quiet'); return; } change('/api/admin/guest-plex', { off: true }, () => say('Off. Guests keep their watch history for when it is on again')); };
+  if ($('gp-other')) $('gp-other').onclick = async () => {
+    // The tab is opened at the press itself (a browser lets no later one open), and sent to Plex once the server says where.
+    const tab = window.open('', '_blank');
+    try {
+      const r = await api('/api/admin/guest-plex/start', {});
+      if (tab) { try { tab.opener = null; } catch {} tab.location = r.authUrl; } else location.href = r.authUrl;
+    } catch (err) { if (tab) tab.close(); return sayBad(err.message); }
+    stop();
+    axGuestWait = { until: Date.now() + 10 * 60e3, timer: setInterval(async () => {
+      if (!axGuestWait) return;
+      if (Date.now() > axGuestWait.until) { stop(); sayBad('Plex didn’t confirm the sign-in. Start it again.'); return drawAccess(); }
+      try { const c = await api('/api/admin/guest-plex/check', {}); if (c.done) { stop(); ax = c; say('The account for guests is signed in'); drawAccess(); } }
+      catch (err) { stop(); sayBad(err.message); drawAccess(); }
+    }, 2500) };
+    drawAccess();
+  };
+  el.querySelectorAll('[data-gplib]').forEach(b => { b.onclick = () => {
+    const g = ax.guest, k = b.dataset.gplib, every = g.libraries.map(l => l.key);
+    if (!k) return change('/api/admin/guest-plex', { libs: null });
+    const now = g.libs ? [...g.libs] : [], next = now.includes(k) ? now.filter(x => x !== k) : [...now, k];
+    change('/api/admin/guest-plex', { libs: next.length === every.length && every.every(x => next.includes(x)) ? null : next });
+  }; });
+}
 function wireMore(el) {
   const keep = () => { if ($('sm-host')) { const f = mailForm(); axMail = { ...f, pass: undefined }; } if ($('br-name')) axBrand = { name: $('br-name').value, accent: $('br-accent').value.trim() }; };
   const change = async (path, body, done) => {
@@ -680,6 +728,7 @@ function wireMore(el) {
     drawAccess();
   };
   const val = (e) => (e.value === '' ? null : Number(e.value));
+  wireGuest(el, change);
   // limits
   el.querySelectorAll('[data-all]').forEach(i => { i.onchange = () => change('/api/admin/limits', { [i.dataset.all]: i.dataset.all === 'gb' && i.value === '' ? 0 : val(i) }, () => say('Saved. It holds from the next video on')); });
   el.querySelectorAll('[data-lim-open]').forEach(b => { b.onclick = () => { keep(); const u = b.dataset.limOpen; if (axLimOpen.has(u)) axLimOpen.delete(u); else axLimOpen.add(u); drawAccess(); }; });

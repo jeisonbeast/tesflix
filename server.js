@@ -73,6 +73,7 @@ import * as devbrowse from './lib/devbrowse.js';
 import * as invites from './lib/invites.js';
 import * as personLimits from './lib/limits.js';
 import * as brand from './lib/brand.js';
+import * as watchstate from './lib/watchstate.js';
 
 // The last 50 warnings and errors, for Settings → Diagnostics (the container log has them
 // all). Links are cut to their host: they can carry tokens and IPTV passwords.
@@ -1334,7 +1335,7 @@ plex.setOnUnlinked(() => tell({
 // the server. (Their Plex and YouTube sign-ins go in lib/friends.js.) Switched back on, they sign in to each again.
 friends.setOnGone((uid) => {
   const steps = [['Spotify', () => spotify.signOut(uid)], ['Twitch', () => twitch.forget(uid)], ['YouTube', () => youtube.forget(uid)], ['YouTube TV', () => { ytv.forget(uid); ytvplay.forget(uid); }], ['Stremio', () => stremio.forget(uid)], ['Xbox', () => xbox.forget(uid)],
-    ['GeForce NOW', () => gfn.forget(uid)], ['PlayStation', () => ps.forget(uid)], ['Netflix', () => netflix.forget(uid)], ['Amazon Prime Video', () => { prime.forget(uid); primeplay.forget(uid); }], ['Apple TV', () => appletv.forget(uid)], ...[...WEB.values()].map(s => [s.name, () => s.forget(uid)]), ['Live TV', () => sources.dropPerson(uid)], ['Plex Channels', () => plexlive.forget(uid)], ['browser', () => browser.drop(uid)], ['notices', () => notices.forget(uid)], ['warm-ups', () => warm.forget(uid)], ['Scores', () => scores.forget(uid)]];
+    ['GeForce NOW', () => gfn.forget(uid)], ['PlayStation', () => ps.forget(uid)], ['Netflix', () => netflix.forget(uid)], ['Amazon Prime Video', () => { prime.forget(uid); primeplay.forget(uid); }], ['Apple TV', () => appletv.forget(uid)], ...[...WEB.values()].map(s => [s.name, () => s.forget(uid)]), ['Live TV', () => sources.dropPerson(uid)], ['watch history', () => watchstate.forgetPerson(uid)], ['Plex Channels', () => plexlive.forget(uid)], ['browser', () => browser.drop(uid)], ['notices', () => notices.forget(uid)], ['warm-ups', () => warm.forget(uid)], ['Scores', () => scores.forget(uid)]];
   for (const [name, fn] of steps) { try { fn(); } catch (err) { console.warn(`Forgetting a friend: ${name} failed (${err.message})`); } }
 });
 // A service ended someone's saved sign-in (lib/notices.js): their screens are told at once, and the owner, for their
@@ -2320,6 +2321,7 @@ function shutdown(why, code = 0) {
   setTimeout(() => process.exit(code), 5000).unref(); // never hang: Docker kills at 10 s
   const step = (fn) => { try { fn(); } catch (err) { console.error('While stopping:', err.message); } };
   step(() => server.close());
+  step(() => watchstate.flush()); // (what people watched in the last few seconds: lib/watchstate.js)
   step(() => { for (const s of [...streams]) s.stop(); });
   step(() => multiview.endAll()); // (each is among the streams too: this is for one that hadn't been counted yet)
   step(() => { for (const ws of wss.clients) ws.close(1001, 'server stopping'); });

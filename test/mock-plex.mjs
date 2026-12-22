@@ -327,6 +327,8 @@ app.get('/library/sections/1/genre', (req, res) => res.json({ MediaContainer: { 
 app.get('/library/sections/1/collections', (req, res) => res.json({ MediaContainer: { Metadata: [{ ratingKey: '900', type: 'collection', title: 'Mock Collection', thumb: '/library/metadata/900/thumb/1' }] } }));
 app.get('/library/collections/900/children', (req, res) => res.json({ MediaContainer: { title1: 'Mock Collection', Metadata: [meta(101)] } }));
 app.get('/library/metadata/:id', (req, res) => {
+  // Several ids at once, as Plex takes them ("101,102"): each that is here, in the order asked.
+  if (req.params.id.includes(',')) return res.json({ MediaContainer: { Metadata: req.params.id.split(',').filter(id => files[id]).map(id => meta(Number(id))) } });
   if (musicMeta[req.params.id]) return res.json({ MediaContainer: { Metadata: [musicMeta[req.params.id]] } });
   if (!files[req.params.id]) return res.status(404).end();
   const m = meta(Number(req.params.id));
