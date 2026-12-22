@@ -2,7 +2,7 @@ services:
   # The service and container keep the name from before TesFlix: renamed, `docker compose up -d`
   # on an existing install would start a second container beside the first, on the same port.
   tescast:
-    image: ghcr.io/tesflix/tesflix:latest   # built by CI; `docker compose pull` to update
+    image: ghcr.io/jeisonbeast/tesflix:latest   # built by CI; `docker compose pull` to update
     # build: .                                    # or build it here instead
     container_name: tescast
     restart: unless-stopped

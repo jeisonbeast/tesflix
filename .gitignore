@@ -9,6 +9,3 @@ pc/*.syso
 # touch controller source model (download it; see tools/touchpad/README.md)
 tools/touchpad/model/
 
-# Local Claude Code workspace and guidance (kept local)
-.claude/
-CLAUDE.md

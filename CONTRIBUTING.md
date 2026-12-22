@@ -29,7 +29,6 @@ npm run names       # part of npm test: the old name is left only where ALLOW sa
 - **A new dependency** must be under a licence on the accepted list (`tools/licence-check.mjs`).
 - **Never** contribute code from a leaked, decompiled or closed-source program.
 - **Learned from an open-source project?** Name it and its licence in your file's opening comment.
-- **AI-written code** is accepted on the same terms: you read it and tested it.
 - **Logos** are used only to mark the service they belong to.
 
 ## What doesn't fit

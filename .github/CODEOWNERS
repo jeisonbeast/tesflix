@@ -1,9 +1,9 @@
 # Every pull request is reviewed by the owner. The files that decide what may be merged and
 # what is shipped are listed by name so the rule is plain to see.
-* @Brandon-Haney
-/.github/ @Brandon-Haney
-/LICENSE @Brandon-Haney
-/CONTRIBUTING.md @Brandon-Haney
-/Dockerfile @Brandon-Haney
-/THIRD-PARTY.md @Brandon-Haney
-/tools/licence-check.mjs @Brandon-Haney
+* @jeisonbeast
+/.github/ @jeisonbeast
+/LICENSE @jeisonbeast
+/CONTRIBUTING.md @jeisonbeast
+/Dockerfile @jeisonbeast
+/THIRD-PARTY.md @jeisonbeast
+/tools/licence-check.mjs @jeisonbeast

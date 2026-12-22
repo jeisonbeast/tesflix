@@ -5,24 +5,24 @@
     /boot/config/plugins/dockerMan/templates-user/my-TesFlix.xml
   then Docker → Add Container → Template: TesFlix → Apply.
   Update: Docker → Check for Updates → Apply Update (pulls the newest :latest).
-  Already running it as TesCast: keep that container. Edit it, set Repository to ghcr.io/tesflix/tesflix:latest and Apply. Adding this template beside it
+  Already running it as TesCast: keep that container. Edit it, set Repository to ghcr.io/jeisonbeast/tesflix:latest and Apply. Adding this template beside it
   makes a second one, with a new, empty folder (appdata/tesflix) and on the same port.
 -->
 <Container version="2">
   <Name>TesFlix</Name>
-  <Repository>ghcr.io/tesflix/tesflix:latest</Repository>
-  <Registry>https://github.com/TesFlix/tesflix/pkgs/container/tesflix</Registry>
+  <Repository>ghcr.io/jeisonbeast/tesflix:latest</Repository>
+  <Registry>https://github.com/jeisonbeast/tesflix/pkgs/container/tesflix</Registry>
   <Network>bridge</Network>
   <MyIP/>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Support>https://github.com/TesFlix/tesflix</Support>
-  <Project>https://github.com/TesFlix/tesflix</Project>
+  <Support>https://github.com/jeisonbeast/tesflix</Support>
+  <Project>https://github.com/jeisonbeast/tesflix</Project>
   <Overview>Plays your Plex, Jellyfin and IPTV in the Tesla browser, including for passengers while driving. Put it behind your Cloudflare Tunnel (e.g. tesflix.yourdomain → http://[unraid-ip]:8770); the car needs HTTPS. Cars sign in by scanning a QR code and signing in with Plex on your phone; set Allowed users to choose who.</Overview>
   <Category>MediaServer:Video</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL/>
-  <Icon>https://raw.githubusercontent.com/TesFlix/tesflix/main/public/icon-512.png</Icon>
+  <Icon>https://raw.githubusercontent.com/jeisonbeast/tesflix/main/public/icon-512.png</Icon>
   <ExtraParams>--restart=unless-stopped</ExtraParams>
   <PostArgs/>
   <CPUset/>

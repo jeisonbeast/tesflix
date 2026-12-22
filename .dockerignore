@@ -3,7 +3,6 @@ config
 pc-bin
 .git
 .github
-.claude
 .gitattributes
 .gitignore
 *.md

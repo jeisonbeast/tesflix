@@ -1,9 +1,9 @@
 # Builds the self-hosted server image, runs the tests inside it, smoke-tests the
 # container and publishes it to GitHub Container Registry:
-#   ghcr.io/tesflix/tesflix:latest      every push to main
-#   ghcr.io/tesflix/tesflix:dev         every push to dev
-#   ghcr.io/tesflix/tesflix:sha-<7>     every build (pin or roll back to one)
-#   ghcr.io/tesflix/tesflix:<x.y.z>     tags named v<x.y.z>
+#   ghcr.io/jeisonbeast/tesflix:latest      every push to main
+#   ghcr.io/jeisonbeast/tesflix:dev         every push to dev
+#   ghcr.io/jeisonbeast/tesflix:sha-<7>     every build (pin or roll back to one)
+#   ghcr.io/jeisonbeast/tesflix:<x.y.z>     tags named v<x.y.z>
 # On Unraid: Docker tab → Check for Updates → Apply Update pulls the new :latest.
 name: image
 
@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  IMAGE: ghcr.io/tesflix/tesflix
+  IMAGE: ghcr.io/jeisonbeast/tesflix
 
 jobs:
   # Known problems in what the server depends on. Its own job, so a new advisory turns
