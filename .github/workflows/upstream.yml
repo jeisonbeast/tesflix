@@ -1,0 +1,100 @@
+# Keeps this copy current with TesFlix itself (TesFlix/tesflix): each day, what upstream has released is merged
+# into main (tools/upstream-sync.sh), the tests are run inside the image, and only if they pass is the merge pushed
+# and the image built and published (image.yml). When both sides changed the same lines, or the tests fail, nothing
+# is pushed: an issue says what needs a hand.
+#
+# This copy's own .github folder is never changed by a merge (upstream's changes to it are left out).
+# Run it by hand: Actions → upstream → Run workflow.
+name: upstream
+
+on:
+  schedule:
+    - cron: '17 9 * * *'   # every day, 09:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write   # push the merge
+  issues: write     # say when a merge needs a hand
+  actions: write    # start image.yml afterwards (a push by a workflow's own token starts none by itself)
+
+concurrency:
+  group: upstream
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: https://github.com/TesFlix/tesflix
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  sync:
+    if: github.repository != 'TesFlix/tesflix'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Merge what upstream has released
+        id: merge
+        run: |
+          git config user.name "${{ github.repository_owner }}"
+          git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
+          sh tools/upstream-sync.sh "$UPSTREAM" main
+
+      - name: Nothing new
+        if: steps.merge.outputs.result == 'none'
+        run: echo "This copy already has everything upstream has released."
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.merge.outputs.result == 'merged'
+
+      - name: Run the tests inside the image
+        id: tests
+        if: steps.merge.outputs.result == 'merged'
+        continue-on-error: true
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Push the merge and build the image
+        if: steps.merge.outputs.result == 'merged' && steps.tests.outcome == 'success'
+        run: |
+          git push origin HEAD:main
+          gh workflow run image.yml --ref main
+          echo "Merged ${{ steps.merge.outputs.commits }} commit(s) from upstream; the image is being built."
+
+      - name: Say what needs a hand
+        if: steps.merge.outputs.result == 'conflict' || (steps.merge.outputs.result == 'merged' && steps.tests.outcome != 'success')
+        env:
+          RESULT: ${{ steps.merge.outputs.result }}
+          FILES: ${{ steps.merge.outputs.files }}
+          COMMITS: ${{ steps.merge.outputs.commits }}
+          THEIRS: ${{ steps.merge.outputs.upstream }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Upstream update needs a hand"
+          {
+            if [ "$RESULT" = conflict ]; then
+              echo "TesFlix has $COMMITS new commit(s) that change the same lines this copy changed, so they were not merged."
+              echo
+              echo "Files where both sides changed:"
+              echo "$FILES" | tr ',' '\n' | sed 's/^/- `/; s/$/`/'
+            else
+              echo "TesFlix has $COMMITS new commit(s). They merged cleanly, but the tests failed with them, so nothing was pushed."
+            fi
+            echo
+            echo "Upstream is at $UPSTREAM/commit/$THEIRS. The run: $RUN_URL"
+            echo
+            echo "Nothing on \`main\` was changed. This copy keeps running as it is until the merge is done by hand."
+          } > body.md
+          cat body.md >> "$GITHUB_STEP_SUMMARY"
+          # An issue, where the repository has issues on (a fork has them off until its owner turns them on: Settings →
+          # General → Features). Either way this run ends as failed, which GitHub tells the owner of by email.
+          n="$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null || true)"
+          if [ -n "$n" ]; then gh issue comment "$n" --body-file body.md || true; else gh issue create --title "$title" --body-file body.md || echo "Issues are off on this repository: the note above is in this run's summary."; fi
+          exit 1

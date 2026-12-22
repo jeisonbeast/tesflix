@@ -5,6 +5,10 @@ import http from 'node:http';
 import net from 'node:net';
 import { compose, isAddress, word, send } from '../lib/smtp.js';
 import { inviteMail } from '../lib/invites.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as backup from '../lib/backup.js';
+import * as unitConfig from '../lib/config.js';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:18197';
 const MOCK = process.env.MOCK || 'http://127.0.0.1:32699';
@@ -388,6 +392,98 @@ ok(dbg3[0] === false && dbg3[1] && dbg3[2] === 404 && dbg3[3], `turned off, gues
 await owner.req('POST', '/api/admin/guest-plex', { own: true });
 ok((await itemOf(three, 102)).watched === true, 'on again, a guest’s history is still theirs');
 await owner.req('POST', '/api/admin/guest-plex', { off: true });
+
+// ---- titles people ask for, and Overseerr ------------------------------------------------------------------------
+const SEERR_PORT = Number(process.env.SEERR_PORT || 32703), SEERR = `http://127.0.0.1:${SEERR_PORT}`, asked = [];
+const seerr = http.createServer((req, res) => {
+  const u = new URL(req.url, SEERR), send = (code, j) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
+  if (u.pathname === '/api/v1/status') return send(200, { version: '1.33.2' });
+  if (req.headers['x-api-key'] !== 'seerr-key-1') return send(403, { message: 'You do not have permission to access this endpoint' });
+  if (u.pathname === '/api/v1/settings/about') return send(200, { version: '1.33.2' });
+  if (u.pathname === '/api/v1/search') return send(200, { page: 1, totalPages: 1, totalResults: 4, results: [
+    { id: 11, mediaType: 'movie', title: 'Star Wars', releaseDate: '1977-05-25', posterPath: '/abc_DEF-1.jpg', overview: 'A long time ago' },
+    { id: 22, mediaType: 'tv', name: 'Star Trek', firstAirDate: '1966-09-08', posterPath: '/../etc/passwd' },
+    { id: 33, mediaType: 'movie', title: 'Stardust', releaseDate: '2007-08-10', mediaInfo: { status: 5 } },
+    { id: 44, mediaType: 'person', name: 'A Star' }] });
+  if (u.pathname === '/api/v1/request' && req.method === 'POST') { let b = ''; req.on('data', d => { b += d; }); req.on('end', () => { asked.push(JSON.parse(b)); send(201, { id: asked.length, status: 2 }); }); return; }
+  if (/^\/api\/v1\/request\/\d+$/.test(u.pathname)) return send(200, { id: 1, status: 2, media: { status: 5 } });
+  send(404, { message: 'not found' });
+});
+await new Promise(r => seerr.listen(SEERR_PORT, '127.0.0.1', r));
+ok((await three.req('GET', '/api/requests')).status === 404 && (await three.req('POST', '/api/requests', { title: 'Dune' })).status === 404 && (await three.req('GET', '/api/session')).body.requests === false, 'requests are off as the server comes: nothing to ask at');
+ok((await three.req('POST', '/api/admin/requests', { on: true })).status === 403, 'only the owner switches them on');
+a = (await owner.req('POST', '/api/admin/requests', { on: true })).body;
+ok(a.requests.on === true && a.requests.overseerr.ready === false && (await three.req('GET', '/api/session')).body.requests === true && (await three.req('GET', '/api/requests')).body.search === false, 'switched on with no Overseerr: people ask in their own words');
+let rq = await three.req('POST', '/api/requests', { title: '  Dune\nPart Two ', note: 'the 2024 one' });
+ok(rq.status === 200 && rq.body.made.title === 'Dune Part Two' && rq.body.made.state === 'waiting' && rq.body.mine.length === 1, 'a person asks for a title');
+a = (await owner.req('GET', '/api/admin/access')).body;
+const dune = a.requests.list.find(r => r.title === 'Dune Part Two') || {};
+ok(dune.who === 'guest3' && dune.note === 'the 2024 one' && dune.state === 'waiting' && (await heavy.req('GET', '/api/requests')).body.mine.length === 0 && (await heavy.req('POST', `/api/requests/${dune.id}/cancel`)).status === 404, 'the owner sees it and who asked; nobody else sees it or can take it back');
+ok((await three.req('POST', '/api/requests', { title: 'x' })).status === 400 && (await three.req('POST', `/api/admin/requests/${dune.id}`, { action: 'approve' })).status === 403, 'a request needs a title, and only the owner answers one');
+a = (await owner.req('POST', `/api/admin/requests/${dune.id}`, { action: 'approve' })).body;
+ok(!a.error && a.requests.list.find(r => r.id === dune.id).state === 'sent' && (await three.req('GET', '/api/requests')).body.mine[0].state === 'sent', 'approved, the person sees it is on its way');
+a = (await owner.req('POST', `/api/admin/requests/${dune.id}`, { action: 'available' })).body;
+ok(a.requests.list.find(r => r.id === dune.id).state === 'available' && (await three.req('POST', `/api/requests/${dune.id}/cancel`)).status === 409, '…and then that it is in the library; it can’t be taken back any more');
+// Overseerr.
+ok((await owner.req('POST', '/api/admin/requests', { url: 'ftp://x', key: 'k' })).status === 400, 'an address that isn’t one is refused');
+a = (await owner.req('POST', '/api/admin/requests', { url: `${SEERR}/`, key: 'wrong-key' })).body;
+const badKey = await owner.req('POST', '/api/admin/requests/test');
+ok(a.requests.overseerr.url === SEERR && a.requests.overseerr.hasKey === true && !JSON.stringify(a).includes('wrong-key') && badKey.status === 400 && /refused the API key/.test(badKey.body.error), 'Overseerr’s address and key are saved, the key never sent back; a wrong key is said');
+await owner.req('POST', '/api/admin/requests', { url: SEERR, key: 'seerr-key-1' });
+const goodKey = await owner.req('POST', '/api/admin/requests/test');
+ok(goodKey.status === 200 && goodKey.body.version === '1.33.2' && (await owner.req('POST', '/api/admin/requests', { url: SEERR })).body.requests.overseerr.ready === true, 'the right key is taken; saved again with no key typed, it stays');
+const hits = (await three.req('GET', '/api/requests/search?q=star')).body.results;
+ok(hits.map(x => `${x.mediaType}:${x.tmdb}:${x.title}:${x.year}`).join() === 'movie:11:Star Wars:1977,tv:22:Star Trek:1966,movie:33:Stardust:2007' && hits[0].poster === '/abc_DEF-1.jpg' && hits[1].poster === '' && hits[2].standing === 'available' && (await three.req('GET', '/api/requests')).body.search === true,
+  'a person searches Overseerr’s catalogue: films and shows, what is already here marked, and a poster’s address only when it is one');
+rq = await three.req('POST', '/api/requests', { mediaType: 'movie', tmdb: 11, title: 'Something Else' });
+ok(rq.status === 200 && rq.body.made.title === 'Star Wars' && rq.body.made.state === 'waiting' && asked.length === 0, 'a title asked for is the one Overseerr named, whatever the page says; it waits for the owner');
+ok((await three.req('POST', '/api/requests', { mediaType: 'movie', tmdb: 33 })).status === 409 && (await three.req('POST', '/api/requests', { mediaType: 'movie', tmdb: 777 })).status === 400 && (await heavy.req('POST', '/api/requests', { mediaType: 'movie', tmdb: 11 })).status === 400,
+  'what is already in the library can’t be asked for, nor a title the person never searched for');
+await heavy.req('GET', '/api/requests/search?q=star');
+ok((await heavy.req('POST', '/api/requests', { mediaType: 'movie', tmdb: 11 })).status === 409, '…nor one somebody already asked for');
+const wars = (await owner.req('GET', '/api/admin/access')).body.requests.list.find(r => r.title === 'Star Wars');
+a = (await owner.req('POST', `/api/admin/requests/${wars.id}`, { action: 'approve' })).body;
+ok(!a.error && asked.length === 1 && asked[0].mediaType === 'movie' && asked[0].mediaId === 11 && !('seasons' in asked[0]) && a.requests.list.find(r => r.id === wars.id).state === 'sent', 'approved, it is handed to Overseerr');
+await owner.req('POST', '/api/admin/requests', { auto: true });
+rq = await heavy.req('POST', '/api/requests', { mediaType: 'tv', tmdb: 22 });
+ok(rq.status === 200 && rq.body.made.state === 'sent' && asked.length === 2 && asked[1].mediaType === 'tv' && asked[1].mediaId === 22 && asked[1].seasons === 'all', 'set to go at once, a show asked for is handed to Overseerr as it is asked, every season');
+await owner.req('POST', '/api/admin/requests', { url: 'http://127.0.0.1:9', auto: false });
+await three.req('GET', '/api/requests/search?q=star').catch(() => {});
+const down = await owner.req('POST', '/api/admin/requests/test');
+ok(down.status === 400 && /didn’t answer/.test(down.body.error), `an Overseerr that isn’t there is said in words (${down.body.error})`);
+a = (await owner.req('POST', `/api/admin/requests/${dune.id}`, { action: 'remove' })).body;
+ok(!a.requests.list.some(r => r.id === dune.id), 'a request is taken off the list');
+await owner.req('POST', '/api/admin/requests', { on: false });
+ok((await three.req('GET', '/api/requests')).status === 404, 'switched off, there is nothing to ask at again');
+seerr.close();
+
+// ---- backup --------------------------------------------------------------------------------------------------------
+ok((await three.req('POST', '/api/admin/backup', {})).status === 403 && (await signedOut.req('POST', '/api/admin/backup', {})).status === 401, 'only the owner makes a backup');
+const plain = await owner.req('POST', '/api/admin/backup', {});
+ok(plain.body.tesflix_backup === 1 && plain.body.sealed === false && plain.body.data.config.owner.label === 'mockowner' && (plain.body.data.config.invites || []).length > 0 && Object.keys(plain.body.data.files).some(n => /^watch\/f_uuid-guest3\.json$/.test(n)),
+  'a backup holds the settings, the invites and each guest’s watch history');
+ok((await owner.req('POST', '/api/admin/backup', { passphrase: 'short' })).status === 400, 'a passphrase is at least 8 characters');
+const sealed = await owner.req('POST', '/api/admin/backup', { passphrase: 'correct horse battery' });
+ok(sealed.body.sealed === true && typeof sealed.body.data === 'string' && !sealed.text.includes('mock-token') && !sealed.text.includes('mockowner'), 'sealed with a passphrase, nothing in it can be read');
+const noPass = await owner.req('POST', '/api/admin/restore/check', { backup: sealed.text }), wrongPass = await owner.req('POST', '/api/admin/restore/check', { backup: sealed.text, passphrase: 'not the one' });
+const opened = await owner.req('POST', '/api/admin/restore/check', { backup: sealed.text, passphrase: 'correct horse battery' });
+ok(noPass.status === 400 && /sealed/.test(noPass.body.error) && wrongPass.status === 400 && /doesn’t open/.test(wrongPass.body.error) && opened.status === 200 && opened.body.owner === 'mockowner' && opened.body.histories >= 1 && opened.body.invites >= 1 && !opened.text.includes('mock-token'),
+  'a sealed backup opens with its passphrase alone; the owner is shown what it holds, never a secret');
+ok((await owner.req('POST', '/api/admin/restore/check', { backup: '{"hello":1}' })).status === 400 && (await owner.req('POST', '/api/admin/restore', { backup: plain.text })).status === 400 && (await three.req('POST', '/api/admin/restore', { backup: plain.text, sure: true })).status === 403,
+  'a file that isn’t a backup, a restore not said to be meant, and anyone but the owner are refused');
+// Putting one back, in this process (its own empty config folder): what it holds replaces what is there; no other file is written.
+unitConfig.load();
+const cdir = unitConfig.settings.configDir;
+unitConfig.update({ marker: 'before', owner: { label: 'someone-else' } });
+fs.mkdirSync(path.join(cdir, 'watch'), { recursive: true }); fs.writeFileSync(path.join(cdir, 'watch', 'old.json'), '{}');
+const evil = JSON.parse(plain.text); evil.data.files['../outside.json'] = Buffer.from('x').toString('base64'); evil.data.files['watch/../../up.json'] = Buffer.from('x').toString('base64');
+backup.restore(backup.open(evil));
+ok(unitConfig.get().owner.label === 'mockowner' && unitConfig.get().marker === undefined && !fs.existsSync(path.join(cdir, 'watch', 'old.json')) && fs.existsSync(path.join(cdir, 'watch', 'f_uuid-guest3.json'))
+  && !fs.existsSync(path.join(cdir, '..', 'outside.json')) && !fs.existsSync(path.join(cdir, '..', 'up.json')) && fs.readdirSync(cdir).some(n => /^tesflix\.before-restore-\d+\.json$/.test(n)),
+  'restored, the backup is what the server has: its settings and histories in place of what was there, the old kept beside, and no file outside its own folders written');
+// …and for real, last: the server takes it and stops, for its container to start it again.
+const done = await owner.req('POST', '/api/admin/restore', { backup: sealed.text, passphrase: 'correct horse battery', sure: true });
+ok(done.status === 200 && done.body.restarting === true, 'the owner puts a backup back: the server says it is starting again');
 
 mailServer.close(); tvServer.close();
 console.log(failed ? `\n${failed} failed` : '\nall checks passed');

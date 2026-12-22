@@ -504,6 +504,8 @@ const IC = {
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"></path></svg>',
   gauge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16a8 8 0 1116 0"></path><path d="M12 16l4-5"></path></svg>',
   plex: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="3"></rect><path d="M10 8.5l4.5 2.5-4.5 2.5z"></path><path d="M8 21h8"></path></svg>',
+  ask: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"></path><path d="M12 8v5M9.5 10.5h5"></path></svg>',
+  box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"></path><path d="M4 8l8 4 8-4M12 12v8"></path></svg>',
   brush: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><circle cx="8.5" cy="10" r="1"></circle><circle cx="12" cy="7.5" r="1"></circle><circle cx="15.5" cy="10" r="1"></circle><path d="M12 21c-1.4 0-2-.9-2-1.9 0-1 1-1.4 1-2.6"></path></svg>',
   tv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="12" rx="2.5"></rect><path d="M8 3l4 4 4-4"></path></svg>',
 };
@@ -548,7 +550,7 @@ function inviteRow(i) {
 function drawAccess() {
   const el = $('access-in'), d = ax, m = axMail || d.smtp;
   const live = d.invites.filter(i => i.state !== 'revoked'), accepted = d.invites.filter(i => i.state === 'accepted').length, pending = d.invites.filter(i => ['sent', 'ready', 'failed'].includes(i.state)).length;
-  $('n-access').textContent = d.waiting || '';
+  $('n-access').textContent = (d.waiting || 0) + d.requests.list.filter(r => r.state === 'waiting' || r.state === 'failed').length || '';
   const modeName = (MODES.find(x => x[0] === d.mode) || MODES[0])[1];
   el.innerHTML = `<div class="ax">
     <div class="ax-head"><div><h1>Access</h1><p class="muted">Who may sign in besides you, the invites you have sent, and what everyone on this server gets.</p></div>
@@ -587,9 +589,11 @@ function drawAccess() {
           <input class="in" id="sm-to" type="email" placeholder="Send a test to…" aria-label="Send a test to" autocomplete="off"${d.smtp.ready ? '' : ' disabled'}><button class="b" type="button" id="sm-test"${d.smtp.ready ? '' : ' disabled'}>Send a test</button></div></form></div></div>
 
     ${guestPanel(d)}
+    ${requestsPanel(d)}
     ${limitsPanel(d)}
     ${tvPanel(d)}
-    ${brandPanel(d)}</div>`;
+    ${brandPanel(d)}
+    ${backupPanel(d)}</div>`;
   widths(el);
   paintBrand(el);
   wireAccess(el);
@@ -611,6 +615,42 @@ function guestPanel(d) {
     <p class="sub">Everyone who has a place here but no share of your Plex server watches it through one Plex account you choose. People you do share your server with keep their own Plex view, as before.</p>
     <div class="body">${body}
       <p class="hintline plain">Each guest’s watch history, where they left off and their Continue Watching are their own, kept by TesFlix. Plex is told nothing, so nobody’s history mixes with anyone else’s or with the account’s. Plex’s terms are written for one person an account: sharing one is at your own risk.</p></div></div>`;
+}
+// Requests: titles people ask for from the search page, and Overseerr to hand them on to (lib/requests.js on the server).
+const RQ_STATE = { waiting: ['warn', 'Waiting for you'], failed: ['bad', 'Didn’t reach Overseerr'], sent: ['info', 'On its way'], available: ['good', 'In the library'], declined: ['', 'Declined'] };
+let axSeerr = null, axSeerrSaid = null, axBackup = null; // (what is typed into Overseerr's fields; what the last test said; a backup read and waiting to be put back)
+function requestsPanel(d) {
+  const q = d.requests, o = axSeerr || { url: q.overseerr.url }, wait = q.list.filter(r => r.state === 'waiting' || r.state === 'failed').length;
+  const row = (r) => {
+    const [cls, word] = RQ_STATE[r.state] || ['', r.state], open = r.state === 'waiting' || r.state === 'failed';
+    const acts = open ? `<button class="b sm pri" data-rq="${esc(r.id)}" data-act="approve">${r.tmdb && q.overseerr.ready ? 'Send to Overseerr' : 'Approve'}</button><button class="b sm quiet danger" data-rq="${esc(r.id)}" data-act="decline">Decline</button>`
+      : `${r.state === 'sent' ? `<button class="b sm quiet" data-rq="${esc(r.id)}" data-act="available">Mark as here</button>` : ''}<button class="b sm quiet" data-rq="${esc(r.id)}" data-act="remove">Remove</button>`;
+    return `<div class="inv rq"><span class="av">${esc(initial(r.title))}</span><span class="who"><b>${esc(r.title)}${r.year ? ` <i class="yr">${r.year}</i>` : ''}</b><span>${esc([r.mediaType === 'tv' ? 'Show' : r.mediaType === 'movie' ? 'Film' : 'In their words', `asked by ${r.who || 'someone'}`, when(r.at)].filter(Boolean).join(' · '))}</span></span>
+      <span class="state ${cls}">${word}</span><span class="when ${r.state === 'failed' ? 'bad' : ''}">${esc(r.state === 'failed' ? r.error : r.note || '')}</span><span class="acts">${acts}</span></div>`;
+  };
+  return `<div class="panel"><header><span class="ico">${IC.ask}</span><h2>Requests</h2><span class="grow"></span><span class="state ${!q.on ? '' : wait ? 'warn' : 'good'}">${!q.on ? 'Off' : wait ? `${wait} waiting` : 'On'}</span></header>
+    <p class="sub">Let people ask for a film or show that isn’t in your library, from the search page. You see every request here, and can hand them to Overseerr.</p>
+    <div class="body"><label class="opt"><span class="grow"><b>People may ask for titles</b><span class="d">Under their search results: “Not in the library? Ask for it.”</span></span><input type="checkbox" class="sw" id="rq-on" ${q.on ? 'checked' : ''} aria-label="People may ask for titles"></label>
+      <label class="opt"><span class="grow"><b>Send requests to Overseerr at once</b><span class="d">${q.overseerr.ready ? 'Off, each waits here for you to approve it.' : 'Set Overseerr up below first.'}</span></span><input type="checkbox" class="sw" id="rq-auto" ${q.auto && q.overseerr.ready ? 'checked' : ''} ${q.overseerr.ready ? '' : 'disabled'} aria-label="Send requests to Overseerr at once"></label>
+      <form id="rq-seerr" class="gap14" novalidate><div class="fields"><label class="f c6"><span>Overseerr’s address</span><input class="in" id="os-url" value="${esc(o.url)}" placeholder="http://192.168.1.10:5055" autocomplete="off" spellcheck="false"></label>
+          <label class="f c6"><span>API key <i>Overseerr: Settings → General</i></span><input class="in" id="os-key" type="password" autocomplete="new-password" placeholder="${q.overseerr.hasKey ? 'Saved. Type to replace it' : ''}"></label></div>
+        <div class="row-end"><button class="b pri" type="submit">Save</button><button class="b" type="button" id="os-test"${q.overseerr.ready ? '' : ' disabled'}>Test</button><span class="said ${axSeerrSaid ? axSeerrSaid.cls : ''}" id="os-said" role="status">${axSeerrSaid ? esc(axSeerrSaid.text) : ''}</span></div></form>
+      <div class="inv-list">${q.list.length ? q.list.map(row).join('') : `<div class="empty"><b>No requests yet</b>${q.on ? 'They show up here as people ask.' : 'Switch requests on above.'}</div>`}</div>
+      ${q.overseerr.ready ? '' : '<p class="hintline plain">Without Overseerr, people ask in their own words (a title and a note) and you see to each one yourself.</p>'}</div></div>`;
+}
+// Backup: the whole server as one file, and putting one back (lib/backup.js on the server).
+function backupPanel() {
+  const b = axBackup;
+  return `<div class="panel"><header><span class="ico">${IC.box}</span><h2>Backup</h2><span class="grow"></span></header>
+    <p class="sub">Everything this server keeps, in one file: sources and sign-ins, people, invites, limits, branding and each guest’s watch history. For moving to another machine, or coming back from a mistake.</p>
+    <div class="body"><div class="fields"><label class="f c6"><span>Passphrase <i>optional: seals the file</i></span><input class="in" id="bk-pass" type="password" autocomplete="new-password" placeholder="At least 8 characters"></label>
+        <div class="f c6"><span>&nbsp;</span><div class="row-btns"><button class="b pri" id="bk-make">Download a backup</button><input type="file" id="bk-file" accept=".json,application/json" hidden><button class="b" id="bk-pick">Restore from a file…</button></div></div></div>
+      ${b ? `<div class="restore"><b>${b.error ? 'That file can’t be restored' : `Backup from ${esc(full(b.at))}`}</b>
+        ${b.error ? `<p class="said bad">${esc(b.error)}</p>${b.needsPass ? '<p class="d">Type its passphrase above, then choose the file again.</p>' : ''}`
+          : `<p class="d">${esc([b.version ? `TesFlix ${b.version}` : '', b.owner ? `owner ${b.owner}` : '', plural(b.sources, 'source'), plural(b.people, 'person', 'people'), plural(b.invites, 'invite'), plural(b.histories, 'watch history', 'watch histories'), b.logo ? 'a logo' : ''].filter(Boolean).join(' · '))}</p>
+          <p class="hintline">Restoring replaces everything on this server with this backup, then starts the server again. You may have to sign in again. What is here now is kept beside it in <code>/config</code>.</p>
+          <div class="row-end"><button class="b pri danger-fill" id="bk-restore">Replace this server with it</button><button class="b quiet" id="bk-cancel">Cancel</button></div>`}</div>` : ''}
+      <p class="hintline plain">A backup holds every sign-in on this server, so keep it as private as <code>/config</code>. Sealed with a passphrase, it opens for nobody without it.</p></div></div>`;
 }
 // Limits: one line for everyone, and a line of their own for anyone it should differ for (lib/limits.js on the server).
 function limitsPanel(d) {
@@ -691,6 +731,61 @@ const readLogo = (file) => new Promise((resolve, reject) => {
   img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That file couldn’t be read as a picture.')); };
   img.src = url;
 });
+function wireRequests(el, change, keep) {
+  if (!$('rq-on')) return;
+  $('rq-on').onchange = (e) => change('/api/admin/requests', { on: e.target.checked }, () => say(e.target.checked ? 'People can ask for titles' : 'Requests are off'));
+  $('rq-auto').onchange = (e) => change('/api/admin/requests', { auto: e.target.checked }, () => say(e.target.checked ? 'Requests go to Overseerr at once' : 'Requests wait for you'));
+  $('rq-seerr').onsubmit = async (e) => {
+    e.preventDefault(); keep();
+    try { ax = await api('/api/admin/requests', { url: $('os-url').value.trim(), key: $('os-key').value }); axSeerr = null; axSeerrSaid = { cls: 'good', text: 'Saved' }; }
+    catch (err) { axSeerrSaid = { cls: 'bad', text: err.message }; }
+    drawAccess();
+  };
+  $('os-test').onclick = async () => {
+    const said = $('os-said'); said.className = 'said'; said.textContent = 'Asking Overseerr…'; $('os-test').disabled = true;
+    try { const r = await api('/api/admin/requests/test', {}); said.className = 'said good'; said.textContent = `Overseerr ${r.version || ''} answered, and took the key.`; }
+    catch (err) { said.className = 'said bad'; said.textContent = err.message; }
+    $('os-test').disabled = false; axSeerrSaid = null;
+  };
+  el.querySelectorAll('[data-rq]').forEach(b => { b.onclick = () => { b.disabled = true; change(`/api/admin/requests/${encodeURIComponent(b.dataset.rq)}`, { action: b.dataset.act }, (r) => { if (r.error) sayBad(r.error); else say({ approve: 'Approved', decline: 'Declined', available: 'Marked as in the library', remove: 'Removed' }[b.dataset.act]); }); }; });
+}
+function wireBackup() {
+  if (!$('bk-make')) return;
+  $('bk-make').onclick = async () => {
+    const pass = $('bk-pass').value;
+    if (pass && pass.length < 8) return sayBad('A passphrase is at least 8 characters.');
+    $('bk-make').disabled = true;
+    try {
+      const b = await api('/api/admin/backup', { passphrase: pass });
+      const url = URL.createObjectURL(new Blob([JSON.stringify(b)], { type: 'application/json' })), a = document.createElement('a'), d = new Date();
+      a.href = url; a.download = `tesflix-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}${b.sealed ? '-sealed' : ''}.json`;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+      say(b.sealed ? 'Sealed backup downloaded' : 'Backup downloaded');
+    } catch (err) { sayBad(err.message); }
+    $('bk-make').disabled = false;
+  };
+  $('bk-pick').onclick = () => $('bk-file').click();
+  $('bk-file').onchange = async () => {
+    const f = $('bk-file').files[0]; if (!f) return;
+    const pass = $('bk-pass').value;
+    let text = '';
+    try { if (f.size > 60e6) throw new Error('That file is too big to be a TesFlix backup.'); text = await f.text(); const r = await api('/api/admin/restore/check', { backup: text, passphrase: pass }); axBackup = { ...r, text, pass }; }
+    catch (err) { axBackup = { error: err.message, needsPass: /passphrase/i.test(err.message) }; }
+    drawAccess();
+  };
+  if ($('bk-cancel')) $('bk-cancel').onclick = () => { axBackup = null; drawAccess(); };
+  if ($('bk-restore')) $('bk-restore').onclick = async (e) => {
+    const b = e.currentTarget;
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Replace everything: sure?'; return; }
+    b.disabled = true; b.textContent = 'Restoring…';
+    try {
+      await api('/api/admin/restore', { backup: axBackup.text, passphrase: axBackup.pass, sure: true });
+      axBackup = null;
+      $('access-in').innerHTML = '<div class="ax"><div class="panel"><div class="body"><div class="guest-wait"><span class="spin" aria-hidden="true"></span><span class="grow"><b>Restored. The server is starting again…</b><span class="d">This page opens again by itself. If it asks you to sign in, sign in as the backup’s owner.</span></span></div></div></div></div>';
+      const back = setInterval(async () => { try { const r = await fetch('/healthz', { cache: 'no-store' }); if (r.ok) { clearInterval(back); location.reload(); } } catch {} }, 2500);
+    } catch (err) { sayBad(err.message); b.disabled = false; b.textContent = 'Replace this server with it'; b.dataset.sure = ''; }
+  };
+}
 function wireGuest(el, change) {
   const stop = () => { if (axGuestWait) { clearInterval(axGuestWait.timer); axGuestWait = null; } };
   if ($('gp-cancel')) $('gp-cancel').onclick = () => { stop(); drawAccess(); };
@@ -720,7 +815,7 @@ function wireGuest(el, change) {
   }; });
 }
 function wireMore(el) {
-  const keep = () => { if ($('sm-host')) { const f = mailForm(); axMail = { ...f, pass: undefined }; } if ($('br-name')) axBrand = { name: $('br-name').value, accent: $('br-accent').value.trim() }; };
+  const keep = () => { if ($('sm-host')) { const f = mailForm(); axMail = { ...f, pass: undefined }; } if ($('br-name')) axBrand = { name: $('br-name').value, accent: $('br-accent').value.trim() }; if ($('os-url')) axSeerr = { url: $('os-url').value }; };
   const change = async (path, body, done) => {
     keep();
     try { const r = await api(path, body); ax = r; if (done) done(r); }
@@ -729,6 +824,8 @@ function wireMore(el) {
   };
   const val = (e) => (e.value === '' ? null : Number(e.value));
   wireGuest(el, change);
+  wireRequests(el, change, keep);
+  wireBackup();
   // limits
   el.querySelectorAll('[data-all]').forEach(i => { i.onchange = () => change('/api/admin/limits', { [i.dataset.all]: i.dataset.all === 'gb' && i.value === '' ? 0 : val(i) }, () => say('Saved. It holds from the next video on')); });
   el.querySelectorAll('[data-lim-open]').forEach(b => { b.onclick = () => { keep(); const u = b.dataset.limOpen; if (axLimOpen.has(u)) axLimOpen.delete(u); else axLimOpen.add(u); drawAccess(); }; });

@@ -7,6 +7,7 @@ import { card, channelTile, epCard, epCode, itemAttr, itemKey, itemsByKey, leftL
 import { fitMeta } from './billboard.js';
 import { musicResults, showMusic, wireMusicResults } from './music.js';
 import { MORE_SVG } from './watched.js';
+import { requestBlock } from './requests.js';
 
 // A phone's title page only (style.css .ph-only): Start over's and Up Next's marks, and the season button's chevron.
 const RESTART_SVG = '<svg class="ph-only" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9"></path><path d="M4 4v4.5h4.5"></path></svg>';
@@ -379,8 +380,10 @@ export async function showSearch(q, only) {
   chrome(true, '');
   backdrop(null);
   if (document.activeElement !== $('search')) $('search').value = q;
-  if (!view.querySelector('.search-page')) view.innerHTML = '<div class="search-page"></div>';
+  if (!view.querySelector('.search-page')) view.innerHTML = '<div class="search-page"></div><div class="rq-box" id="rq-box"></div>';
   const page = view.querySelector('.search-page');
+  // Under the results, a place to ask for what isn't here (public/requests.js): its own element, so the results drawn again leave it be.
+  { const box = view.querySelector('#rq-box'); if (box) { box.innerHTML = ''; if (!only) requestBlock(box, q).catch(() => {}); } }
   const results = [];
   let games = [];
   const srcs = only ? sources().filter(x => x.kind === only) : sources();

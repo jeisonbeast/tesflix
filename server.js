@@ -74,6 +74,7 @@ import * as invites from './lib/invites.js';
 import * as personLimits from './lib/limits.js';
 import * as brand from './lib/brand.js';
 import * as watchstate from './lib/watchstate.js';
+import * as requests from './lib/requests.js';
 
 // The last 50 warnings and errors, for Settings → Diagnostics (the container log has them
 // all). Links are cut to their host: they can carry tokens and IPTV passwords.
@@ -127,7 +128,7 @@ app.use('/api', (req, res, next) => {
   };
   next();
 }); // (a page left open across an update sees it has an old copy of the app: public/core.js)
-app.use((req, res, next) => req.path === '/api/pc/games' || req.path === '/api/car/front' || req.path === '/api/car/state' || req.path === '/api/admin/brand/logo' ? next() : smallJson(req, res, next)); // the games list, a rear screen's list of songs, and a screen's report (its music queue) have their own limits
+app.use((req, res, next) => req.path === '/api/pc/games' || req.path === '/api/car/front' || req.path === '/api/car/state' || req.path === '/api/admin/brand/logo' || req.path === '/api/admin/restore' || req.path === '/api/admin/restore/check' ? next() : smallJson(req, res, next)); // the games list, a rear screen's list of songs, and a screen's report (its music queue) have their own limits
 // Changes to sources, libraries, access, friends, YouTube or games: screens and phones refresh.
 const SETTINGS_POST = /^\/api\/(sources\/[^/]+(\/(libraries|refresh|remove|streams\/remove))?|plex\/link|access\/\w+|friends\/[^/]+(\/decline)?|yt\/(signout|enable|music)|twitch\/(enable|signout)|ytv\/signout|stremio\/(signout|server|friend-torrents)|pins|xbox\/signout|gfn\/signout|games\/(ps\/register|ps\/[^/]+\/remove|link|pc\/[^/]+\/remove)|pc\/(games|remove))$/;
 // Whose screens a change reaches. A person's own sign-ins, pins and sources are theirs alone, the owner's included.
@@ -861,7 +862,7 @@ app.get('/api/session', wrap(async (req, res) => {
   // Where the owner reaches this server (kept for the page a Chrome on the server opens for a friend's advertisements, below).
   if (req.who && req.who.role !== 'friend' && req.protocol === 'https' && HOST_OK.test(String(req.get('host') || '')) && String(req.get('host')).toLowerCase() !== config.get().reachedAt) config.update({ reachedAt: String(req.get('host')).toLowerCase() });
   const w = req.who, s = req.carSession;
-  const out = { authed: true, version: `${VERSION} (${BUILD})`, repo: admin.REPO, custom: admin.CUSTOM, upstream: admin.UPSTREAM, role: w.role, testSource: settings.testSource };
+  const out = { authed: true, version: `${VERSION} (${BUILD})`, repo: admin.REPO, custom: admin.CUSTOM, upstream: admin.UPSTREAM, requests: requests.on(), role: w.role, testSource: settings.testSource };
   if (w.role === 'friend') {
     const f = friends.get(w.uid) || {};
     out.friend = { state: req.friendState, name: f.title || f.username || '', thumb: f.thumb ? '/api/avatar?u=' + encodeURIComponent(f.thumb) : '' };
@@ -1137,7 +1138,14 @@ const adminOnly = (fn) => wrap(async (req, res) => {
 });
 admin.mount(app, { adminOnly, version: VERSION, build: BUILD, active: () => active, streams: () => [...streams], str });
 // Access: who may sign in, invites by email and Live TV for everyone (lib/invites.js, lib/access.js).
-invites.mountAdmin(app, { adminOnly, origin, signOut: (uid) => remote.forgetCarsOf(uid), changed: () => remote.settingsChanged(), bigJson: express.json({ limit: '600kb' }) });
+invites.mountAdmin(app, { adminOnly, origin, signOut: (uid) => remote.forgetCarsOf(uid), changed: () => remote.settingsChanged(), bigJson: express.json({ limit: '600kb' }), hugeJson: express.json({ limit: '64mb' }), version: VERSION, restart: () => shutdown('a backup was restored') });
+// Titles people ask for (lib/requests.js): from the search page, each person their own. Off, there is nothing here (404).
+const reqOn = (fn) => wrap(async (req, res) => { if (!requests.on()) return res.status(404).json({ error: 'Requests are off on this server.' }); return fn(req, res); });
+const askerName = () => { const c = who.ctx(); return c.role === 'friend' ? ((friends.get(c.uid) || {}).title || (friends.get(c.uid) || {}).username || 'Someone') : 'You'; };
+app.get('/api/requests', reqOn(async (req, res) => res.json({ search: requests.hasSeerr(), mine: requests.mine(who.ctx().uid) })));
+app.get('/api/requests/search', reqOn(async (req, res) => res.json({ results: await requests.search(who.acct(), str(req.query.q, 100)) })));
+app.post('/api/requests', reqOn(async (req, res) => { const b = req.body || {}; res.json({ made: await requests.make(who.ctx().uid, askerName(), who.acct(), b.tmdb !== undefined ? { mediaType: str(b.mediaType, 5), tmdb: Number(b.tmdb), note: b.note } : { title: b.title, note: b.note }), mine: requests.mine(who.ctx().uid) }); }));
+app.post('/api/requests/:id/cancel', reqOn(async (req, res) => { requests.cancel(who.ctx().uid, req.params.id); res.json({ mine: requests.mine(who.ctx().uid) }); }));
 app.post('/api/client-error', (req, res) => {
   const b = req.body || {};
   log.problem({ svc: 'page', op: 'script error', error: str(b.msg, 300), where: str(b.at, 120), page: str(b.page, 60), build: str(b.build, 12), car: String(req.get('x-tc-car') || '').slice(0, 12) });

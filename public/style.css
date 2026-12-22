@@ -3297,3 +3297,28 @@ body.flat.mv-adding :is(.card, .ep) > .art::after { backdrop-filter: none; -webk
 .branded .sc-badge { color: var(--brand); }
 .branded .setup .ob-glow { background: radial-gradient(60% 60% at 30% 20%, color-mix(in srgb, var(--brand) 34%, transparent), transparent 70%); }
 @media (max-width: 760px) { a.brand .brand-img { width: 34px; height: 34px; } }
+
+/* Asking for a title that isn't in the library (public/requests.js), under the search results. */
+.rq-box:empty { display: none; }
+.rq { margin: 44px 0 10px; padding: 26px 28px 28px; border-radius: 28px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.10); }
+.rq-head { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.rq-head .grow { flex: 1 1 260px; min-width: 0; } .rq-head h2 { margin: 0 0 4px; } .rq-head p { margin: 0; color: var(--fg-2); font-size: 18px; }
+.rq h3 { margin: 28px 0 10px; font-size: 20px; }
+.rq-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 22px 18px; margin-top: 24px; }
+.rq-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rq-art { aspect-ratio: 2 / 3; border-radius: 16px; overflow: hidden; background: rgba(255,255,255,.08); display: grid; place-items: center; }
+.rq-art img { width: 100%; height: 100%; object-fit: cover; }
+.rq-none { padding: 12px; text-align: center; color: var(--fg-2); font-weight: 600; }
+.rq-card .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .rq-card .s { color: var(--fg-2); font-size: 15px; min-height: 20px; }
+.rq-card .btn-s { align-self: flex-start; margin-top: 2px; }
+.rq-state { align-self: flex-start; height: 30px; padding: 0 12px; border-radius: 15px; display: inline-flex; align-items: center; font-size: 15px; font-weight: 600; background: rgba(255,255,255,.10); color: var(--fg-2); white-space: nowrap; }
+.rq-state.s-available { background: rgba(48,209,88,.16); color: #5fe07e; } .rq-state.s-sent { background: rgba(10,132,255,.18); color: #7cbcff; } .rq-state.s-declined { background: rgba(255,69,58,.16); color: #ff8a82; }
+.rq-own { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 20px; }
+.rq-in { flex: 1 1 220px; min-width: 0; height: 56px; padding: 0 18px; border-radius: 16px; border: 1px solid rgba(255,255,255,.14); background: rgba(0,0,0,.35); color: var(--fg); font: inherit; }
+.rq-in:focus { outline: 2px solid var(--blue); outline-offset: 1px; }
+.rq-mine { border-radius: 18px; overflow: hidden; border: 1px solid rgba(255,255,255,.10); }
+.rq-row { display: flex; align-items: center; gap: 14px; padding: 14px 18px; background: rgba(0,0,0,.22); }
+.rq-row + .rq-row { border-top: 1px solid rgba(255,255,255,.08); }
+.rq-row .grow { flex: 1; min-width: 0; } .rq-row b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .rq-row .grow span { color: var(--fg-2); font-size: 15px; }
+.rq-row .rq-state { align-self: center; }
+@media (max-width: 760px) { .rq { padding: 20px 16px; border-radius: 22px; } .rq-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 16px 12px; } }

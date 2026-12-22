@@ -57,6 +57,7 @@ proxy_send_timeout 1h;
 | `lib/access.js`, `lib/invites.js`, `lib/smtp.js` | Who may sign in besides the owner (the mode, letting people in at once, invites), the admin page’s Access routes and the invite’s own page (`public/invite.*`), and the mail client that sends invites |
 | `lib/limits.js`, `lib/brand.js` | What each person may use (videos at once, picture size, data a month), and the server’s own name, colour and logo (`public/brand.js` puts them on the pages) |
 | `lib/watchstate.js` | Each guest’s own Plex watch history, for the people who watch through the account set for guests (`lib/plex.js`, “Plex for guests”) |
+| `lib/requests.js`, `lib/backup.js` | Titles people ask for and Overseerr (`public/requests.js` is the search page’s part); the whole server as one file, and putting one back |
 | `public/` | The vehicle app (`index.html`, `style.css`, and `app.js`, which loads one file per part: `core.js`, `home.js`, `library.js`, `cards.js`, `music.js`, `youtube.js`, `livetv.js`, `games.js`, `playback.js`, `playlist.js`, `mark.js`, `gamesound.js`, `phones.js`, `watched.js`, `profiles.js`, `setup.js`, `settings.js`, `diagnostics.js`, `icons.js`; `nav.js` for arrow keys and controllers, `util.js` shared by every page, which also keeps which page is open: the address bar never shows it), `twitch.js`, `xbox.js`, the player (`player.js`, `fmp4.js`, `captions.js`), the game player (`game.js`, `game-audio.js`, `pcinput.js` for the PC's keyboard and touch mouse), phone pages (`signin.*`, `connect.*`, `remote.*`, `pc.html`, `psn.html`) |
 | `test/` | Unit tests and stand-ins for Plex, plex.tv, Jellyfin, Xtream, M3U and a live stream |
 | `pc/` | TesFlix for PC (Go, Windows) |
@@ -104,6 +105,15 @@ node test/friends-test.mjs   # friends, Plex Home profiles and Plex's transcoder
 `TEST_SOURCE=1` adds a built-in test pattern, the source `test`. As a multi-view tile its id picks what it plays: `1` to `20`, channels of colour bars, each with its own tone; `color-RRGGBB`, a channel of one flat colour; `film-N`, a film N seconds long whose picture shows its own frame number.
 
 Other stand-in logins: Jellyfin `http://127.0.0.1:32500/jf`, Xtream `http://127.0.0.1:32500/xt` (both `demo` / `demo`), M3U `http://127.0.0.1:32500/m3u/playlist.m3u`, one live stream `http://127.0.0.1:32500/hls/master.m3u8`.
+
+## Staying current with TesFlix
+
+`.github/workflows/upstream.yml` runs each day (and by hand: Actions → upstream → Run workflow). It merges what TesFlix/tesflix has released into `main` with `tools/upstream-sync.sh`, runs the tests inside the image, and only if they pass pushes the merge and starts `image.yml`, which builds and publishes the image.
+
+- This copy’s own `.github` folder is never changed by a merge.
+- When both sides changed the same lines, or the tests fail with the merge, nothing is pushed. The run ends as failed (GitHub emails the owner) and its summary names the files; with Issues turned on for the repository (Settings → General → Features) it opens an issue too.
+- To do such a merge by hand: `sh tools/upstream-sync.sh` in a clone says the same, and `git merge upstream/main` leaves the conflicts to settle.
+- GitHub pauses scheduled workflows in a repository with no activity for 60 days; Actions → upstream → Enable brings it back.
 
 ## Ship it
 

@@ -411,3 +411,13 @@ td.bands { width: 190px; vertical-align: middle; } td.bands .viz { max-width: no
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 @media (max-width: 860px) { .modes.two { grid-template-columns: 1fr; } .opt { flex-wrap: wrap; } }
+
+/* Requests and backup */
+.gap14 { margin-top: 12px; }
+.inv.rq { grid-template-columns: 34px minmax(0, 1.1fr) 176px minmax(0, 1.3fr) 236px; }
+.inv.rq .yr { font-style: normal; font-weight: 400; color: var(--fg-3); margin-left: 4px; }
+.row-btns { display: flex; gap: 10px; flex-wrap: wrap; }
+.restore { margin-top: 14px; padding: 14px; border: 1px solid #34343a; border-radius: 12px; background: #0f0f11; }
+.restore b { display: block; font-weight: 600; margin-bottom: 4px; } .restore .d { color: var(--fg-2); font-size: 13px; margin-top: 4px; }
+.b.danger-fill { background: #d9383a; border-color: #d9383a; color: #fff; } .b.danger-fill:hover { background: #ee4a4c; border-color: #ee4a4c; }
+@media (max-width: 860px) { .inv.rq { grid-template-columns: 34px minmax(0, 1fr) auto; } }

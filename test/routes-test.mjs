@@ -216,6 +216,7 @@ ok((await req('POST', '/api/tips/seen', { tip: 'other', names: [] })).status ===
     'GET /api/session', 'POST /api/news/seen', 'POST /api/tips/seen', 'POST /api/pins', 'POST /api/accounts/name', 'POST /api/vehicle', 'POST /api/client-error', 'POST /api/phone-keep', 'POST /api/card-art', 'GET /api/speed', 'POST /api/health', 'GET /api/avatar',
     'GET /api/profiles', 'POST /api/profiles/ask', 'POST /api/profiles/switch', 'POST /api/pair', 'GET /api/pair/:code/status', ...car,
     ...svc('/api/remote', ['session', 'events'], ['queue', 'name', 'cmd']), ...svc('/api/watch', ['session', 'events', 'clock', 'mirror', 'art', 'view', 'subs/:sub'], ['cmd', 'leave']),
+    'GET /api/requests', 'GET /api/requests/search', 'POST /api/requests', 'POST /api/requests/:id/cancel',
     'GET /api/sources', 'POST /api/sources/:sk', 'GET /api/sources/:sk/libraries', 'POST /api/sources/:sk/libraries', 'POST /api/sources/:sk/streams/remove', 'POST /api/sources/:sk/refresh', 'POST /api/sources/:sk/remove', // (their own Live TV's: eight hex digits)
     'GET /api/stream/:sk/:id', 'GET /api/src/netflix/home', 'GET /api/src/prime/home', 'GET /api/src/prime/search', 'GET /api/src/appletv/home', 'GET /api/src/appletv/search', 'GET /api/src/netflix/item/:id', 'GET /api/src/netflix/next/:id', 'POST /api/src/netflix/progress',
     'GET /api/src/ytv/item/:id', 'GET /api/src/ytv/next/:id', 'POST /api/src/ytv/progress', 'GET /api/src/prime/item/:id', 'GET /api/src/prime/next/:id', 'GET /api/src/appletv/next/:id', 'GET /api/src/appletv/item/:id',

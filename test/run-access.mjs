@@ -44,15 +44,18 @@ try {
   await up(`${MOCK}/identity`, 'the Plex stand-in', mock);
   const server = start('../server.js', { CONFIG_DIR: dir, PLEX_URL: MOCK, PLEX_TV_URL: `${MOCK}/tv`, PLEX_DISCOVER_URL: `${MOCK}/discover`, PLEX_EPG_URL: `${MOCK}/epg`, PORT, ACCESS_CODE: '', UPDATE_CHECK: '0', YTDLP_AUTOUPDATE: '0', PUBLIC_URL: '', SERVER_OWNERS: '', ALLOWED_USERS: '', NETGUARD_TEST_ALLOW: `127.0.0.1:${MOCK_PORT}` });
   await up(`http://127.0.0.1:${PORT}/healthz`, 'the server', server);
-  const test = spawn(process.execPath, [path.join(here, 'access-test.mjs')], { stdio: 'inherit', env: { ...process.env, BASE: `http://127.0.0.1:${PORT}`, MOCK, MAIL_PORT, TV_PORT } });
+  const test = spawn(process.execPath, [path.join(here, 'access-test.mjs')], { stdio: 'inherit', env: { ...process.env, BASE: `http://127.0.0.1:${PORT}`, MOCK, MAIL_PORT, TV_PORT, SEERR_PORT: '32703', CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tesflix-access-unit-')) } }); // (CONFIG_DIR: the test's own, for what it tries in its own process)
   code = await new Promise(r => test.on('close', r));
   if (!code) {
     await new Promise(r => setTimeout(r, 1500)); // (the config is saved a moment after a change)
     const text = fs.readFileSync(path.join(dir, 'tesflix.json'), 'utf8'), cfg = JSON.parse(text);
+    const stopped = server.exitCode !== null || await fetch(`http://127.0.0.1:${PORT}/healthz`, { signal: AbortSignal.timeout(1500) }).then(() => false, () => true);
+    console.log(`${stopped ? 'ok  ' : 'FAIL'} restored, the server stopped to start again`);
+    if (!stopped) code = 1;
     const hashed = (cfg.invites || []).length > 0 && (cfg.invites || []).every(i => !('token' in i)) && !/invite\.html#i=/.test(text);
     console.log(`${hashed ? 'ok  ' : 'FAIL'} the config keeps no invite’s link, only its hash`);
-    const quiet = !/mailpass-1|secretpass/.test(server.all());
-    console.log(`${quiet ? 'ok  ' : 'FAIL'} the server’s log never carries the mail password or the Live TV login`);
+    const quiet = !/mailpass-1|secretpass|seerr-key-1/.test(server.all());
+    console.log(`${quiet ? 'ok  ' : 'FAIL'} the server’s log never carries the mail password, the Live TV login or Overseerr’s key`);
     if (!hashed || !quiet) code = 1;
   }
   if (code) console.error(`\nserver log:\n${server.log()}`);

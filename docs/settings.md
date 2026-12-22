@@ -140,7 +140,7 @@ Diagnostics tests the one in use and, if it fails, names the ones that work; the
 
 ## Access, invites and Live TV for everyone
 
-On the admin page (`/admin` → **Access**, owners only): who may sign in, invites and the mail server, Plex for guests, limits, Live TV sharing and branding. Nothing here needs a setting on the container.
+On the admin page (`/admin` → **Access**, owners only): who may sign in, invites and the mail server, Plex for guests, requests, limits, Live TV sharing, branding and backup. Nothing here needs a setting on the container.
 
 ### Who may sign in
 
@@ -196,6 +196,19 @@ One Plex account that everyone who has a place here, but no share of your Plex s
 - Plex’s **Unwatched** filter in a library goes by the account, not the guest.
 - Plex’s terms are written for one person an account. Letting several people watch through one is at your own risk.
 
+### Requests
+
+Let people ask for a film or show that isn’t in your library. Under their search results they get **Not in the library? Ask for it**, and every request shows up here with who asked.
+
+- **With Overseerr** (its address and its API key, from Overseerr: Settings → General): a person searches Overseerr’s catalogue and asks for a title with one press. What is already in your library, or already asked for, is marked. **Test** says whether Overseerr answered and took the key.
+- **Send requests to Overseerr at once**: on, a request is handed over as it is made. Off, it waits here for you to **Send to Overseerr** or **Decline**.
+- A show is asked for with every season. Overseerr takes a request made with its API key as its admin’s, so it is approved there at once.
+- **Without Overseerr**, a person asks in their own words (a title and a note) and you see to it yourself: **Approve** marks it as on its way, **Mark as here** as in the library.
+- A person sees their own requests and how they stand (waiting, on its way, in the library, declined), and can cancel one that still waits. Nobody sees anyone else’s.
+- A request handed to Overseerr is checked there now and then, and becomes **In the library** by itself once Overseerr has it.
+- One person can have 15 requests waiting at a time.
+- The API key is kept in `/config/tesflix.json` and is never shown again or sent to a page.
+
 ### Limits
 
 How much each person may use. One line for everyone, and a line of their own for anyone it should differ for (**Change** beside their name). A change holds from the next video on; nothing needs a restart.
@@ -233,6 +246,18 @@ Your own name, colour and logo for this server.
 - **Logo:** a PNG, JPEG or WebP picture; square works best. It is made 512 pixels across at most as it is uploaded. SVG isn’t taken.
 - A logo shows in an email only when the server’s address is `https` (set `PUBLIC_URL`), since the reader’s mail program fetches it from there.
 - The words inside the app (“Open TesFlix”, the tour) stay as they are.
+
+### Backup
+
+The whole server in one file: its settings (every source and sign-in, people, invites, limits, requests), its logo, and each guest’s watch history.
+
+- **Download a backup** saves it from your browser. With a **passphrase** (8 characters or more) the file is sealed: it opens for nobody without the passphrase.
+- **Restore from a file…** reads a backup and shows what it holds (when it was made, its owner, how many sources, people, invites and histories). **Replace this server with it** then puts it in place of everything here and starts the server again.
+- The server starts again by stopping: its container brings it back (`restart: unless-stopped`, as in `docker-compose.yml`). Started without that, start it again yourself.
+- What was here before a restore is kept beside it, as `tesflix.before-restore-<time>.json` in `/config`.
+- After a restore you may have to sign in again, as the backup’s owner.
+- A backup holds every sign-in on the server. Keep an unsealed one as private as `/config` itself.
+- Not in it, since each is fetched again by itself: Live TV lineups, pictures, the hidden browsers’ profiles and Chrome.
 
 Settings → About carries this copy’s own line, **Custom Version By Jeison**, with the address of its code; the version beside it opens the same repository.
 
