@@ -37,8 +37,8 @@ export function showFriendWait() {
     : `<span class="fw-av ${cls}" data-bg="${avColor(name || '?')}">${esc((String(name || '?').trim()[0] || '?').toUpperCase())}</span>`;
   view.innerHTML = `<div class="center"><div class="panel glass fw fade-in" role="status" aria-live="polite">
     <div class="fw-pics" aria-hidden="true">${pic(f.thumb, f.name, '')}</div>
-    <h1>${expired ? 'Plex signed you out' : ended ? 'This Plex server isn’t shared with you' : 'Waiting to be let in'}</h1>
-    ${expired ? '<p class="muted">Sign in with Plex again to carry on. Your other sign-ins are kept.</p>' : ended ? '<p class="muted">Ask the server’s owner to share it again, then sign in.</p>' : `<p class="muted">Ask the server’s owner to switch you on in TesFlix: Settings → Friends.</p>${waitLine('This screen carries on by itself.')}`}
+    <h1>${expired ? 'Plex signed you out' : ended ? 'You don’t have access to this TesFlix' : 'Waiting to be let in'}</h1>
+    ${expired ? '<p class="muted">Sign in with Plex again to carry on. Your other sign-ins are kept.</p>' : ended ? '<p class="muted">Ask the server’s owner to invite you or share their Plex server with you, then sign in.</p>' : `<p class="muted">Ask the server’s owner to switch you on in TesFlix: Settings → Friends.</p>${waitLine('This screen carries on by itself.')}`}
     <button class="btn ${expired ? '' : 'ghost'}" id="fw-out">${expired ? 'Sign in again' : 'Sign out'}</button></div></div>`;
   $('fw-out').onclick = async () => { clearTimeout(friendTimer); await api('/api/logout', { body: {} }).catch(() => {}); showLogin(); };
   // Check every 5 s; redraw only when something changes (no flicker, nothing read out again).

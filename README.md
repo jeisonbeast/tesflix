@@ -23,6 +23,8 @@ One Docker container on your home server. The vehicle opens its address in the T
 </tr>
 </table>
 
+> This copy is [jeisonbeast/tesflix](https://github.com/jeisonbeast/tesflix), built on [TesFlix/tesflix](https://github.com/TesFlix/tesflix). It adds invites by email, a private or open server, and Live TV for everyone: see [Access](docs/settings.md#access-invites-and-live-tv-for-everyone).
+
 ## Features
 
 - **Watch:** Plex, Jellyfin, Netflix, Prime Video, Apple TV, Disney+, HBO Max, Paramount+, Hulu, Crunchyroll, YouTube, YouTube TV, Twitch, Stremio and Live TV.
@@ -33,6 +35,7 @@ One Docker container on your home server. The vehicle opens its address in the T
 - **Live TV:** a week's guide with categories and favourites, from your provider's login, a playlist, a stream link or Plex's free channels.
 - **Player:** one player for everything, with skip intro, next episode, subtitles, audio tracks, quality and speed.
 - **People:** each person signs in to their own services. Friends you share Plex with get their own TesFlix.
+- **Access:** on the admin page, choose who may sign in (the people you share Plex with, only the people you invite, or anyone with a Plex account), let them in without waiting, invite people by email through your own mail server, and give everyone one of your Live TV sources.
 
 Prime Video, Apple TV, Disney+ and HBO Max play in standard definition: those services send only SD to a browser on Linux.
 
@@ -52,7 +55,7 @@ The Tesla browser pauses `<video>` outside Park. TesFlix draws to a canvas: the 
 
 ## Install (Unraid)
 
-1. Add the container `ghcr.io/tesflix/tesflix:latest`:
+1. Add the container `ghcr.io/jeisonbeast/tesflix:latest`:
    - port `8080` → any free host port, such as `8770`
    - `/config` → `/mnt/user/appdata/tesflix`
    - set `ALLOWED_USERS` to your Plex username
@@ -67,6 +70,7 @@ To update: Docker → Check for Updates → Apply Update.
 
 - [Developer guide, options and proxy settings](docs/development.md)
 - [Settings for the container](docs/settings.md)
+- [Access: who may sign in, invites and Live TV for everyone](docs/settings.md#access-invites-and-live-tv-for-everyone)
 - Game setup: [PlayStation](docs/playstation.md), [Xbox](docs/xbox.md), [Gaming PC](docs/pc-gaming.md)
 - [Contributing](CONTRIBUTING.md)
 

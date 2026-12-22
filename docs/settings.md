@@ -39,7 +39,7 @@ Plex and TesFlix can share an integrated GPU.
 | `ALLOWED_USERS` | empty | Plex usernames or emails, comma separated, who are owners: they use your sources, services, gaming PCs and consoles, and decide who else may sign in. Empty: the first Plex sign-in from your home internet becomes the owner. |
 | `ACCESS_CODE` | off | A code a vehicle can type instead of signing in with a phone. Anyone with it gets full access. |
 
-- **Friends** stay out of `ALLOWED_USERS`. Share your Plex server with them, switch them on in Settings → People, and send them your address. They sign in to their own services (Plex, YouTube, Netflix, Spotify, cloud games and the rest) and get nothing of yours but the Plex libraries you share. In Settings → Sources a friend chooses which Plex libraries show for them and names their own servers. Switching one off signs their vehicles out and deletes their saved sign-in.
+- **Friends** stay out of `ALLOWED_USERS`. Share your Plex server with them, switch them on in Settings → People, and send them your address. Or invite them by email, make the server private or open it: see [Access](#access-invites-and-live-tv-for-everyone). They sign in to their own services (Plex, YouTube, Netflix, Spotify, cloud games and the rest) and get nothing of yours but the Plex libraries you share. In Settings → Sources a friend chooses which Plex libraries show for them and names their own servers. Switching one off signs their vehicles out and deletes their saved sign-in.
 - **Only an owner uses your services.** Nobody else can be added to them: everyone else signs in as a friend, and signs in to each service themselves. A request to join shows the Plex username, email and Plex ID it came from, with Approve and Decline.
 - **Sign-ins end** after 90 days without use, and after a year in any case. Settings → People lists them under each person, each with Sign out. A screen is shown by its browser, main or following screen, its size, and a short ID (such as `3FA9C1`); the admin page gives the same ID wherever it names a screen.
 
@@ -137,6 +137,59 @@ Diagnostics tests the one in use and, if it fails, names the ones that work; the
 - **In a game,** the speaker at the top right mutes it, its advertisements too, as do the vehicle's Now Playing card and the steering wheel. **Quality** is in the game's menu: a PC or PlayStation changes at once, Xbox takes its data limit at once and its picture size with the next game, GeForce NOW both with the next game.
 - **Hold a card** in Continue Watching to mark it watched, which takes it out of the row, or to mark a part-watched one unwatched.
 - **The vehicle's own Now Playing card** shows what TesFlix is playing, with its picture (a film's poster, an episode's show's), and the steering wheel's buttons control it.
+
+## Access, invites and Live TV for everyone
+
+On the admin page (`/admin` → **Access**, owners only). Nothing here needs a setting on the container.
+
+### Who may sign in
+
+| Mode | Who gets in |
+|---|---|
+| **Plex sharing** | The people you share your Plex server with. How TesFlix comes. |
+| **Private** | Only the people you invite, and the people already switched on in Settings → People. Sharing your Plex server with someone new no longer lets them in by itself. |
+| **Open** | Anyone with a Plex account who has your address. |
+
+- **Let people in at once**: a person who may sign in is in straight away. Off, they wait until you approve them in Settings → People. An invited person never waits.
+- **Everyone is a friend.** Whatever the mode, people sign in with their own Plex account and their own services, and get nothing of yours but the Plex libraries Plex shares with them and the Live TV you share below. Only an owner uses your services.
+- **Someone with no share of your Plex server** (invited, or on an open server) sees their own Plex servers, their own services and the Live TV you share. Your Plex server isn’t listed for them.
+- **Open is open.** Anyone who learns the address uses this server’s processor, memory and upload. Set `MAX_STREAMS` and `FRIEND_STREAMS`, and switch people off in Settings → People.
+- **Going back to Plex sharing** ends the place of anyone who came in while the server was private or open and has neither a share nor an invite.
+
+### Invites
+
+Give a name (optional) and an email address, then **Send invite**, or **Make a link** to pass it on yourself.
+
+- The person opens the link and accepts with their Plex account (a free one works). The invite then belongs to that account: nobody else can use the link.
+- Then, in the vehicle: open your address, scan the code and sign in with the same Plex account.
+- The link is what counts, not the address it was mailed to: a Plex account under another email accepts it just the same, and nobody gets in by having an account under the invited address.
+- A link works for 14 days. **Send again** and **Copy link** make a new one; the old one stops working.
+- **Revoke** takes the invite back: that person’s screens are signed out and their saved sign-ins deleted, as when you switch someone off in Settings → People.
+- Only a hash of each link is kept in `/config/tesflix.json`. A link is shown once, when it is made.
+- Links point to `PUBLIC_URL`. Without it they point to the address you opened the admin page at.
+
+### Mail server
+
+Invites are sent through an SMTP server you name: your mail provider’s, or a relay of your own.
+
+| Field | What to give |
+|---|---|
+| Host, port | Your provider’s submission server: usually port `587` with STARTTLS, or `465` with TLS. |
+| Security | **STARTTLS**, **TLS** or **None**. A password is never sent without one of the first two, and STARTTLS is refused if the server doesn’t offer it. None is for a relay on your own network that needs no sign-in. |
+| User name, password | Your mail account, or an app password if your provider asks for one. Empty for a relay that needs none. |
+| From address, from name | Who the invite comes from. Most providers only send from an address of your own. |
+| Reply to | Optional: where a reply goes. |
+
+**Send a test** sends one message and says what the mail server answered. The password is kept in `/config/tesflix.json` and is never shown again or sent to the page.
+
+### Live TV for everyone
+
+Switch on any of your own Live TV sources and everyone who signs in gets it, beside the Live TV they add themselves.
+
+- It stays yours: nobody else can rename, refresh or remove it, and nobody is shown its address or login.
+- Each person keeps their own favourites, their own Recent and where they left a film.
+- Each person watching uses one of your provider’s streams. Most plans allow one or two at a time.
+- Switched off, it is gone from everyone else at once.
 
 ## On Unraid
 

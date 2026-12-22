@@ -132,7 +132,7 @@ export async function showSettings(section = 'sources', arg) {
   chrome(true, 'settings');
   backdrop(lastArt);
   if (section === 'car') section = 'about'; // old link
-  if (section === 'source' && (!sources().some(x => x.id === arg) || sources().find(x => x.id === arg).shared || (isFriend() && !['youtube', 'ytmusic', 'spotify', 'twitch', 'stremio'].includes(arg) && !sources().find(x => x.id === arg).live))) section = 'sources'; // (a friend opens what is their own: their sign-ins, and the Live TV they added)
+  if (section === 'source' && (!sources().some(x => x.id === arg) || sources().find(x => x.id === arg).shared || sources().find(x => x.id === arg).lent || (isFriend() && !['youtube', 'ytmusic', 'spotify', 'twitch', 'stremio'].includes(arg) && !sources().find(x => x.id === arg).live))) section = 'sources'; // (a friend opens what is their own: their sign-ins, and the Live TV they added)
   if (section === 'service' && !SERVICES.some(v => v.id === arg && v.signout && session[v.flag])) section = 'sources'; // (a service signed in to, with a page here: Netflix, YouTube TV)
   if (section !== 'source' && section !== 'device' && section !== 'service' && !(section === 'scores' && session.scoresOk) && !setSections().some(s => s[0] === section)) section = 'sources'; // (Scores: a page of Playback's, only where the server has it, SCORES)
   // Your gaming PCs and PlayStations, listed with the sources (owner only).
@@ -161,6 +161,7 @@ export async function showSettings(section = 'sources', arg) {
       const inner = `${l ? '' : kindTile(s)}<span class="grow">${l || `<span class="set-label">${esc(s.name)}</span>`}<span class="hint${out ? ' warn' : ''}">${esc(say)}</span></span>`;
       // A Plex server someone shares (a Plex friend's with the owner; for a friend, the owner's and any other shared with them)
       // opens its list of libraries, each turned on or off. A friend's own server and their Live TV open their page.
+      if (s.lent) return `<div class="set-row src-row">${inner}</div>`; // (Live TV the owner shares with everyone: nothing of it is set here)
       if (s.shared || (isFriend() && s.id === 'plex')) return `<a class="set-row src-row" href="#/settings/libraries/${esc(s.id)}">${inner}${CHEVRON}</a>`;
       return isFriend() && !own.includes(s.kind) && !s.live && s.kind !== 'plex' ? `<div class="set-row src-row">${inner}</div>` : `<a class="set-row src-row" href="#/settings/source/${esc(s.id)}">${inner}${CHEVRON}</a>`;
     };
@@ -767,7 +768,7 @@ async function renderPeople() {
   const nav = view.querySelector('.set-nav a[href="#/settings/people"]');
   if (nav) nav.outerHTML = setNav('people').match(/<a href="#\/settings\/people"[\s\S]*?<\/a>/)[0];
   const use = a.usage && a.usage.month ? `${sizeOf(a.usage.month)} this month` : '';
-  const friendLine = (f) => [f.username, !f.on ? (f.notShared ? 'not shared on Plex any more' : 'off') : f.cars ? `${plural(f.carList.length, 'screen')} · ${inUse(f.carList)}${useLine(f.usage)}` : 'hasn’t signed in yet'].filter(Boolean).join(' · ');
+  const friendLine = (f) => [f.username, f.invited ? 'invited' : '', !f.on ? (f.notShared ? 'not shared on Plex any more' : 'off') : f.cars ? `${plural(f.carList.length, 'screen')} · ${inUse(f.carList)}${useLine(f.usage)}` : 'hasn’t signed in yet'].filter(Boolean).join(' · ');
   el.innerHTML = `${asking.length ? `<p class="group-h">Pending requests</p><div class="group">${asking.map(f => `<div class="person" data-open><div class="set-row who p-split"><span class="p-head none">${pic(f)}<span class="grow"><span class="set-label">${esc(f.name)}</span><span class="hint">${esc(when(f.requestedAt))}</span></span></span>
       <button class="btn-s danger-txt" data-decline="${esc(f.id)}">Decline</button><button class="btn-s primary" data-letin="${esc(f.id)}" data-name="${esc(f.name)}">Approve</button></div>${account(f) ? `<div class="p-body">${account(f)}</div>` : ''}</div>`).join('')}</div>` : ''}
     <p class="group-h">Owner</p>
@@ -777,8 +778,8 @@ async function renderPeople() {
     <div class="group">${rest.map(f => person(`f:${f.id}`, `${pic(f)}<span class="grow"><span class="set-label">${esc(f.name)}</span><span class="hint">${esc(friendLine(f))}</span></span>`,
       screens(f.carList || [], id => `data-carout="${esc(id)}" data-of="${esc(f.id)}"`, ids => `data-carout="${esc(ids)}" data-of="${esc(f.id)}"`) + account(f),
       `<input type="checkbox" class="switch" data-friend="${esc(f.id)}" data-name="${esc(f.name)}" ${f.on ? 'checked' : ''} aria-label="Let ${esc(f.name)} use TesFlix">`)).join('')
-      || '<div class="set-row muted">Nobody yet. Share your Plex server with someone in Plex first.</div>'}</div>
-    <p class="hint diag-note">Who may sign in to TesFlix. Once in, they sign in to each service themselves.</p>
+      || '<div class="set-row muted">Nobody yet. Share your Plex server with someone in Plex, or invite them by email from the admin page.</div>'}</div>
+    <p class="hint diag-note">Who may sign in to TesFlix. Once in, they sign in to each service themselves. Invites, a private or open server and Live TV for everyone are set on the <a class="link" href="/admin#access">admin page</a>.</p>
     ${r.error ? `<p class="muted small">${esc(r.error)}</p>` : ''}`;
   el.querySelectorAll('[data-bg]').forEach(e => { e.style.background = e.dataset.bg; });
   el.querySelectorAll('button.p-head').forEach(b => { b.onclick = () => { const p = b.closest('.person'), open = !p.hasAttribute('data-open'); p.toggleAttribute('data-open', open); b.setAttribute('aria-expanded', String(open)); if (open) openPeople.add(p.dataset.key); else openPeople.delete(p.dataset.key); }; });

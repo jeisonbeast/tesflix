@@ -1,6 +1,7 @@
 // The admin page (/admin): the owner's alone (the server refuses everyone else, lib/admin.js). Its views: Live (who is here
 // now and what the server does for them; the page opens on it), Today (what needs you), Problems (tickets), Speed (how long
-// things take), People, Sessions (how each video, sitting of music and game went), and Server.
+// things take), People, Access (who may sign in, invites by email, Live TV for everyone), Sessions (how each video,
+// sitting of music and game went), and Server.
 // No inline styles (the page's content policy allows none): bars get their widths from here after each draw.
 import { columns, spark as line, heat, heatCuts, rangeMark, rangeAxis, bandBar, fiveBands, tableView, showTip, hideTip, dayDate, wmd, md, hm, hrs, hourName, BANDS, COLORS, RAMP } from './admin-charts.js';
 const $ = (id) => document.getElementById(id);
@@ -63,13 +64,14 @@ const routeName = (op) => { const hit = ROUTES.find(([re]) => re.test(String(op 
 const asked = (op) => { const n = routeName(op); return n ? `${esc(n)} <span class="raw mono">${esc(op)}</span>` : `<span class="mono">${esc(op)}</span>`; };
 
 // ---- moving between views ---------------------------------------------------------------------------------------
-const VIEWS = ['live', 'today', 'problems', 'speed', 'people', 'sessions', 'server'];
+const VIEWS = ['live', 'today', 'problems', 'speed', 'people', 'access', 'sessions', 'server'];
 let view = 'live';
 function go(id, arg) {
   if (!VIEWS.includes(id)) id = 'live';
   view = id; redraw = null; hideTip();
   document.querySelectorAll('main > section').forEach(s => { s.hidden = s.id !== id; });
   document.querySelectorAll('.rail button').forEach(b => b.dataset.go === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  { const on = document.querySelector('.rail button[aria-current="page"]'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } // (on a phone the rail is one row that scrolls: the view being shown stays in sight)
   const hash = `#${id}${arg ? `/${arg}` : ''}`;
   if (location.hash !== hash) history.replaceState(null, '', hash);
   if (id === 'live') liveView();
@@ -77,6 +79,7 @@ function go(id, arg) {
   if (id === 'problems') { if (arg) sel = Number(arg) || sel; problems(); }
   if (id === 'speed') speed();
   if (id === 'people') people(arg);
+  if (id === 'access') accessView();
   if (id === 'sessions') sessions();
   if (id === 'server') server();
 }
@@ -488,6 +491,143 @@ async function people(who) {
     ${p.requests.length ? `<table class="wide"><thead><tr><th>Service</th><th>What was asked</th><th class="r">Times</th><th class="r">Three seconds or more</th><th class="r">Failed</th><th class="r">Longest</th></tr></thead><tbody>${p.requests.map(r => `<tr><td>${esc(svcName(r.svc))}</td><td>${asked(r.op)}</td><td class="r">${r.n}</td><td class="r">${r.slow}</td><td class="r">${r.failed}</td><td class="r">${secs(r.max)}</td></tr>`).join('')}</tbody></table>` : '<p class="ok-line">None.</p>'}
     ${p.refusals.length ? `<h2>${esc(p.name)}: asked for and refused</h2><table class="wide"><tbody>${p.refusals.map(r => `<tr><td>${asked(r.op)}</td><td class="r">${plural(r.n, 'time')}</td><td class="muted">${esc(when(r.last))}</td></tr>`).join('')}</tbody></table>` : ''}`;
   $('person').scrollIntoView({ block: 'start' });
+}
+
+// ---- Access -------------------------------------------------------------------------------------------------------
+// Who may sign in besides the owner (the people the Plex server is shared with, the invited only, or anyone with a Plex
+// account), whether they wait to be let in, the invites and the mail server that sends them, and the Live TV providers
+// everyone gets. The one view that sets things: each change is saved as it is made and the view drawn again from what
+// the server answers, except the mail server's form, which is saved with its button.
+const IC = {
+  key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"></circle><path d="M11 12l9-9M16 7l3 3"></path></svg>',
+  mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"></rect><path d="M4 8l8 5.5L20 8"></path></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"></path></svg>',
+  tv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="12" rx="2.5"></rect><path d="M8 3l4 4 4-4"></path></svg>',
+};
+const MODES = [
+  ['plex', 'Plex sharing', 'People you share your Plex server with. How TesFlix has always worked.'],
+  ['invite', 'Private', 'Only people you invite, and the ones already switched on. Nobody new gets in without an invite.'],
+  ['open', 'Open', 'Anyone with a Plex account who has your address. Best with a stream limit set on the server.'],
+];
+const INV_STATE = { accepted: ['good', 'Accepted'], sent: ['info', 'Sent'], ready: ['', 'Not sent'], failed: ['bad', 'Didn’t send'], expired: ['warn', 'Expired'], revoked: ['', 'Revoked'] };
+const SECURE = [['starttls', 'STARTTLS'], ['tls', 'TLS'], ['none', 'None']];
+const INV_ORDER = ['failed', 'ready', 'sent', 'accepted', 'expired', 'revoked']; // (what wants the owner first)
+const KIND = { xtream: 'Provider login', m3u: 'Playlist', streams: 'Stream links' };
+let ax = null, axLink = null, axMail = null, axSaid = null;
+const initial = (s) => (String(s || '?').trim()[0] || '?').toUpperCase();
+const sayBad = (t) => { say(t); $('toast').classList.add('bad'); setTimeout(() => $('toast').classList.remove('bad'), 2600); };
+async function accessView() {
+  const el = $('access-in');
+  try { ax = await api('/api/admin/access'); } catch (err) { return fail(el, err); }
+  drawAccess();
+}
+function inviteRow(i) {
+  const [cls, word] = INV_STATE[i.state] || ['', i.state], gone = i.state === 'revoked' || i.state === 'expired';
+  const day = (at) => sameDay(at, Date.now()) ? 'today' : date(at);
+  const whenLine = i.state === 'accepted' ? `${i.account ? `As ${esc(i.account)} · ` : ''}${esc(day(i.acceptedAt))}` : i.state === 'failed' ? esc(i.sendError) : i.state === 'sent' ? `Sent ${esc(day(i.sentAt))} · link good until ${esc(date(i.expiresAt))}`
+    : i.state === 'ready' ? `Made ${esc(day(i.createdAt))} · link good until ${esc(date(i.expiresAt))}` : i.state === 'expired' ? 'Link too old. Send it again for a new one.' : 'Taken back';
+  const acts = i.state === 'revoked' ? `<button class="b sm quiet" data-inv-remove="${esc(i.id)}">Remove</button>`
+    : i.state === 'accepted' ? `<button class="b sm quiet danger" data-inv-revoke="${esc(i.id)}" data-name="${esc(i.name || i.email)}">Revoke</button>`
+    : `<button class="b sm" data-inv-send="${esc(i.id)}"${ax.smtp.ready ? '' : ' disabled title="Set up the mail server first"'}>${i.sentAt ? 'Send again' : 'Send'}</button><button class="b sm quiet" data-inv-link="${esc(i.id)}">Copy link</button><button class="b sm quiet danger" data-inv-revoke="${esc(i.id)}" data-name="${esc(i.name || i.email)}">Revoke</button>`;
+  return `<div class="inv ${gone ? 'off' : ''}"><span class="av">${esc(initial(i.name || i.email))}</span><span class="who"><b>${esc(i.name || i.email)}</b><span>${i.name ? esc(i.email) : 'No name given'}</span></span>
+    <span class="state ${cls}">${word}</span><span class="when ${i.state === 'failed' ? 'bad' : ''}">${whenLine}</span><span class="acts">${acts}</span></div>`;
+}
+function drawAccess() {
+  const el = $('access-in'), d = ax, m = axMail || d.smtp;
+  const live = d.invites.filter(i => i.state !== 'revoked'), accepted = d.invites.filter(i => i.state === 'accepted').length, pending = d.invites.filter(i => ['sent', 'ready', 'failed'].includes(i.state)).length;
+  $('n-access').textContent = d.waiting || '';
+  const modeName = (MODES.find(x => x[0] === d.mode) || MODES[0])[1];
+  el.innerHTML = `<div class="ax">
+    <div class="ax-head"><div><h1>Access</h1><p class="muted">Who may sign in besides you, the invites you have sent, and what everyone on this server gets.</p></div>
+      <div class="ax-sum"><span><b>${esc(modeName)}</b> sign-in</span><span><b>${accepted}</b> accepted</span><span><b>${pending}</b> pending</span>${d.waiting ? `<span><b>${d.waiting}</b> waiting to be let in</span>` : ''}</div></div>
+
+    <div class="panel"><header><span class="ico">${IC.key}</span><h2>Who may sign in</h2><span class="grow"></span></header><p class="sub">Everyone signs in with their own Plex account and their own services. Only you use yours.</p>
+      <div class="body"><div class="modes" role="radiogroup" aria-label="Who may sign in">${MODES.map(([id, name, text]) => `<button class="mode" role="radio" aria-checked="${d.mode === id}" data-mode="${id}"><span class="top"><b>${name}</b><span class="radio"></span></span><span class="d">${text}</span></button>`).join('')}</div>
+        <label class="opt"><span class="grow"><b>Let people in at once</b><span class="d">${d.mode === 'invite' ? 'On a private server everyone who gets in was invited or switched on by you, so nobody waits.' : 'Off, a new person waits until you approve them in TesFlix: Settings → People.'}</span></span>
+          <input type="checkbox" class="sw" id="ax-auto" ${d.autoApprove || d.mode === 'invite' ? 'checked' : ''} ${d.mode === 'invite' ? 'disabled' : ''} aria-label="Let people in at once"></label>
+        ${d.mode === 'open' ? '<p class="hintline">Open means anyone who learns your address can use this server’s processor, memory and upload. Set <code>MAX_STREAMS</code> and <code>FRIEND_STREAMS</code> on the container, and switch people off in Settings → People.</p>' : ''}
+        ${d.mode === 'plex' && !d.plex ? '<p class="hintline">No Plex server is linked here, so there is nobody it is shared with. Invite people, or choose Private or Open.</p>' : ''}</div></div>
+
+    <div class="panel"><header><span class="ico">${IC.send}</span><h2>Invites</h2><span class="grow"></span><span class="state ${d.smtp.ready ? 'good' : 'warn'}">${d.smtp.ready ? 'Mail ready' : 'Mail not set up'}</span></header>
+      <p class="sub">An invite lets one person in, in any mode, without sharing your Plex server with them. They accept it with their Plex account and never wait.</p>
+      <div class="body"><form class="inv-new" id="ax-new" novalidate>
+          <label class="f"><span>Name <i>optional</i></span><input class="in" id="ax-name" maxlength="60" autocomplete="off" placeholder="Alex"></label>
+          <label class="f"><span>Email</span><input class="in" id="ax-email" type="email" maxlength="254" autocomplete="off" placeholder="alex@example.com" required></label>
+          <button class="b pri" type="submit" id="ax-send"${d.smtp.ready ? '' : ' disabled title="Set up the mail server below first"'}>Send invite</button>
+          <button class="b" type="button" id="ax-make">Make a link</button></form>
+        ${axLink ? `<div class="linkbox"><input class="in" id="ax-linkbox" readonly value="${esc(axLink.link)}" aria-label="The invite’s link"><button class="b pri" id="ax-copy">Copy</button></div><p class="linknote">For ${esc(axLink.for)}. Shown once: copy it now and pass it on yourself. It works for 14 days and for one Plex account.</p>` : ''}
+        ${d.addressSet ? '' : `<p class="hintline plain">Links in invites point to <code>${esc(d.address)}</code>, the address you are using now. Set <code>PUBLIC_URL</code> on the container to fix it.</p>`}
+        <div class="inv-list">${live.length || d.invites.length ? [...d.invites].sort((x, y) => INV_ORDER.indexOf(x.state) - INV_ORDER.indexOf(y.state) || y.createdAt - x.createdAt).map(inviteRow).join('') : '<div class="empty"><b>No invites yet</b>Send the first one above.</div>'}</div></div></div>
+
+    <div class="panel"><header><span class="ico">${IC.mail}</span><h2>Mail server</h2><span class="grow"></span><span class="state ${d.smtp.ready ? 'good' : ''}">${d.smtp.ready ? `Sends as ${esc(d.smtp.from)}` : 'Not set up'}</span></header>
+      <p class="sub">The SMTP server invites are sent through: your mail provider’s, or a relay of your own. The password is kept on this server and never shown again.</p>
+      <div class="body"><form id="ax-mail" novalidate><div class="fields">
+          <label class="f c5"><span>Host</span><input class="in" id="sm-host" value="${esc(m.host)}" placeholder="smtp.example.com" autocomplete="off" spellcheck="false"></label>
+          <label class="f c2"><span>Port</span><input class="in" id="sm-port" value="${esc(m.port)}" inputmode="numeric" maxlength="5" autocomplete="off"></label>
+          <div class="f c5"><span>Security</span><div class="seg" role="group" aria-label="Security">${SECURE.map(([id, name]) => `<button type="button" data-sec="${id}" aria-pressed="${m.secure === id}">${name}</button>`).join('')}</div></div>
+          <label class="f c6"><span>User name <i>empty for a relay that needs none</i></span><input class="in" id="sm-user" value="${esc(m.user)}" autocomplete="off" spellcheck="false"></label>
+          <label class="f c6"><span>Password</span><input class="in" id="sm-pass" type="password" autocomplete="new-password" placeholder="${d.smtp.hasPass ? 'Saved. Type to replace it' : ''}"></label>
+          <label class="f c4"><span>From address</span><input class="in" id="sm-from" type="email" value="${esc(m.from)}" placeholder="tesflix@example.com" autocomplete="off" spellcheck="false"></label>
+          <label class="f c4"><span>From name</span><input class="in" id="sm-name" value="${esc(m.fromName)}" maxlength="60" autocomplete="off"></label>
+          <label class="f c4"><span>Reply to <i>optional</i></span><input class="in" id="sm-reply" type="email" value="${esc(m.replyTo)}" autocomplete="off" spellcheck="false"></label></div>
+        <div class="row-end"><button class="b pri" type="submit" id="sm-save">Save</button><span class="said ${axSaid ? axSaid.cls : ''}" id="sm-said" role="status">${axSaid ? esc(axSaid.text) : ''}</span><span class="grow"></span>
+          <input class="in" id="sm-to" type="email" placeholder="Send a test to…" aria-label="Send a test to" autocomplete="off"${d.smtp.ready ? '' : ' disabled'}><button class="b" type="button" id="sm-test"${d.smtp.ready ? '' : ' disabled'}>Send a test</button></div></form></div></div>
+
+    <div class="panel"><header><span class="ico">${IC.tv}</span><h2>Live TV for everyone</h2><span class="grow"></span><span class="state ${d.tv.some(t => t.everyone) ? 'good' : ''}">${d.tv.filter(t => t.everyone).length} shared</span></header>
+      <p class="sub">Give everyone who signs in one of your Live TV sources, beside any they add themselves. They can’t change it or see its login, and each keeps their own favourites.</p>
+      <div class="body">${d.tv.length ? `<div class="tvs">${d.tv.map(t => `<label class="tv-row"><span class="grow"><b>${esc(t.name)}</b><span class="d">${esc([KIND[t.kind] || 'Live TV', t.channels != null ? plural(t.channels, 'channel') : ''].filter(Boolean).join(' · '))}</span></span>
+          <input type="checkbox" class="sw" data-tv="${esc(t.id)}" ${t.everyone ? 'checked' : ''} aria-label="Share ${esc(t.name)} with everyone"></label>`).join('')}</div>
+        <p class="hintline plain">Each person watching uses one of your provider’s streams. Most plans allow one or two at a time.</p>`
+        : '<div class="empty"><b>No Live TV source yet</b>Add one in TesFlix: Settings → Sources → Watch → Add → Live TV. It shows up here to share.</div>'}</div></div></div>`;
+  wireAccess(el);
+}
+const mailForm = () => ({ host: $('sm-host').value.trim(), port: Number($('sm-port').value), secure: (document.querySelector('#ax-mail .seg [aria-pressed="true"]') || {}).dataset?.sec || 'starttls', user: $('sm-user').value.trim(), pass: $('sm-pass').value, from: $('sm-from').value.trim(), fromName: $('sm-name').value.trim(), replyTo: $('sm-reply').value.trim() });
+function wireAccess(el) {
+  // One change at a time: the answer is the whole view again. What was typed into the mail form is kept across a redraw.
+  const keepMail = () => { const f = mailForm(); axMail = { ...f, pass: undefined }; };
+  const change = async (path, body, done) => {
+    keepMail();
+    try { const r = await api(path, body); ax = r; if (done) done(r); if (r.error) sayBad(r.error); }
+    catch (err) { sayBad(err.message); }
+    drawAccess();
+  };
+  el.querySelectorAll('[data-mode]').forEach(b => { b.onclick = () => { if (b.getAttribute('aria-checked') === 'true') return; change('/api/admin/access', { mode: b.dataset.mode }, () => say(`${(MODES.find(x => x[0] === b.dataset.mode) || [])[1]} sign-in is on`)); }; });
+  $('ax-auto').onchange = (e) => change('/api/admin/access', { autoApprove: e.target.checked }, () => say(e.target.checked ? 'New people are let in at once' : 'New people wait for you'));
+  el.querySelectorAll('[data-sec]').forEach(b => { b.onclick = () => { el.querySelectorAll('[data-sec]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); if (b.dataset.sec === 'tls' && $('sm-port').value === '587') $('sm-port').value = '465'; if (b.dataset.sec === 'starttls' && $('sm-port').value === '465') $('sm-port').value = '587'; }; });
+  const invite = (send) => {
+    const email = $('ax-email').value.trim(), name = $('ax-name').value.trim();
+    if (!email) { $('ax-email').focus(); return sayBad('Give the person’s email address.'); }
+    axLink = null;
+    change('/api/admin/invites', { email, name, send }, (r) => { if (r.link) axLink = { link: r.link, for: name || email }; else if (!r.error) say(`Invite sent to ${email}`); });
+  };
+  $('ax-new').onsubmit = (e) => { e.preventDefault(); if (!$('ax-send').disabled) invite(true); else invite(false); };
+  $('ax-make').onclick = () => invite(false);
+  if ($('ax-copy')) {
+    $('ax-linkbox').onfocus = (e) => e.target.select();
+    $('ax-copy').onclick = async () => { try { await navigator.clipboard.writeText(axLink.link); say('Link copied'); } catch { $('ax-linkbox').focus(); $('ax-linkbox').select(); say('Select the link and copy it'); } };
+  }
+  el.querySelectorAll('[data-inv-send]').forEach(b => { b.onclick = () => { b.disabled = true; change(`/api/admin/invites/${encodeURIComponent(b.dataset.invSend)}/send`, {}, (r) => { if (!r.error) say('Invite sent'); }); }; });
+  el.querySelectorAll('[data-inv-link]').forEach(b => { b.onclick = () => change(`/api/admin/invites/${encodeURIComponent(b.dataset.invLink)}/link`, {}, (r) => { const i = r.invites.find(x => x.id === b.dataset.invLink) || {}; axLink = { link: r.link, for: i.name || i.email || 'this invite' }; }); });
+  el.querySelectorAll('[data-inv-revoke]').forEach(b => { b.onclick = () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Revoke: sure?'; b.classList.remove('quiet'); setTimeout(() => { if (b.isConnected) { b.dataset.sure = ''; b.textContent = 'Revoke'; b.classList.add('quiet'); } }, 4000); return; } change(`/api/admin/invites/${encodeURIComponent(b.dataset.invRevoke)}/revoke`, {}, () => say(`${b.dataset.name}’s invite is taken back`)); }; });
+  el.querySelectorAll('[data-inv-remove]').forEach(b => { b.onclick = () => change(`/api/admin/invites/${encodeURIComponent(b.dataset.invRemove)}/remove`, {}); });
+  el.querySelectorAll('[data-tv]').forEach(i => { i.onchange = () => change(`/api/admin/tv/${encodeURIComponent(i.dataset.tv)}`, { everyone: i.checked }, () => say(i.checked ? 'Everyone has it now' : 'It is yours alone again')); });
+  $('ax-mail').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = mailForm();
+    $('sm-save').disabled = true;
+    try { ax = await api('/api/admin/smtp', f); axMail = null; axSaid = { cls: 'good', text: 'Saved' }; }
+    catch (err) { axMail = { ...f, pass: undefined }; axSaid = { cls: 'bad', text: err.message }; }
+    drawAccess();
+  };
+  $('sm-test').onclick = async () => {
+    const to = $('sm-to').value.trim();
+    if (!to) { $('sm-to').focus(); return sayBad('Give an address to send the test to.'); }
+    const said = $('sm-said');
+    $('sm-test').disabled = true; said.className = 'said'; said.textContent = 'Sending…';
+    try { await api('/api/admin/smtp/test', { to }); said.className = 'said good'; said.textContent = `Sent to ${to}. Check that inbox.`; }
+    catch (err) { said.className = 'said bad'; said.textContent = err.message; }
+    $('sm-test').disabled = false; axSaid = null;
+  };
 }
 
 // ---- Server -------------------------------------------------------------------------------------------------------

@@ -70,6 +70,7 @@ import * as players from './lib/players.js';
 import * as warm from './lib/warm.js';
 import * as scores from './lib/scores.js';
 import * as devbrowse from './lib/devbrowse.js';
+import * as invites from './lib/invites.js';
 
 // The last 50 warnings and errors, for Settings → Diagnostics (the container log has them
 // all). Links are cut to their host: they can carry tokens and IPTV passwords.
@@ -183,7 +184,7 @@ app.get(['/gfn-ads', '/gfn-ads.js', '/gfn-ads.css'], (req, res) => {
 // The files' own contents are part of it too: files changed under the same build (copied in by hand) are a new address as well.
 const publicPrint = () => { const h = crypto.createHash('sha1'); const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.(js|css|html|svg)$/.test(e.name)) h.update(e.name).update(fs.readFileSync(p)); } }; try { walk(path.join(here, 'public')); } catch {} return h.digest('hex').slice(0, 8); };
 const ASSETS = BUILD !== 'dev' ? `${BUILD}-${publicPrint()}` : Date.now().toString(36);
-const PAGES = { '/': 'index.html', '/index.html': 'index.html', '/connect.html': 'connect.html', '/remote.html': 'remote.html', '/signin.html': 'signin.html', '/pc': 'pc.html', '/psn.html': 'psn.html', '/spotify.html': 'spotify.html', '/tv': 'connect.html', '/netflix.html': 'netflix.html', '/web.html': 'web.html', '/admin': 'admin.html', '/admin.html': 'admin.html', '/watch': 'watch.html', '/watch.html': 'watch.html' };
+const PAGES = { '/': 'index.html', '/index.html': 'index.html', '/connect.html': 'connect.html', '/remote.html': 'remote.html', '/signin.html': 'signin.html', '/invite': 'invite.html', '/invite.html': 'invite.html', '/pc': 'pc.html', '/psn.html': 'psn.html', '/spotify.html': 'spotify.html', '/tv': 'connect.html', '/netflix.html': 'netflix.html', '/web.html': 'web.html', '/admin': 'admin.html', '/admin.html': 'admin.html', '/watch': 'watch.html', '/watch.html': 'watch.html' };
 // The admin page is the owner's: anyone else asking for it by its address gets nothing (signed out: the front page, to sign in).
 app.use((req, res, next) => {
   if (req.path !== '/admin' && !req.path.endsWith('/admin.html')) return next();
@@ -353,6 +354,9 @@ const HOST_OK = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$/i; // (a h
 const origin = (req) => settings.publicUrl || `${req.protocol}://${req.get('host')}`;
 const hostOf = (req) => settings.publicUrl ? new URL(settings.publicUrl).host : req.get('host');
 const str = (v, max = 2000) => String(v ?? '').trim().slice(0, max);
+
+// An invite's own page (invite.html): whoever holds its link accepts it with their Plex account (lib/invites.js).
+invites.mountInvite(app, { wrap, origin, ipOf, changed: () => remote.settingsChanged() });
 
 function pairOf(req) {
   if (pairing.tooManyMisses(ipOf(req))) throw Object.assign(new Error('Too many wrong codes. Wait a few minutes.'), { status: 429 });
@@ -788,7 +792,7 @@ async function whoFor(req, res, next) {
   if (w.role === 'friend') {
     const st = await friends.state(w.uid);
     req.friendState = st;
-    if (st !== 'on' && !friends.friendAllowed(req.method, req.baseUrl + req.path, true)) return res.status(403).json({ error: st === 'ended' ? 'This Plex server isn’t shared with you any more' : st === 'expired' ? 'Plex ended your sign-in. Sign in again.' : 'Waiting to be let in', code: `FRIEND_${st.toUpperCase()}` });
+    if (st !== 'on' && !friends.friendAllowed(req.method, req.baseUrl + req.path, true)) return res.status(403).json({ error: st === 'ended' ? 'You don’t have access to this TesFlix any more' : st === 'expired' ? 'Plex ended your sign-in. Sign in again.' : 'Waiting to be let in', code: `FRIEND_${st.toUpperCase()}` });
     if (!friends.friendAllowed(req.method, req.baseUrl + req.path)) { log.refused({ who: `friend:${w.uid}`, op: opName(req), code: 'FRIEND_DENIED', car: String(req.get('x-tc-car') || '').slice(0, 12) }); return res.status(403).json({ error: 'That’s only for the owner', code: 'FRIEND_DENIED' }); } // (recorded: a page of ours asking for this by itself is a bug of ours)
     friends.seen(w.uid);
     if (st === 'on') await plex.resources(w).catch(() => {}); // lists their other Plex servers
@@ -1121,6 +1125,8 @@ const adminOnly = (fn) => wrap(async (req, res) => {
   return fn(req, res);
 });
 admin.mount(app, { adminOnly, version: VERSION, build: BUILD, active: () => active, streams: () => [...streams], str });
+// Access: who may sign in, invites by email and Live TV for everyone (lib/invites.js, lib/access.js).
+invites.mountAdmin(app, { adminOnly, origin, signOut: (uid) => remote.forgetCarsOf(uid), changed: () => remote.settingsChanged() });
 app.post('/api/client-error', (req, res) => {
   const b = req.body || {};
   log.problem({ svc: 'page', op: 'script error', error: str(b.msg, 300), where: str(b.at, 120), page: str(b.page, 60), build: str(b.build, 12), car: String(req.get('x-tc-car') || '').slice(0, 12) });
@@ -1301,7 +1307,7 @@ friends.setLastSeen(auth.seenAt);
 const tell = (n, opts) => notify.event({ icon: settings.publicUrl ? `${settings.publicUrl}/icon-192.png` : '', ...n, link: settings.publicUrl ? `${settings.publicUrl}/${n.page || ''}` : '' }, opts);
 friends.setOnRequest((f) => tell({
   kind: 'friend', title: 'Someone wants to use TesFlix', page: '#/settings/people',
-  message: 'A person you share Plex with signed in and is waiting. Open Settings → People to approve or decline.',
+  message: 'Someone signed in and is waiting. Open Settings → People to approve or decline.',
   fields: [notify.names() && ['Who', f.title || f.username]],
 }));
 // A car signed in (a new sign-in, not a car coming back).

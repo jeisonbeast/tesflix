@@ -1,0 +1,250 @@
+// End-to-end check of the admin page's Access: the sign-in modes, letting people in at once, invites and the mail that
+// carries them, and Live TV shared with everyone. Against the Plex stand-in; started by test/run-access.mjs.
+// In the stand-in, friend1 (Jamie) and friend5 have the owner's Plex server shared; any other name has no share at all.
+import http from 'node:http';
+import net from 'node:net';
+import { compose, isAddress, word, send } from '../lib/smtp.js';
+import { inviteMail } from '../lib/invites.js';
+
+const BASE = process.env.BASE || 'http://127.0.0.1:18197';
+const MOCK = process.env.MOCK || 'http://127.0.0.1:32699';
+const MAIL_PORT = Number(process.env.MAIL_PORT || 32701), TV_PORT = Number(process.env.TV_PORT || 32702);
+let failed = 0;
+const ok = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) failed++; };
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+
+// Each browser comes from its own address (the server takes a proxy on this machine at its word), as real ones do: an
+// address may hold ten sign-in codes at a time.
+let browsers = 0;
+function jar() {
+  const c = new Map(), ip = `10.77.${Math.floor(++browsers / 250)}.${browsers % 250 + 1}`;
+  return {
+    async req(method, path, body) {
+      const r = await fetch(BASE + path, { method, headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip, Cookie: [...c].map(([k, v]) => `${k}=${v}`).join('; ') }, body: body && method !== 'GET' ? JSON.stringify(body) : undefined });
+      for (const sc of r.headers.getSetCookie()) { const [kv] = sc.split(';'); const i = kv.indexOf('='); c.set(kv.slice(0, i), kv.slice(i + 1)); }
+      const text = await r.text();
+      let j = null; try { j = JSON.parse(text); } catch {}
+      return { status: r.status, body: j, text };
+    },
+  };
+}
+// A vehicle signs in: its code, a phone that signs in with Plex as `user`, and the vehicle collecting its session.
+async function plexSignIn(car, user) {
+  const d = (await car.req('POST', '/api/auth/device')).body;
+  await fetch(`${MOCK}/_nextUser?u=${user}`, { method: 'POST' });
+  const phone = jar();
+  await phone.req('POST', `/api/auth/device/${d.code}/plex/start`);
+  await wait(3300);
+  const check = await phone.req('POST', `/api/auth/device/${d.code}/plex/check`);
+  const got = await car.req('GET', `/api/auth/device/${d.code}?s=${d.secret}`);
+  return { check, got };
+}
+// Accept an invite as `user`, the way its page does.
+async function accept(token, user) {
+  const page = jar();
+  await fetch(`${MOCK}/_nextUser?u=${user}`, { method: 'POST' });
+  const start = await page.req('POST', '/api/invite/plex/start', { token });
+  await wait(3300);
+  return { start, check: await page.req('POST', '/api/invite/plex/check', { token }) };
+}
+
+// ---- a mail server that keeps what it is sent, and the owner's Live TV list --------------------------------------
+const mails = [];
+let refuseNext = '';
+const mailServer = net.createServer((sock) => {
+  let buf = '', data = null, m = { from: '', to: [], body: '' };
+  sock.write('220 test.mail ESMTP\r\n');
+  sock.on('data', (d) => {
+    buf += d.toString('utf8');
+    for (;;) {
+      if (data !== null) {
+        const end = buf.indexOf('\r\n.\r\n');
+        if (end < 0) return;
+        m.body = buf.slice(0, end).replace(/^\.\./gm, '.'); buf = buf.slice(end + 5); data = null;
+        mails.push(m); m = { from: '', to: [], body: '' };
+        sock.write('250 2.0.0 queued as TEST1\r\n');
+        continue;
+      }
+      const nl = buf.indexOf('\r\n');
+      if (nl < 0) return;
+      const line = buf.slice(0, nl); buf = buf.slice(nl + 2);
+      if (/^EHLO/i.test(line)) sock.write('250-test.mail\r\n250-SIZE 1000000\r\n250 8BITMIME\r\n');
+      else if (/^MAIL FROM:/i.test(line)) { m.from = line.slice(10).replace(/[<>]/g, ''); sock.write('250 ok\r\n'); }
+      else if (/^RCPT TO:/i.test(line)) { if (refuseNext) { sock.write(`${refuseNext}\r\n`); refuseNext = ''; } else { m.to.push(line.slice(8).replace(/[<>]/g, '')); sock.write('250 ok\r\n'); } }
+      else if (/^DATA/i.test(line)) { data = ''; sock.write('354 go on\r\n'); }
+      else if (/^QUIT/i.test(line)) { sock.write('221 bye\r\n'); sock.end(); }
+      else sock.write('502 not here\r\n');
+    }
+  });
+  sock.on('error', () => {});
+});
+await new Promise(r => mailServer.listen(MAIL_PORT, '127.0.0.1', r));
+const tvServer = http.createServer((req, res) => {
+  if (req.url.startsWith('/list.m3u')) return res.end('#EXTM3U\n#EXTINF:-1 tvg-id="one" group-title="News",Channel One\nhttp://127.0.0.1:' + TV_PORT + '/one.ts\n#EXTINF:-1 tvg-id="two" group-title="News",Channel Two\nhttp://127.0.0.1:' + TV_PORT + '/two.ts\n');
+  res.statusCode = 404; res.end();
+});
+await new Promise(r => tvServer.listen(TV_PORT, '127.0.0.1', r));
+const part = (body, type) => { const m = new RegExp(`Content-Type: ${type}[^]*?\\r\\n\\r\\n([A-Za-z0-9+/=\\r\\n]+)`).exec(body); return m ? Buffer.from(m[1].replace(/\s+/g, ''), 'base64').toString('utf8') : ''; };
+const linkIn = (body) => (/invite\.html#i=([A-Za-z0-9_-]+)/.exec(part(body, 'text/plain')) || [])[1] || '';
+
+// ---- the mail itself --------------------------------------------------------------------------------------------
+ok(isAddress('alex@example.com') && !isAddress('alex@example') && !isAddress('a b@example.com') && !isAddress('alex@example.com\r\nBcc: x@y.zz') && !isAddress('<alex@example.com>'), 'an address is a whole one, and nothing with a space or a line break in it');
+const made = compose({ from: 'tesflix@example.com', fromName: 'TesFlix\r\nBcc: evil@example.com', to: 'alex@example.com', subject: 'Hi\r\nBcc: evil@example.com', text: 'one\n.two', html: '<p>one</p>' });
+ok(!/^Bcc:/m.test(made) && /^Subject: Hi Bcc: evil@example.com\r$/m.test(made) && /^To: <alex@example.com>\r$/m.test(made), 'a line break typed into a name or a subject adds no header');
+ok(/multipart\/alternative/.test(made) && part(made, 'text/plain') === 'one\n.two' && part(made, 'text/html') === '<p>one</p>', 'a message carries its text and its HTML as alternatives');
+ok(word('Zoë invited you') !== 'Zoë invited you' && /^=\?UTF-8\?B\?/.test(word('Zoë invited you')) && word('plain') === 'plain', 'words outside ASCII in a header are encoded; plain ones are left');
+const im = inviteMail({ link: 'https://tes.example/invite.html#i=abc', name: '<b>Al</b>', owner: 'Sam & co', host: 'tes.example' });
+ok(im.html.includes('&lt;b&gt;Al&lt;/b&gt;') && !im.html.includes('<b>Al</b>') && im.html.includes('Sam &amp; co') && im.text.includes('https://tes.example/invite.html#i=abc') && im.subject === 'Sam & co invited you to TesFlix', 'an invite’s names are text in its HTML, never markup');
+const plainPass = await send({ host: '127.0.0.1', port: MAIL_PORT, secure: 'none', user: 'me', pass: 'mailpass-1', from: 'a@example.com' }, { to: 'b@example.com', subject: 's', text: 't' }).then(() => null, e => e);
+ok(plainPass && plainPass.code === 'SMTP_PLAIN' && mails.length === 0, 'a password is never sent over a connection with no TLS');
+const noTls = await send({ host: '127.0.0.1', port: MAIL_PORT, secure: 'starttls', from: 'a@example.com' }, { to: 'b@example.com', subject: 's', text: 't' }).then(() => null, e => e);
+ok(noTls && noTls.code === 'SMTP_NO_STARTTLS' && mails.length === 0, 'STARTTLS asked of a server that doesn’t offer it is refused, not sent in the clear');
+const closed = await send({ host: '127.0.0.1', port: 9, secure: 'none', from: 'a@example.com' }, { to: 'b@example.com', subject: 's', text: 't' }).then(() => null, e => e);
+ok(closed && /refused the connection|didn’t answer|couldn’t be reached/.test(closed.message), `a mail server that isn’t there is said in words (${closed && closed.message})`);
+
+// ---- the server as it comes: the people the Plex server is shared with ------------------------------------------
+const signedOut = jar();
+ok((await signedOut.req('GET', '/api/admin/access')).status === 401, 'signed out, the Access settings answer nothing');
+const owner = jar();
+const ownerIn = await plexSignIn(owner, 'mockowner');
+ok(ownerIn.got.body.state === 'approved', 'the owner signs in with Plex');
+let a = (await owner.req('GET', '/api/admin/access')).body;
+ok(a.mode === 'plex' && a.autoApprove === false && a.invites.length === 0 && a.smtp.ready === false && a.smtp.hasPass === false && !('pass' in a.smtp), 'Access as it comes: Plex sharing, people wait, no invites, no mail server');
+ok(a.tv.length === 1 && a.tv[0].id === 'tvmine01' && a.tv[0].everyone === false && a.tv[0].channels === 2 && !JSON.stringify(a.tv).includes('secret'), 'the owner’s Live TV is listed to share, by its name and channels alone');
+
+const strangerCar = jar();
+const refused = await plexSignIn(strangerCar, 'guest1');
+ok(refused.check.status === 403 && refused.check.body.code === 'NOT_ALLOWED' && /shares their Plex server/.test(refused.check.body.error), 'someone the Plex server isn’t shared with is turned away');
+const jamieCar = jar();
+const jamie = await plexSignIn(jamieCar, 'friend1');
+ok(jamie.check.body.friend === true && jamie.check.body.waiting === true, 'someone it is shared with signs in and waits to be let in');
+ok((await jamieCar.req('GET', '/api/admin/access')).status === 403 && (await jamieCar.req('POST', '/api/admin/access', { mode: 'open' })).status === 403, 'a friend gets nothing of the Access settings');
+ok((await owner.req('POST', '/api/admin/access', { mode: 'everyone' })).status === 400, 'a mode that isn’t one is refused');
+
+// ---- let people in at once -------------------------------------------------------------------------------------
+a = (await owner.req('POST', '/api/admin/access', { autoApprove: true })).body;
+ok(a.autoApprove === true && a.mode === 'plex', 'letting people in at once is switched on');
+const five = jar();
+const fiveIn = await plexSignIn(five, 'friend5');
+ok(fiveIn.check.body.friend === true && fiveIn.check.body.waiting === false && (await five.req('GET', '/api/src/plex/home')).status === 200, '…and the next person the server is shared with is in at once');
+ok((await plexSignIn(jar(), 'guest1')).check.status === 403, '…while someone it isn’t shared with is still turned away');
+await owner.req('POST', '/api/admin/access', { autoApprove: false });
+
+// ---- the mail server ---------------------------------------------------------------------------------------------
+ok((await owner.req('POST', '/api/admin/invites', { email: 'guest1@example.test', name: 'Gus' })).status === 400, 'an invite can’t be emailed before the mail server is set');
+ok((await owner.req('POST', '/api/admin/smtp', { host: 'smtp.example.com', port: 70000, secure: 'none', from: 'tesflix@example.com' })).status === 400
+  && (await owner.req('POST', '/api/admin/smtp', { host: 'smtp.example.com/x y', port: 25, secure: 'none', from: 'nope' })).status === 400, 'a port or a “from” address that can’t be one is refused');
+a = (await owner.req('POST', '/api/admin/smtp', { host: '127.0.0.1', port: MAIL_PORT, secure: 'none', user: '', pass: '', from: 'TesFlix@Example.com', fromName: 'Sam’s TesFlix', replyTo: 'sam@example.com' })).body;
+ok(a.smtp.ready === true && a.smtp.from === 'tesflix@example.com' && a.smtp.fromName === 'Sam’s TesFlix' && a.smtp.hasPass === false, 'the mail server is saved');
+const sentTest = await owner.req('POST', '/api/admin/smtp/test', { to: 'owner@example.com' });
+ok(sentTest.status === 200 && mails.length === 1 && mails[0].to.join() === 'owner@example.com' && mails[0].from === 'tesflix@example.com' && /^Subject: TesFlix can send mail\r$/m.test(mails[0].body) && part(mails[0].body, 'text/html').includes('Mail is set up'), 'a test message arrives, from the address set');
+ok((await owner.req('POST', '/api/admin/smtp/test', { to: 'not an address' })).status === 400 && mails.length === 1, '…and one to something that isn’t an address is never tried');
+
+// ---- an invite ---------------------------------------------------------------------------------------------------
+let r = await owner.req('POST', '/api/admin/invites', { email: 'Guest1@Example.test', name: 'Gus' });
+const gus = r.body.invites.find(i => i.email === 'guest1@example.test');
+ok(r.status === 200 && !r.body.error && gus && gus.state === 'sent' && gus.name === 'Gus' && !('hash' in gus) && !r.body.link, 'an invite is made and emailed; what the page is given holds no link and no hash');
+const gusMail = mails[1] || { to: [], body: '' }, token = linkIn(gusMail.body);
+ok(gusMail.to.join() === 'guest1@example.test' && /^Reply-To: <sam@example.com>\r$/m.test(gusMail.body) && /^Subject: mockowner invited you to TesFlix\r$/m.test(gusMail.body) && token.length >= 30 && part(gusMail.body, 'text/html').includes(`invite.html#i=${token}`), 'the mail goes to that person with the invite’s link, in its text and its HTML');
+ok((await owner.req('POST', '/api/admin/invites', { email: 'guest1@example.test' })).status === 409, 'the same address isn’t invited twice');
+ok((await owner.req('POST', '/api/admin/invites', { email: 'nope' })).status === 400, 'an invite needs a whole address');
+const page = jar();
+const info = await page.req('POST', '/api/invite', { token });
+ok(info.status === 200 && info.body.accepted === false && info.body.owner === 'mockowner' && info.body.name === 'Gus' && !JSON.stringify(info.body).includes('example.test'), 'the invite’s page is told who invited whom, never the address it was sent to');
+ok((await page.req('POST', '/api/invite', { token: `${token.slice(0, -2)}xx` })).status === 404 && (await page.req('POST', '/api/invite', { token: '' })).status === 404 && (await page.req('POST', '/api/invite', {})).status === 404, 'a link that isn’t an invite’s opens nothing');
+ok((await page.req('POST', '/api/invite/plex/check', { token })).status === 400, 'an invite can’t be accepted without a Plex sign-in begun from it');
+// The owner opening it by mistake doesn't use it up.
+const byOwner = await accept(token, 'mockowner');
+ok(byOwner.check.body.done === true && byOwner.check.body.ownerAccount === true && (await page.req('POST', '/api/invite', { token })).body.accepted === false, 'the owner’s own account accepting it changes nothing: the invite stays for its person');
+const acc = await accept(token, 'guest9'); // (a Plex account under another address than the one invited: the link is what counts)
+ok(/^https:\/\/app\.plex\.tv\/auth#/.test(acc.start.body.authUrl) && acc.start.body.authUrl.includes(encodeURIComponent(`invite.html#i=${token}`)) && acc.check.body.done === true && acc.check.body.accepted === true && acc.check.body.label === 'guest9', 'the person accepts it with their Plex account, whatever its address');
+const other = await accept(token, 'guest2');
+ok(other.check.status === 409 && other.check.body.code === 'INVITE_USED', '…and it then belongs to that account: nobody else can take it');
+a = (await owner.req('GET', '/api/admin/access')).body;
+ok(a.invites[0].state === 'accepted' && a.invites[0].account === 'guest9', 'the owner sees it accepted, and by which account');
+const gusCar = jar();
+const gusIn = await plexSignIn(gusCar, 'guest9');
+ok(gusIn.check.body.friend === true && gusIn.check.body.waiting === false && gusIn.got.body.state === 'approved', 'the invited person’s vehicle signs in and doesn’t wait, with no share of the Plex server');
+let gs = (await gusCar.req('GET', '/api/session')).body;
+ok(gs.authed === true && gs.role === 'friend' && gs.friend.state === 'on' && !gs.sources.some(x => x.id === 'plex') && !gs.sources.some(x => x.id === 'tvmine01'), '…they are in as themselves, with nothing of the owner’s: not the Plex server, not the Live TV');
+ok((await gusCar.req('GET', '/api/src/plex/home')).status === 404 && (await gusCar.req('GET', '/api/admin/access')).status === 403, '…the owner’s Plex isn’t there to open, nor the admin page');
+const people = (await owner.req('GET', '/api/friends')).body.friends, gusRow = people.find(f => f.username === 'guest9') || {};
+ok(gusRow.on === true && gusRow.invited === true && gusRow.notShared === false, 'Settings → People lists them as on and invited, not as someone the server stopped being shared with');
+// The address an invite went to opens nothing by itself: a Plex account made under it is still a stranger until the link is used.
+r = await owner.req('POST', '/api/admin/invites', { email: 'guest3@example.test', send: false });
+const copied = r.body.link || '', viaLink = (/#i=([A-Za-z0-9_-]+)/.exec(copied) || [])[1];
+ok(r.status === 200 && viaLink && copied.startsWith(`${BASE}/invite.html#i=`) && r.body.invites.find(i => i.email === 'guest3@example.test').state === 'ready' && mails.length === 2, 'an invite can be made as a link to copy, with nothing mailed');
+const three = jar();
+ok((await plexSignIn(jar(), 'guest3')).check.status === 403 && (await owner.req('GET', '/api/admin/access')).body.invites.find(i => i.email === 'guest3@example.test').state === 'ready', 'a Plex account under the invited address gets nothing by that alone: the link is what counts');
+await accept(viaLink, 'guest3');
+const threeIn = await plexSignIn(three, 'guest3');
+ok(threeIn.check.body.friend === true && threeIn.check.body.waiting === false && (await owner.req('GET', '/api/admin/access')).body.invites.find(i => i.email === 'guest3@example.test').state === 'accepted', '…the link accepted, they are in');
+// A mail the server refuses: the invite stays, marked, and can be sent again.
+refuseNext = '550 5.1.1 no such mailbox';
+r = await owner.req('POST', '/api/admin/invites', { email: 'gone@example.test' });
+const gone = r.body.invites.find(i => i.email === 'gone@example.test') || {};
+ok(r.status === 200 && /refused that recipient: 550/.test(r.body.error) && gone.state === 'failed' && /550/.test(gone.sendError), 'a mail that is refused is said, and the invite is marked as not sent');
+r = await owner.req('POST', `/api/admin/invites/${gone.id}/send`);
+const again = linkIn((mails[mails.length - 1] || {}).body || '');
+ok(r.status === 200 && !r.body.error && r.body.invites.find(i => i.id === gone.id).state === 'sent' && again.length >= 30, '…sent again, it goes');
+r = await owner.req('POST', `/api/admin/invites/${gone.id}/link`);
+const newer = (/#i=([A-Za-z0-9_-]+)/.exec(r.body.link) || [])[1];
+ok(newer && newer !== again && (await page.req('POST', '/api/invite', { token: again })).status === 404 && (await page.req('POST', '/api/invite', { token: newer })).status === 200, 'a new link takes the old one’s place');
+
+// ---- Live TV for everyone ----------------------------------------------------------------------------------------
+a = (await owner.req('POST', '/api/admin/tv/tvmine01', { everyone: true })).body;
+ok(a.tv[0].everyone === true, 'the owner shares their Live TV with everyone');
+gs = (await gusCar.req('GET', '/api/session')).body;
+const lent = gs.sources.find(x => x.id === 'tvmine01') || {};
+ok(lent.lent === true && lent.live === true && lent.name === 'Home TV' && lent.detail === 'Shared by this server’s owner' && !JSON.stringify(gs).includes('secret') && !JSON.stringify(gs).includes(String(TV_PORT)), 'everyone now has it, by its name: nothing of its address or its login');
+const chans = await gusCar.req('GET', '/api/src/tvmine01/live/channels?group=News');
+ok(chans.status === 200 && chans.body.channels.length === 2 && !JSON.stringify(chans.body).includes('secret'), '…its channels are theirs to watch');
+const chId = chans.body.channels[0].id;
+ok((await gusCar.req('POST', '/api/src/tvmine01/live/fav', { id: chId, on: true })).status === 200, '…and to mark as favourites');
+const favOf = async (car) => ((await car.req('GET', '/api/src/tvmine01/live/channels?group=:fav')).body.channels || []).map(c => c.id).join();
+const favs = [await favOf(gusCar), await favOf(owner), await favOf(three)];
+ok(favs[0] === String(chId) && favs[1] === '' && favs[2] === '', `…each person’s favourites are their own: not the owner’s, not anyone else’s (${JSON.stringify(favs)}, ${chId})`);
+ok((await gusCar.req('POST', '/api/sources/tvmine01/remove')).status === 403 && (await gusCar.req('POST', '/api/sources/tvmine01/refresh')).status === 403 && (await gusCar.req('POST', '/api/sources/tvmine01', { name: 'Mine now' })).status === 403
+  && (await owner.req('GET', '/api/admin/access')).body.tv[0].name === 'Home TV', '…and nobody but the owner can remove, refresh or rename it');
+ok((await gusCar.req('POST', '/api/admin/tv/tvmine01', { everyone: false })).status === 403 && (await owner.req('POST', '/api/admin/tv/nothere', { everyone: true })).status === 404, 'only the owner shares it, and only a Live TV source of their own');
+await owner.req('POST', '/api/admin/tv/tvmine01', { everyone: false });
+gs = (await gusCar.req('GET', '/api/session')).body;
+ok(!gs.sources.some(x => x.id === 'tvmine01') && (await gusCar.req('GET', '/api/src/tvmine01/live/channels?group=News')).status === 404, 'shared no more, it is gone from everyone else at once');
+
+// ---- private: the invited, and the people already here ----------------------------------------------------------
+a = (await owner.req('POST', '/api/admin/access', { mode: 'invite' })).body;
+ok(a.mode === 'invite', 'the server is made private');
+ok((await plexSignIn(jar(), 'friend1')).check.status === 403, 'someone the Plex server is shared with, never let in, is now turned away: sharing alone isn’t enough');
+ok((await five.req('GET', '/api/src/plex/home')).status === 200 && (await plexSignIn(jar(), 'friend5')).check.body.waiting === false, 'someone already let in keeps their place, and signs another vehicle in');
+ok((await gusCar.req('GET', '/api/session')).body.friend.state === 'on' && (await plexSignIn(jar(), 'guest4')).check.status === 403, 'the invited stay; a stranger is told the server is private');
+const told = (await plexSignIn(jar(), 'guest4')).check.body.error;
+ok(/private/.test(told) && /invites/.test(told), `…in those words (${told})`);
+
+// ---- taking an invite back ---------------------------------------------------------------------------------------
+const gusInvite = (await owner.req('GET', '/api/admin/access')).body.invites.find(i => i.account === 'guest9');
+ok((await owner.req('POST', `/api/admin/invites/${gusInvite.id}/remove`)).status === 409, 'an invite someone is using can’t be taken off the list: it is revoked first');
+a = (await owner.req('POST', `/api/admin/invites/${gusInvite.id}/revoke`)).body;
+ok(a.invites.find(i => i.id === gusInvite.id).state === 'revoked', 'the owner takes the invite back');
+ok((await gusCar.req('GET', '/api/session')).body.authed === false, '…and that person’s vehicle is signed out at once');
+ok((await plexSignIn(jar(), 'guest9')).check.status === 403 && (await page.req('POST', '/api/invite', { token })).status === 404, '…they can’t sign in again, and the old link opens nothing');
+a = (await owner.req('POST', `/api/admin/invites/${gusInvite.id}/remove`)).body;
+ok(!a.invites.some(i => i.id === gusInvite.id), 'revoked, it can be taken off the list');
+
+// ---- open: anyone with a Plex account ---------------------------------------------------------------------------
+await owner.req('POST', '/api/admin/access', { mode: 'open' });
+const anyone = jar();
+const anyIn = await plexSignIn(anyone, 'guest5');
+ok(anyIn.check.body.friend === true && anyIn.check.body.waiting === true, 'open: anyone with a Plex account may sign in, and waits to be let in');
+ok((await owner.req('GET', '/api/admin/access')).body.waiting >= 1, '…the owner is shown someone is waiting');
+await owner.req('POST', '/api/admin/access', { autoApprove: true });
+const anyone2 = jar();
+const any2 = await plexSignIn(anyone2, 'guest6');
+ok(any2.check.body.waiting === false && (await anyone2.req('GET', '/api/session')).body.friend.state === 'on', 'open and let in at once: the next one is in');
+// Back to Plex sharing: a person who came in while it was open, with no share and no invite, loses their place.
+await owner.req('POST', '/api/admin/access', { mode: 'plex', autoApprove: false });
+const after = (await anyone2.req('GET', '/api/session')).body;
+ok(after.friend.state === 'ended' && (await five.req('GET', '/api/session')).body.friend.state === 'on' && (await three.req('GET', '/api/session')).body.friend.state === 'on', 'back on Plex sharing, someone here with no share and no invite is out; the shared-with and the invited stay');
+
+mailServer.close(); tvServer.close();
+console.log(failed ? `\n${failed} failed` : '\nall checks passed');
+process.exit(failed ? 1 : 0);

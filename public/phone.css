@@ -72,3 +72,13 @@ button, a, input { touch-action: manipulation; }
 .sp-go { display: inline-block; margin: 6px auto 2px; padding: 15px 30px; border-radius: 999px; background: #1DB954; color: #04120a; font: 700 17px var(--font); text-decoration: none; }
 .sp-go:active { background: #1ed760; }
 
+
+/* An invite (invite.html): the word above its heading, and what to do next once it is accepted. */
+.inv-eyebrow { margin: 0 0 -8px; font-size: 13px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #AEAEB2; }
+.inv-done { gap: 14px; }
+.inv-steps { list-style: none; margin: 10px 0 6px; padding: 6px 16px; width: 100%; text-align: left; border-radius: 18px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.10); }
+.inv-steps li { display: flex; align-items: center; gap: 14px; padding: 13px 0; font-size: 16px; line-height: 1.35; color: #D1D1D6; }
+.inv-steps li + li { border-top: 1px solid rgba(255,255,255,.08); }
+.inv-steps b { color: var(--fg, #F5F5F7); font-weight: 600; }
+.inv-host { overflow-wrap: anywhere; }
+.inv-n { flex: 0 0 28px; height: 28px; border-radius: 50%; background: rgba(255,255,255,.14); color: var(--fg, #F5F5F7); display: grid; place-items: center; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
