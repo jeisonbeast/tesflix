@@ -1,13 +1,16 @@
-// Who's watching: Plex Home profiles, a friend waiting to be let in, and the owner's
+// Select User: Plex Home profiles, a friend waiting to be let in, and the owner's
 // requests from friends.
 import { $, esc } from './util.js';
 import { goTo, routeNow } from './util.js';
-import { backdrop, chrome, gamesIndex, lastArt, route, searchHint, start } from './app.js';
+import { HELD, backdrop, chrome, gamesIndex, route, searchHint, start } from './app.js';
 import { api, dropHome, reloadSession, session, toast, view } from './core.js';
 import { showLogin, waitLine } from './setup.js';
 import { avColor } from './settings.js';
 import { closePlayer } from './playback.js';
 import { gearSync } from './signedout.js';
+import { connectCar } from './phones.js';
+import { joinScreen } from './follow.js';
+import { whoJoin } from './join.js';
 
 // ---- Friends and Plex Home profiles -------------------------------------------------
 // A friend of the owner (someone he shares his Plex server with) uses their own
@@ -95,25 +98,39 @@ export function renderWhoBtn() {
 /** Settings' first row: who is watching, and the way to switch (empty with one profile). */
 export const whoRow = () => {
   const p = currentProfile();
-  return profiles.length < 2 ? '' : `<a href="#/who" class="set-who"><span class="set-ico set-who-av">${whoPic(p, 'who-btn-av')}</span><span class="set-who-t"><b>${esc(p ? p.title : 'Who’s watching')}</b><small>Switch profile</small></span></a>`;
+  return profiles.length < 2 ? '' : `<a href="#/who" class="set-who"><span class="set-ico set-who-av">${whoPic(p, 'who-btn-av')}</span><span class="set-who-t"><b>${esc(p ? p.title : 'Select User')}</b><small>Switch profile</small></span></a>`;
 };
 export const LOCK_SVG = '<span class="who-lock" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9.5" rx="2"></rect><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg></span>';
 
+// Until a user is picked no page of the account opens (app.js route). `joinAfter`: the screen to join once one is.
+let picking = false, wanted = '', joinAfter = '';
+const PICKED = 'tesflix.picked';
+export const mustPick = () => picking;
+export const pickFirst = () => { picking = true; };
+export const joinAfterPick = (id) => { joinAfter = id; };
+/** Picked just now, before the reload that joining does: not asked again after it. */
+export function justPicked() {
+  try { const at = Number(sessionStorage.getItem(PICKED)) || 0; sessionStorage.removeItem(PICKED); return Date.now() - at < 30e3; } catch { return false; }
+}
+
 export async function showWho(first = false) {
+  if (picking) { first = true; if (/^#\/play\//.test(routeNow())) wanted = routeNow(); } // (kept watching on its own after joining: played once a user is picked)
   closePlayer();
   chrome(!first, 'who');
-  backdrop(lastArt);
+  backdrop(HELD);
   if (!profiles.length) await loadProfiles();
   const cur = currentProfile();
-  view.innerHTML = `<div class="whos fade-in"><h1>Who’s watching?</h1>
+  view.innerHTML = `<div class="whos${first ? ' first' : ''} fade-in"><h1>Select User</h1>
     <ul class="who-list">${profiles.map(p => `<li><button class="who-p${cur && p.uuid === cur.uuid ? ' on' : ''}" data-id="${esc(p.uuid)}" data-pin="${p.protected ? '1' : ''}" aria-label="${esc(p.title)}${p.protected ? ', needs a PIN' : ''}">
       <span class="who-pic">${whoPic(p, 'who-av')}${p.protected ? LOCK_SVG : ''}</span><span class="who-name">${esc(p.title)}</span></button></li>`).join('')}</ul>
+    ${first && !profiles.some(p => p.protected) ? '<button class="btn who-join" id="who-join" type="button" hidden></button>' : ''}
     <label class="who-ask">Ask each time TesFlix opens<input type="checkbox" class="switch" id="who-ask" ${session.profile && session.profile.ask ? 'checked' : ''}></label></div>`;
   $('who-ask').onchange = (e) => {
     const ask = e.target.checked;
     api('/api/profiles/ask', { body: { ask } }).then(() => { if (session.profile) session.profile.ask = ask; })
       .catch(err => { e.target.checked = !ask; toast(err.message); });
   };
+  whoJoin();
   view.querySelectorAll('.who-p').forEach(b => { b.onclick = () => b.dataset.pin ? pinPad(b.dataset.id) : pickProfile(b.dataset.id).catch(err => toast(err.message)); });
 }
 
@@ -122,10 +139,15 @@ async function pickProfile(id, pin) {
   dropHome();
   await reloadSession();
   renderWhoBtn();
+  picking = false;
+  connectCar();
+  const id_ = joinAfter; joinAfter = '';
+  if (id_) { try { sessionStorage.setItem(PICKED, String(Date.now())); } catch {} if (await joinScreen(id_)) return; justPicked(); }
   const first = !requestsTimer && !isFriend();
   searchHint();
   gamesIndex();
-  if (routeNow() === '#/' || routeNow() === '') route(); else goTo('#/');
+  if (routeNow() === '#/' || routeNow() === '' || (wanted && wanted === routeNow())) route(); else goTo('#/');
+  wanted = '';
   if (first) watchRequests();
 }
 

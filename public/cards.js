@@ -1,5 +1,5 @@
 // Cards, tiles and the grey placeholders shown while a page loads.
-import { $, esc, enc } from './util.js';
+import { $, esc, enc, CHOOSE } from './util.js';
 import { clock, fmt, left, sized, smooth, sources } from './core.js';
 import { autoSpeed, boost, flingVelocity, glideDone, glideStep, topShown } from './glide.js';
 import { ICONS } from './icons.js';
@@ -7,7 +7,9 @@ import { logoAttrs, tileClass } from './pics.js';
 
 // ---- Library ---------------------------------------------------------------
 
-export const playHref = (it) => `#/play/${it.sk}/${enc(it.id)}`;
+export const playHref = (it) => { const h = `#/play/${it.sk}/${enc(it.id)}`; if (CHOOSE) offered.set(h, it); return h; };
+/** On a guest's pages: what each address that plays was drawn for, so a tap on it can say its name (public/guest.js). */
+export const offered = new Map();
 const hasPages = (sk) => { const s = sources().find(x => x.id === sk); return !!s && (s.kind === 'plex' || s.kind === 'jellyfin' || s.kind === 'stremio'); };
 export const itemHref = (it) => it.type === 'playlist' ? `#/yt/pl/${enc(it.id)}` : it.type === 'collection' ? `#/coll/${it.sk}/${enc(it.id)}` : it.type === 'show' || it.type === 'season' ? `#/show/${it.sk}/${enc(it.id)}`
   : it.type === 'movie' && hasPages(it.sk) ? `#/movie/${it.sk}/${enc(it.id)}`
@@ -70,10 +72,12 @@ export function card(it, wide = false, showArt = false) {
   // Continue Watching: the title's own logo artwork sits on the picture, and then the name
   // isn't written again underneath. (A logo that fails to load becomes the name, on the picture.)
   const logo = showArt && wide && art && it.logo ? `<span class="cw-shade" aria-hidden="true"></span><img class="cw-logo" loading="lazy" src="${sized(it.logo, 480, 200)}" alt="${esc(title)}" data-onerr="cwname">` : '';
+  // (A YouTube video's channel name opens the channel's page: public/youtube.js; a guest has none.)
+  const by = it.channelId && it.channel && !CHOOSE ? esc(sub).replace(esc(it.channel), `<span class="yc-by" data-yc="${esc(it.channelId)}">$&</span>`) : esc(sub);
   return `<a class="card${wide ? ' wide' : ''}${logo ? ' has-logo' : ''}" href="${itemHref(it)}"${itemAttr(it)}${logo ? ` aria-label="${esc([title, sub].filter(Boolean).join(', '))}"` : ''}>
     <div class="art">${art ? `<img loading="lazy" src="${sized(art, w, h)}" alt="" data-onerr="noart" data-name="${esc(it.title)}">` : `<span class="noart">${esc(it.title)}</span>`}
       ${logo}${progBar(it)}${it.unwatched ? `<span class="badge">${it.unwatched}</span>` : ''}</div>
-    ${logo ? '' : `<div class="t">${esc(title)}</div>`}<div class="s">${esc(sub)}</div></a>`;
+    ${logo ? '' : `<div class="t">${esc(title)}</div>`}<div class="s">${by}</div></a>`;
 }
 
 // A live stream on YouTube's Live tab: the picture with a Live tag, two lines of title,
@@ -83,7 +87,7 @@ export function liveCard(it) {
   return `<a class="card wide yl-card" href="${itemHref(it)}"${itemAttr(it)}>
     <div class="art"><img loading="lazy" src="${sized(it.art || it.thumb, 600, 338)}" alt=""><span class="yl-tag"><i></i>Live</span></div>
     <div class="t yl-t">${esc(it.title)}</div>
-    <div class="s yl-by">${it.avatar ? `<img src="${esc(it.avatar)}" alt="" loading="lazy">` : ''}<span>${esc(by)}</span></div></a>`;
+    <div class="s yl-by">${it.avatar ? `<img src="${esc(it.avatar)}" alt="" loading="lazy">` : ''}<span${it.channelId && !CHOOSE ? ` class="yc-by" data-yc="${esc(it.channelId)}"` : ''}>${esc(by)}</span></div></a>`;
 }
 
 // Shorts: tall cards, like YouTube's Shorts shelf.
@@ -91,6 +95,8 @@ function shortCard(it) {
   return `<a class="card short" href="${playHref(it)}"><div class="art"><img loading="lazy" src="${sized(it.thumb, 300, 534)}" alt=""></div>
     <div class="t">${esc(it.title)}</div><div class="s">${esc(it.channel || '')}</div></a>`;
 }
+/** The Shorts tab's page: upright tiles, more added as it scrolls (public/youtube.js). */
+export const shortsGrid = (list) => (list.length ? `<div class="vgrid shorts-grid">${list.map(shortCard).join('')}</div>` : '');
 export const shortsRow = (list) => list.length ? `<h2><span class="shorts-ico" aria-hidden="true">${ICONS.shorts}</span>Shorts</h2><div class="row">${list.map(shortCard).join('')}</div>` : '';
 
 export function channelTile(c) {

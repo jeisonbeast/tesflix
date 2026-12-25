@@ -41,6 +41,7 @@ export const ALLOW = [
   { form: /Program(?:Data|Files)\\TesCast\b|"Program(?:Data|Files)"\), "TesCast"\)/, files: ['pc/state.go'], why: 'the old PC app\'s folders, moved or removed at its first run' },
   { form: /TesCast\\Sync games/, files: ['pc/install.go'], why: 'the old PC app\'s scheduled task, removed' },
   { form: /"TesCast: Sunshine"/, files: ['pc/sunshine.go'], why: 'the old PC app\'s firewall rule, removed' },
+  { form: /oldPairName += "TesCast"|"name":"TesCast"/, files: ['pc/sunshine.go', 'pc/pairup_test.go'], why: 'the pairings the old PC app left in Sunshine, removed when linking again' },
   { form: /\bTesCast for PC\b/, files: PC, why: 'names the old PC app being moved from or removed (comments, a log line, its Start menu shortcut)' },
   { form: /\b(?:moveFromTesCast|retireTesCast)\b/, files: ['pc/install.go', 'pc/games.go', 'pc/main.go', 'pc/ui.go'], why: 'the functions that do the PC app\'s move, named for what they undo' },
   // History and the move itself: the whole file.

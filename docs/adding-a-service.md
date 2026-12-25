@@ -97,7 +97,7 @@ In `server.js`, beside the nearest service:
 - Wrap handlers in `wrap()`; cut request strings with `str()`.
 - Sign-out and switch-off routes go in `SETTINGS_POST`.
 - A per-person sign-in adds a true/false field to `/api/session`. That is your entry's `flag`.
-- It also adds `<flag>As` beside it: whose account it is (the account's email, else the name the service shows for it). Settings → Sources then reads "Signed in as …", as every other service's row does. An internal username nobody would recognise isn't one.
+- It also adds `<flag>As` beside it: whose account it is (the account's email, else the name the service shows for it). Settings → Sources then shows it on the service's row, as every other service's does. An internal username nobody would recognise isn't one.
 - Friends may use it? Add each route to `lib/friends.js` and to the friends test.
 - Keep a person's sign-in under their account: `who.acct()` (`owner` or `f:<uid>`). A Plex Home profile is part of the account, so picking one signs nothing out.
 - When the service ends a saved sign-in (a refused token, its sign-in page where the app should be), call `notices.ended(person, '<id>')` once, and add the service's "is this person signed in?" to `signedInTo` in `server.js`. The person is then told on their vehicle (a tip out of the settings button names the service and opens its sign-in), its tile says Sign in, and its row under Sources says to sign in again until they have (`lib/notices.js`). Where its sign-in page isn't `add.go`, give the entry a `signin` page (`signInAt` in `public/services.js`).

@@ -90,6 +90,17 @@ ok(f9v.list.length === 2 && f9v.counts.rough === 1 && f9v.counts.all === 3, 'Rou
 const g = sessions.fromGame({ file: '2026-12-06T16-02-00-000Z-xbox.jsonl', at: '2026-12-06T16:02:00.000Z', kind: 'xbox', who: 'owner', seconds: 300, height: 720, fps: 60, ended: '', audioGapsOver40ms: 14, videoDroppedCar: 40, videoSkippedServer: 212, worstStallMs: 410 });
 ok(g.kind === 'game' && g.svc === 'Xbox Cloud' && g.v === 'warn' && g.went === 'Rough: 14 sound gaps' && g.dropped === 252 && g.end - g.start === 300e3, 'a game record becomes a session, rough for its breaks in the sound');
 ok(sessions.fromGame({ file: 'a.jsonl', at: '2026-12-06T16:10:00.000Z', kind: 'gfn', seconds: 240, ended: '' }).v === 'good', 'a game with nothing wrong is smooth');
+{ // Its delay: what each leg is, one sum everywhere, and rough past 100 ms; a low frame rate is rough only when the pictures were lost on the way.
+  const base = { file: 'b.jsonl', at: '2026-12-22T10:00:00.000Z', kind: 'pc', car: 'abcdefabcdef', game: 'A', seconds: 600, ended: 'ended', fps: 60, fpsMed: 30, shown: 18000, svcRttMedMs: 4, pageRttMedMs: 40, directRttMedMs: null, drawMedMs: 9, routeMaxMs: 64 };
+  const s = sessions.fromGame(base), slow = sessions.fromGame({ ...base, pageRttMedMs: 194, drawMedMs: 19 }), lost = sessions.fromGame({ ...base, videoSkippedServer: 6000 }), froze = sessions.fromGame({ ...base, worstWaitMs: 2600 });
+  ok(JSON.stringify(s.delay) === JSON.stringify({ usual: 31, worst: 64, parts: [['PC to server', 2], ['Server to vehicle', 20], ['Drawing in the vehicle', 9]], unmeasured: '' }) && s.car === 'abcdefabcdef', 'a game’s delay by its legs, and the screen it was played on');
+  ok(s.v === 'good' && s.went === 'Smooth, 31 ms', 'a game that runs at 30 with nothing lost is smooth');
+  ok(slow.rough && slow.went === 'Rough: slow to respond, 118 ms usually' && lost.rough && lost.went === 'Rough: 25% of pictures lost' && froze.went === 'Rough: a freeze of 2.6 s', 'rough: a delay over 100 ms, a quarter of the pictures lost, no new picture for 2.6 s');
+  const never = sessions.fromGame({ ...base, shown: 0, drawMedMs: null, ended: 'Gaming PC isn’t answering.' }), left = sessions.fromGame({ ...base, shown: 0, drawMedMs: null, ended: 'closed on the vehicle while starting' });
+  ok(never.v === 'bad' && never.rough && never.went === 'Didn’t start: Gaming PC isn’t answering.' && left.v === 'unk' && !left.rough, 'a game no picture came of didn’t go smoothly');
+  const ps = sessions.gameDelay({ ...base, kind: 'ps', svcRttMedMs: null }), gfn = sessions.gameDelay({ ...base, kind: 'gfn', directRttMedMs: 30, pageRttMedMs: null, svcRttMedMs: null });
+  ok(ps.unmeasured === 'PlayStation to server' && ps.parts.length === 2 && gfn.parts[0].join() === 'NVIDIA to vehicle,15' && !gfn.unmeasured && sessions.gameDelay({ kind: 'pc' }) === null, 'a leg that isn’t measured is said so; straight from NVIDIA has no server leg; none measured, no delay');
+}
 
 // The bar's phases (2026-12-10): an error is its own stretch from that moment, not a pause; the time after a title played to
 // its end is not playing; a full list says so, and what came after it is not recorded. Older records draw the same way.

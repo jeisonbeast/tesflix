@@ -73,6 +73,13 @@
     <button class="ph-primary press" type="submit">Connect</button>
   </form>
 
+  <form id="f-stremio" data-t="stremio" class="fade-in" hidden>
+    <div class="ph-group">
+      <label class="ph-row"><span>Link</span><input id="sr-url" aria-label="Manifest link" placeholder="https://…/manifest.json" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    </div>
+    <button class="ph-primary press" type="submit">Add</button>
+  </form>
+
   <p class="err" id="err" role="alert"></p>
   <div class="ph-spacer"></div>
   <p class="ph-foot"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>Logins stay on your server</p>

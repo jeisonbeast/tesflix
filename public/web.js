@@ -4,9 +4,10 @@
 // own page (a live picture of it, in a Chrome on the server) for anything they don't cover. A film that starts
 // is handed to the vehicle's own player.
 import { $, esc, goTo, isTesla, leaveOnClose as watchClose, routeNow } from './util.js';
-import { backdrop, chrome, lastArt } from './app.js';
-import { api, dropHome, hooks, reloadSession, signedOutBy, toast, view as page } from './core.js';
-import { closePlayer, current, netflixSync, openPlayer } from './playback.js';
+import { HELD, backdrop, chrome } from './app.js';
+import { api, dropHome, hooks, refreshing, reloadSession, signedOutBy, toast, view as page } from './core.js';
+import { playShorts } from './shorts.js';
+import { closePlayer, current, netflixSync, openPlayer, webNext } from './playback.js';
 import { readyLine, setupPage, waitLine } from './setup.js';
 import { attach } from './netflix-view.js';
 import { heroTurns } from './netflix-home.js';
@@ -42,9 +43,9 @@ export async function showWeb(id, onScreen) {
   if (!s || !s.web) return goTo('#/settings/sources');
   if (svc !== id) { watching = false; armed = true; tabNow = 'home'; tabs = []; me = null; }
   svc = id;
-  const name = s.name, sd = s.sd ? `<p class="muted nf-note nf-sd">${SD_LINE}</p>` : '';
+  const name = s.name, sd = s.sd ? ` <span class="nf-sd">${SD_LINE}</span>` : ''; // (one line under the form with the new-device one)
   chrome(false);
-  backdrop(lastArt);
+  backdrop(HELD);
   closeWeb();
   setupPage(`<div class="sc-body sc-center">${waitLine(`Getting ${esc(name)} ready…`)}</div>`, { ...opts, narrow: true });
   let st;
@@ -76,7 +77,7 @@ export async function showWeb(id, onScreen) {
     setupPage(`<div class="sc-body">
         <h1 id="w-title">${signedOutBy(id) ? `${esc(name)} signed you out` : `Sign in to ${esc(name)}`}</h1>
         ${formHtml('w')}
-        <p class="muted nf-note">${esc(newDevice(name))}</p>${sd}
+        <p class="muted nf-note">${esc(newDevice(name))}${sd}</p>
         <button class="btn ghost nfp-alt" id="w-here" type="button">Use ${esc(name)}’s page</button>
       </div>`, { ...opts, narrow: true });
     $('w-here').onclick = () => showWeb(id, true);
@@ -92,7 +93,7 @@ export async function showWeb(id, onScreen) {
         <li><span>2</span>Sign in on the form there</li>
       </ol>
       ${waitLine('Waiting for your phone…')}
-      <p class="muted nf-note">${esc(name)} plays from this TesFlix server, so it sees a new device at the server’s home, not yours. It may ask you to confirm it’s you.</p>${sd}
+      <p class="muted nf-note">${esc(newDevice(name))}${sd}</p>
       <button class="btn ghost" id="w-here" type="button">Sign in on this screen</button>
     </div>`, opts);
   $('w-here').onclick = () => showWeb(id, true);
@@ -113,8 +114,8 @@ function head(tab) {
   <span class="grow"></span>
   <button class="chip" type="button" data-w-own>${esc(name)}’s page</button>${whoButton(me, 'data-w-who')}</div>`;
 }
-const tile = (t) => `<a class="card${t.tall ? '' : ' wide'} nfh-card" href="#/w/${esc(svc)}" data-w-play="${esc(t.id)}" aria-label="${esc(t.title)}">
-  <div class="art">${t.art ? `<img loading="lazy" src="${esc(t.art)}" alt="">` : `<span class="noart">${esc(t.title)}</span>`}${t.at > 0 && t.len > 0 ? `<div class="prog"><i data-w="${Math.min(100, t.at / t.len * 100)}"></i></div>` : ''}</div>
+const tile = (t) => `<a class="card${t.tall ? '' : ' wide'} nfh-card${svc === 'xcom' ? ' wv-post' : ''}" href="#/w/${esc(svc)}" data-w-play="${esc(t.id)}"${t.file ? ' data-w-file="1"' : ''} aria-label="${esc(t.title)}">
+  <div class="art">${t.art ? `<img loading="lazy" src="${esc(t.art)}" alt="">` : `<span class="noart">${esc(t.title)}</span>`}${t.live ? '<span class="live-tag">LIVE</span>' : ''}${t.at > 0 && t.len > 0 ? `<div class="prog"><i data-w="${Math.min(100, t.at / t.len * 100)}"></i></div>` : ''}</div>
   ${t.sub ? `<div class="t">${esc(t.title)}</div><div class="s">${esc(t.sub)}</div>` : t.title ? `<div class="s">${esc(t.title)}</div>` : ''}</a>`;
 function wire(root) {
   root.addEventListener('click', (e) => {
@@ -125,7 +126,7 @@ function wire(root) {
     if (g) { e.preventDefault(); turn(g.closest('.wv-paged'), Number(g.dataset.wPg)); return; }
     if (!p && !t && !o && !c) return;
     e.preventDefault();
-    if (p) begin(p.dataset.wPlay, p.getAttribute('aria-label') || '');
+    if (p) { goOnFrom(p); if (p.dataset.wFile) playFile(p.dataset.wPlay, p); else begin(p.dataset.wPlay, p.getAttribute('aria-label') || ''); }
     else if (c) ours(tabNow, false, c.dataset.wCat);
     else if (t) ours(t.dataset.wTab);
     else live(false);
@@ -153,11 +154,12 @@ let heroNow = [], spinner = null;
 function heroHtml(list) {
   heroNow = Array.isArray(list) ? list.slice(0, 8) : [];
   if (!heroNow.length) return '';
-  return `<section class="nfh-hero">${heroNow.map((h, i) => `<div class="nfh-slide${i ? '' : ' on'}">
-    <img class="nfh-bg" src="${esc(h.art)}" alt="" decoding="async"${i ? ' loading="lazy"' : ''}>
+  return `<section class="nfh-hero">${heroNow.map((h, i) => `<div class="nfh-slide${i ? '' : ' on'}${h.tall ? ' tall' : ''}">
+    <img class="nfh-bg" src="${esc(h.art)}" alt="" decoding="async"${i ? ' loading="lazy"' : ''}>${h.tall ? `<img class="nfh-fig" src="${esc(h.art)}" alt="" decoding="async"${i ? ' loading="lazy"' : ''}>` : ''}
     <div class="nfh-shade" aria-hidden="true"></div>
     <div class="nfh-in">
       ${h.logo ? `<img class="nfh-logo" src="${esc(h.logo)}" alt="${esc(h.title)}">` : `<h2 class="nfh-name">${esc(h.title)}</h2>`}
+      ${h.live ? '<span class="nfh-live">LIVE</span>' : ''}
       ${h.text ? `<p class="nfh-text">${esc(h.text)}</p>` : ''}
       <div class="nfh-btns"><button class="btn" type="button" data-w-hplay="${i}">${PLAY_ICON}Play</button></div>
     </div></div>`).join('')}
@@ -168,7 +170,8 @@ function heroHtml(list) {
 // the service's already read, else by searching the service (shown, and dropped if the page is left meanwhile).
 async function playHero(h) {
   if (!h) return;
-  if (h.id) return begin(h.id, h.title);
+  goOn = null;
+  if (h.id) return h.file ? playFile(h.id) : begin(h.id, h.title);
   const want = h.title.toLowerCase(), same = (t) => String(t.title).toLowerCase() === want;
   for (const [k, { data }] of keptPages) {
     if (!k.startsWith(`${svc}|`)) continue;
@@ -200,9 +203,10 @@ function turn(p, by) {
   p.querySelector('[data-w-pg="1"]').disabled = at >= pages - 1;
 }
 async function ours(tab = tabNow, fresh = false, cat = '') {
+  fresh = fresh || refreshing(); // (pulled down to refresh: public/pullrefresh.js)
   tabNow = tab; searchShown = ''; searchSeq++;
   chrome(true, svc);
-  backdrop(lastArt);
+  backdrop(HELD);
   const k = `${svc}|${tab}|${cat}`, had = !fresh && keptPages.get(k);
   if (had && Date.now() - had.at < 20 * 60e3) { render(had.data, tab, cat); watchLoop(() => back(() => ours(tab, false, cat))); return; }
   waiting(tab);
@@ -275,14 +279,56 @@ function watchLoop(again) {
       if (here()) again();
       return;
     }
-    if (watching && !closed && Date.now() - asked > 2400) { asked = Date.now(); try { netflixSync(await api(`${base(svc)}/playing`)); } catch {} }
+    if (watching && !closed && Date.now() - asked > 2400) { asked = Date.now(); try { const s = await api(`${base(svc)}/playing`); netflixSync(s); goOnNow(s); } catch {} }
     timer = setTimeout(poll, 300);
   };
   timer = setTimeout(poll, 300);
 }
+// ---- On to the next video (X's): the list one was picked from, after it ----
+// Picked from a row of ours, the videos after it in that row are its Up Next, one by one as each ends (public/playback.js
+// webNext: the Autoplay switch, the card in the last ten seconds). As fewer than four are left, what X's viewer has lined
+// up after the one playing is added (GET .../more), so it goes on as X's own app does. Not for a title opened any other way.
+const GOES_ON = new Set(['xcom']);
+let goOn = null; // {svc, list: [{id, title, art, sub}], seen: Set of ids, asked}
+function goOnFrom(el) {
+  goOn = null;
+  if (!GOES_ON.has(svc)) return;
+  const row = el.closest('.row, .nfh-grid, .wv-paged') || el.parentElement;
+  const tiles = [...row.querySelectorAll('[data-w-play]')], at = tiles.indexOf(el);
+  const item = (t) => ({ id: t.dataset.wPlay, title: t.getAttribute('aria-label') || '', art: (t.querySelector('img') || {}).src || '', sub: ((t.querySelector('.s') || {}).textContent || '').trim(), file: !!t.dataset.wFile });
+  goOn = { svc, list: tiles.slice(at + 1).map(item), seen: new Set([el.dataset.wPlay]), asked: false };
+}
+function goOnNow(s) {
+  if (!goOn || goOn.svc !== svc || !current || current.sk !== svc) return;
+  const next = goOn.list.find(x => !goOn.seen.has(x.id)) || null;
+  if (goOn.list.filter(x => !goOn.seen.has(x.id)).length < 4 && !goOn.asked) {
+    goOn.asked = true;
+    const was = goOn;
+    api(`${base(svc)}/more`).then(r => { if (goOn !== was) return; const have = new Set(was.list.map(x => x.id)); was.list.push(...((r && r.items) || []).filter(x => x && x.id && !have.has(x.id) && !was.seen.has(x.id))); }).catch(() => {});
+  }
+  webNext(next ? { id: next.id, title: next.title, art: next.art, name: next.sub ? (next.sub.split(' · ').find(p => !/^\d+:\d{2}|^\d+[mhd]$/.test(p)) || '') : '', go: () => goOnTo(next) } : null, s);
+}
+function goOnTo(next) {
+  if (!goOn) return;
+  goOn.seen.add(next.id); goOn.asked = false;
+  begin(next.id, next.title, true, true);
+}
+// An X video whose own file X listed (lib/xfiles.js): played straight from that file by the vehicle's player, as X's app
+// plays them (public/shorts.js, public/playback.js renderX): the row's videos with a file from the one tapped, a swipe or
+// the end moving on. Without a file (read off the page) it is recorded off X's page as before.
+const postOf = (id) => (/\/status\/(\d{5,25})\/video\/1$/.exec(String(id)) || [])[1] || '';
+function playFile(id, el = null) {
+  const post = postOf(id);
+  if (!post) return begin(id, '', true, true);
+  const row = el && (el.closest('.row, .nfh-grid, .wv-paged') || el.parentElement);
+  const tiles = row ? [...row.querySelectorAll('[data-w-play][data-w-file]')] : [];
+  const one = (t) => { const sub = ((t.querySelector('.s') || {}).textContent || '').trim(); return { id: postOf(t.dataset.wPlay), title: t.getAttribute('aria-label') || '', thumb: (t.querySelector('img') || {}).src || '', channel: sub.split(' · ').find(p => !/^\d+:\d{2}|^\d+[mhd]$/.test(p)) || '' }; };
+  const list = tiles.length ? tiles.map(one) : [{ id: post, title: '' }];
+  playShorts(list, Math.max(0, list.findIndex(x => x.id === post)), null, false, 'xfile');
+}
 /** A title picked elsewhere (a phone, Up Next, a following screen's "Play for everyone"): the service opens it, then the
  *  vehicle's player takes it (replacing a film playing here, as for any other source). */
-export function playWeb(id, item, justHere = false) { svc = id; return begin(item, '', justHere, true); }
+export function playWeb(id, item, justHere = false) { svc = id; goOn = null; return begin(item, '', justHere, true); }
 // A following screen at Choose is asked "Play where?" first (public/follow.js); `justHere`: answered already.
 async function begin(item, title = '', justHere = false, byId = false) {
   if (takeTile(svc, item, { title })) return; // (adding tiles to a multi-view: added, not opened here. public/mvadd.js)

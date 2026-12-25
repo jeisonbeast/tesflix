@@ -50,13 +50,15 @@ import { CHECKS as serviceChecks } from './lib/servicecheck.js';
 import * as browser from './lib/browser.js';
 import * as pcs from './lib/games/pcs.js';
 import * as ps from './lib/games/ps.js';
+import * as ytchannel from './lib/ytchannel.js';
+import * as guestgames from './lib/guestgames.js';
 import * as telemetry from './lib/games/telemetry.js';
 import * as sessions from './lib/sessions.js';
 import * as who from './lib/who.js';
 import * as friends from './lib/friends.js';
 import { WebSocketServer } from 'ws';
 import { ffmpegVersion } from './lib/probe.js';
-import { buildArgs, canCopyVideo, limitsFor, speedOf, ENCODERS, setHlsPickyOption, upstreamOf } from './lib/ffmpeg-args.js';
+import { buildArgs, canCopyVideo, hevcOf, kbpsFor, limitsFor, speedOf, ENCODERS, setHlsPickyOption, upstreamOf } from './lib/ffmpeg-args.js';
 import QRCode from 'qrcode';
 import { trustProxy, ipOf, networkOf } from './lib/clientip.js';
 import * as update from './lib/update.js';
@@ -91,7 +93,7 @@ for (const level of ['error', 'warn']) {
   };
 }
 
-const VERSION = '1.2.0';
+const VERSION = '1.5.0';
 for (const w of config.warnings) console.error(`Settings: ${w}`);
 if (notify.misconfigured()) console.error('Settings: NOTIFY_URL isn’t a web address; no notifications will be sent');
 if (notify.unknownEvents().length) console.error(`Settings: NOTIFY_EVENTS has ${notify.unknownEvents().join(', ')}, which isn’t one of ${Object.keys(notify.KINDS).join(', ')}`);
@@ -130,7 +132,7 @@ app.use('/api', (req, res, next) => {
 }); // (a page left open across an update sees it has an old copy of the app: public/core.js)
 app.use((req, res, next) => req.path === '/api/pc/games' || req.path === '/api/car/front' || req.path === '/api/car/state' || req.path === '/api/admin/brand/logo' || req.path === '/api/admin/restore' || req.path === '/api/admin/restore/check' ? next() : smallJson(req, res, next)); // the games list, a rear screen's list of songs, and a screen's report (its music queue) have their own limits
 // Changes to sources, libraries, access, friends, YouTube or games: screens and phones refresh.
-const SETTINGS_POST = /^\/api\/(sources\/[^/]+(\/(libraries|refresh|remove|streams\/remove))?|plex\/link|access\/\w+|friends\/[^/]+(\/decline)?|yt\/(signout|enable|music)|twitch\/(enable|signout)|ytv\/signout|stremio\/(signout|server|friend-torrents)|pins|xbox\/signout|gfn\/signout|games\/(ps\/register|ps\/[^/]+\/remove|link|pc\/[^/]+\/remove)|pc\/(games|remove))$/;
+const SETTINGS_POST = /^\/api\/(browse\/(enable|remove)|sources\/[^/]+(\/(libraries|refresh|remove|streams\/remove))?|plex\/link|access\/\w+|friends\/[^/]+(\/decline)?|yt\/(signout|enable|music)|twitch\/(enable|signout)|ytv\/signout|stremio\/(signout|server|friend-torrents|addons\/remove)|pins|xbox\/signout|gfn\/signout|games\/(ps\/register|ps\/[^/]+\/remove|link|pc\/[^/]+\/remove)|pc\/(games|remove))$/;
 // Whose screens a change reaches. A person's own sign-ins, pins and sources are theirs alone, the owner's included.
 // The owner's Plex is everybody's (the link, and which libraries show), as is Stremio's server and its friends' switch;
 // switching a friend on or off is the owner's and that friend's. null: everyone.
@@ -188,7 +190,7 @@ app.get(['/gfn-ads', '/gfn-ads.js', '/gfn-ads.css'], (req, res) => {
 // The files' own contents are part of it too: files changed under the same build (copied in by hand) are a new address as well.
 const publicPrint = () => { const h = crypto.createHash('sha1'); const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.(js|css|html|svg)$/.test(e.name)) h.update(e.name).update(fs.readFileSync(p)); } }; try { walk(path.join(here, 'public')); } catch {} return h.digest('hex').slice(0, 8); };
 const ASSETS = BUILD !== 'dev' ? `${BUILD}-${publicPrint()}` : Date.now().toString(36);
-const PAGES = { '/': 'index.html', '/index.html': 'index.html', '/connect.html': 'connect.html', '/remote.html': 'remote.html', '/signin.html': 'signin.html', '/invite': 'invite.html', '/invite.html': 'invite.html', '/pc': 'pc.html', '/psn.html': 'psn.html', '/spotify.html': 'spotify.html', '/tv': 'connect.html', '/netflix.html': 'netflix.html', '/web.html': 'web.html', '/admin': 'admin.html', '/admin.html': 'admin.html', '/watch': 'watch.html', '/watch.html': 'watch.html' };
+const PAGES = { '/': 'index.html', '/index.html': 'index.html', '/connect.html': 'connect.html', '/remote.html': 'remote.html', '/signin.html': 'signin.html', '/invite': 'invite.html', '/invite.html': 'invite.html', '/pc': 'pc.html', '/psn.html': 'psn.html', '/spotify.html': 'spotify.html', '/tv': 'connect.html', '/stremio': 'connect.html', '/netflix.html': 'netflix.html', '/web.html': 'web.html', '/admin': 'admin.html', '/admin.html': 'admin.html', '/watch': 'watch.html', '/watch.html': 'watch.html' };
 // The admin page is the owner's: anyone else asking for it by its address gets nothing (signed out: the front page, to sign in).
 app.use((req, res, next) => {
   if (req.path !== '/admin' && !req.path.endsWith('/admin.html')) return next();
@@ -197,14 +199,23 @@ app.use((req, res, next) => {
   if (!isAdmin(s)) return res.status(403).type('text/plain').send('No access.');
   next();
 });
+// TesFlix for PC's page and its download are for whoever may add a PC: any sign-in but a friend's. Signed out: the front page, and
+// back here after signing in (public/app.js). A friend: the front page. (The app itself isn't signed in: it uses /api/pc/….)
+app.use((req, res, next) => {
+  if (!/^\/pc(\/|$)|\/pc\.html$/i.test(req.path)) return next();
+  const s = auth.sessionOf(req);
+  if (!s) return res.redirect('/?to=pc');
+  if (s.role === 'friend') return res.redirect('/');
+  next();
+});
 const pageCache = new Map();
 app.get('/remote.webmanifest', (req, res) => res.type('application/manifest+json').sendFile(path.join(here, 'public', 'remote.webmanifest')));
 app.get(Object.keys(PAGES), (req, res, next) => {
   const file = PAGES[req.path];
   if (file === 'watch.html' && !watch.on()) return res.status(404).type('text/plain').send('Not found'); // (watch along is off on this server: lib/watch.js)
-  // The phone remote's pages as a follower's Browse (public/choose.js) are framed by TesFlix's own pages, over the picture:
-  // only then, and only by this same address (every other page, and this one opened as a phone's, may be framed by nothing).
-  if (file === 'remote.html' && req.query.choose) { res.set('X-Frame-Options', 'SAMEORIGIN'); res.set('Content-Security-Policy', String(res.get('Content-Security-Policy')).replace("frame-ancestors 'none'", "frame-ancestors 'self'")); }
+  // The vehicle's own pages as a follower's Browse (public/choose.js, public/guest.js) are framed by
+  // TesFlix's own pages, over the picture: only then, and only by this same address (every other page, the phone remote's too, may be framed by nothing).
+  if (file === 'index.html' && req.query.choose) { res.set('X-Frame-Options', 'SAMEORIGIN'); res.set('Content-Security-Policy', String(res.get('Content-Security-Policy')).replace("frame-ancestors 'none'", "frame-ancestors 'self'")); }
   let html = pageCache.get(file);
   if (!html) {
     try { html = fs.readFileSync(path.join(here, 'public', file), 'utf8'); } catch { return next(); }
@@ -214,7 +225,7 @@ app.get(Object.keys(PAGES), (req, res, next) => {
   res.set('Cache-Control', 'no-store');
   res.type('html').send(html);
 });
-// Dev mode's trial (lib/devbrowse.js): its addresses answer 404 unless DEVMODE=1, its files included.
+// Browser (lib/devbrowse.js): its addresses answer 404 where it isn't offered, its files included.
 app.use(devbrowse.gate, devbrowse.router());
 app.use('/v/:build', (req, res, next) => {
   if (req.params.build !== ASSETS) res.set('Cache-Control', 'no-store'); // an old page asking for old files: give it the current ones
@@ -250,7 +261,7 @@ app.post('/api/logout', (req, res) => {
 });
 // The car's session is answered further down, once we know who it is (owner or friend).
 app.get('/api/session', (req, res, next) => {
-  if (auth.isAuthed(req)) return next();
+  if (auth.isAuthed(req) || req.query.choose !== undefined) return next(); // (browsing to choose: the /api gate below says whether it may)
   res.json({ authed: false, accessCode: auth.accessCodeEnabled(), claimable: identity.claimable() });
 });
 
@@ -380,9 +391,9 @@ function pairOf(req) {
   return p;
 }
 
-async function finish(req, res, fields, { add = sources.add, where } = {}) {
+async function finish(req, res, fields, { add = sources.add, where, message = 'Loading the library…' } = {}) {
   const p = pairing.get(req.params.code);
-  pairing.set(req.params.code, { state: 'working', message: 'Loading the library…' });
+  pairing.set(req.params.code, { state: 'working', message });
   try {
     const src = await add(fields);
     pairing.set(req.params.code, { state: 'done', message: '', sourceId: src.id, sourceName: src.name, where });
@@ -394,23 +405,24 @@ async function finish(req, res, fields, { add = sources.add, where } = {}) {
   }
 }
 
-// Live TV: the code is the owner's own "Add a source", or one made from Live TV by a person for themselves
-// (a friend can make one). It adds Live TV as that person and nothing else.
-const tvPairOf = (req) => {
+// The code is the owner's own "Add a source", or one made by a person for themselves (a friend can make one), from
+// Live TV ('tv') or for a Stremio add-on ('stremio'). Such a code adds that one thing as that person and nothing else.
+const ownPairOf = (req, ...only) => {
   const p = pairing.tooManyMisses(ipOf(req)) ? null : pairing.get(req.params.code);
-  if (!p || !p.data || p.data.only !== 'tv') { pairOf(req); return who.OWNER; }
+  if (!p || !p.data || !only.includes(p.data.only)) { pairOf(req); return who.OWNER; }
   if (p.state === 'done') throw Object.assign(new Error('That code was already used. Add the source again on the vehicle for a new one.'), { status: 410, code: 'USED_CODE' });
   // (A friend switched off since making the code adds nothing with it.)
   if (p.data.who.role === 'friend' && !(friends.get(p.data.who.uid) || {}).on) throw Object.assign(new Error('That code didn’t work. Scan the code on the vehicle again.'), { status: 404, code: 'BAD_CODE' });
   return p.data.who;
 };
+const tvPairOf = (req) => ownPairOf(req, 'tv');
 // A friend's provider is fetched from inside the owner's home, so its addresses must be on the internet.
 const publicOnly = (as, ...urls) => {
   if (as.role !== 'friend') return;
   for (const u of urls) if (u && !webUrl(u, { login: true })) throw Object.assign(new Error('That address is on a home network. It has to be one on the internet.'), { status: 400 });
 };
 
-app.get('/api/pair/:code', wrap(async (req, res) => { tvPairOf(req); res.json({ ok: true }); }));
+app.get('/api/pair/:code', wrap(async (req, res) => { ownPairOf(req, 'tv', 'stremio'); res.json({ ok: true }); }));
 
 // PlayStation: the phone signs in to Sony and pastes the page it ends on.
 // The code is the owner's own (adding a console at home), or one made for a person's own PlayStation sign-in
@@ -467,6 +479,13 @@ app.post('/api/pair/:code/m3u', wrap(async (req, res) => {
     if (err.code === 'IS_STREAM') return addStreamLink(req, res, { name: '' }, url); // (a playlist's name isn't a channel's)
     throw Object.assign(err, { message: err.status === 400 ? err.message : `Couldn’t load that playlist: ${err.message}`, status: err.status === 400 ? 400 : 502 });
   }));
+}));
+
+// A Stremio add-on, by its manifest link (lib/stremio.js addAddon: a friend's must be on the internet).
+app.post('/api/pair/:code/stremio', wrap(async (req, res) => {
+  const as = ownPairOf(req, 'stremio');
+  await who.run(as, () => finish(req, res, str((req.body || {}).url, 8000), { where: 'stremio', message: 'Asking the add-on…',
+    add: async (link) => { const a = await stremio.addAddon(link); sources.homeChanged('stremio'); return a; } }));
 }));
 
 app.post('/api/pair/:code/stream', wrap(async (req, res) => {
@@ -714,7 +733,7 @@ app.use('/api', (req, res, next) => {
     req.watcher = d;
     return next();
   }
-  // A follower at Choose, browsing to choose with the phone remote's pages (public/remote.js as a chooser): the routes on
+  // A follower at Choose, browsing to choose with the vehicle's own pages (public/guest.js): the routes on
   // lib/remote.js CHOOSER alone. `choose=watch`: a watch-along device, by its cookie, read here for those routes only and its
   // level checked on every request (watch.chooser: 403 below Choose). A device's cookie with no other sign-in is taken the
   // same way for pictures alone (GET /api/src/:sk/img: they carry no `choose`); anything else needs `choose=watch`, so a
@@ -771,7 +790,7 @@ app.use('/api', (req, res, next) => {
 // of the owner's settings, sources, games or friends (lib/friends.js).
 
 const sessionWho = (s) => s.role === 'friend' ? who.make('friend', s.uid, s.profile) : who.make('owner', 'owner', s.profile);
-const LEVEL_OK = (q) => [1080, 720, 480, 360].includes(Number(q)) ? Number(q) : 1080;
+const LEVEL_OK = (q) => [2160, 1440, 1080, 720, 480, 360].includes(Number(q)) ? Number(q) : 1080;
 
 app.use('/api', (req, res, next) => whoFor(req, res, next).catch(err => answerError(req, res, err)));
 // A person's data use (a friend's in Settings → Friends, everyone's on the admin page; the owner's household counts as
@@ -812,8 +831,10 @@ async function whoFor(req, res, next) {
   if (w.role === 'friend') countOut(res, w.uid); else if (s || req.remoteCar || req.watcher) countOut(res, 'owner');
   req.who = w;
   req.carSession = s;
-  who.run(w, next);
+  who.run(w, next, freshOf(req));
 }
+// A page pulled down to refresh: every service's own copy of its pages is passed over (lib/who.js fresh).
+const freshOf = (req) => (req.method === 'GET' && req.get('x-tc-fresh') === '1' ? { fresh: true } : undefined);
 // A signed-in following screen browsing to choose (`choose=<its screen's id>`: the gate above): the screen is one this sign-in
 // has open now (remote.openedBy: not just any screen of the account, and nothing is claimed here), and at Choose on the main
 // screen it acts on (remote.chooserScreen, on every request; 403 below Choose). From here it acts as that main screen's
@@ -827,7 +848,7 @@ app.use('/api', (req, res, next) => {
     const inner = ch.check; ch.check = () => { if (friendGone(cw)) throw new Error('gone'); return inner(); }; // (a friend switched off: its browsing ends)
     req.chooser = ch; req.remoteCar = ch.lead; req.carSession = null; // (as a phone: no sign-in of its own from here)
     req.who = who.make(cw.role, cw.uid, cw.profile);
-    who.run(req.who, next);
+    who.run(req.who, next, freshOf(req));
   } catch (err) { answerError(req, res, err); }
 });
 
@@ -847,6 +868,14 @@ app.post('/api/tips/seen', (req, res) => {
   if (!notices.tipSeen(req.who.key, String(b.tip || ''), b.names)) return res.status(400).json({ error: 'Bad tip' });
   res.json({ tipsSeen: notices.tipsSeen(req.who.key) });
 });
+// A service that ended someone's sign-in, removed or turned off by them in Settings: its notice goes, and the settings
+// button's tip and its row under Sources with it (lib/notices.js). Their other screens are told.
+app.post('/api/notices/clear', (req, res) => {
+  const b = req.body || {}, ids = (Array.isArray(b.ids) ? b.ids : []).filter(x => typeof x === 'string' && /^[\w.-]{1,80}$/.test(x)).slice(0, 10);
+  for (const id of ids) notices.clear(req.who.uid, id);
+  if (ids.length) remote.settingsChanged('', req.who.uid);
+  res.json({ ok: true });
+});
 const pinsOf = (w) => { const p = (config.get().pins || {})[w.key]; return Array.isArray(p) ? p : []; };
 app.post('/api/pins', (req, res) => {
   const list = Array.isArray(req.body && req.body.pins) ? [...new Set(req.body.pins.filter(x => typeof x === 'string' && x.length > 0 && x.length <= 200))] : null;
@@ -858,7 +887,20 @@ app.post('/api/pins', (req, res) => {
   res.json({ pins: list });
 });
 
+// To a follower browsing to choose: what the vehicle's own pages need to be drawn for it, each named here (so anything added
+// to a source or to the answer below stays the vehicle's until it is put here too). Not whose accounts these are, where the
+// owner's servers are, who asks to be let in, or anything of Settings.
+const CHOOSER_SOURCE = ['id', 'kind', 'type', 'name', 'live', 'shared', 'youtube', 'ytmusic', 'twitch', 'spotify', 'stremio', 'signedIn', 'noSearch', 'noWatched', 'slow'];
+const chooserSession = (req) => ({
+  authed: true, role: req.who.role, version: `${VERSION} (${BUILD})`, chooser: { name: req.chooser.name, main: remote.nameOf(req.remoteCar) },
+  sources: sources.all().map(sources.publicInfo).map(s => Object.fromEntries(CHOOSER_SOURCE.filter(k => s[k] !== undefined).map(k => [k, s[k]]))),
+  netflix: netflix.enabled() && netflix.kept(), prime: prime.enabled(), appletv: appletv.on() && appletv.kept(),
+  ...Object.fromEntries([...WEB.values()].map(s => [s.id, s.enabled() && s.kept()])),
+  games: guestgames.any(), // (the Games tab: something of theirs a guest may start)
+  pins: pinsOf(req.who), profile: null,
+});
 app.get('/api/session', wrap(async (req, res) => {
+  if (req.chooser) return res.json(chooserSession(req));
   // Where the owner reaches this server (kept for the page a Chrome on the server opens for a friend's advertisements, below).
   if (req.who && req.who.role !== 'friend' && req.protocol === 'https' && HOST_OK.test(String(req.get('host') || '')) && String(req.get('host')).toLowerCase() !== config.get().reachedAt) config.update({ reachedAt: String(req.get('host')).toLowerCase() });
   const w = req.who, s = req.carSession;
@@ -878,6 +920,7 @@ app.get('/api/session', wrap(async (req, res) => {
   out.xbox = xbox.signedIn(); // signed in to Xbox Cloud Gaming (a friend's Games tab appears with it)
   out.phoneKeep = remote.phoneKeep(w); // how long their vehicle keeps its phones
   out.watchAlong = watch.on(); // tablets and phones can watch along (off with WATCHALONG=0: lib/watch.js)
+  out.browserOk = devbrowse.on(); out.browser = devbrowse.has(w.role === 'friend' ? w.uid : 'owner'); // Browser (lib/devbrowse.js): offered on this server, and this person added it (its tab in the dock)
   out.scoresOk = scores.on(); out.scores = scores.on() && scores.mine().on; // Scores (lib/scores.js): offered on this server, and this person turned it on
   out.gfn = gfn.signedIn(); // and to GeForce NOW
   out.ytv = ytv.enabled(); out.ytvOk = ytv.on(); out.ytvAs = out.ytv ? ytv.account() : ''; // YouTube TV (ytvOk: offered on this server; ytv: a sign-in kept, with a plan)
@@ -891,11 +934,11 @@ app.get('/api/session', wrap(async (req, res) => {
   out.newsSeen = String((config.get().newsSeen || {})[w.key] || ''); // the newest "what's new" this person has dealt with (public/news.js)
   out.tipsSeen = notices.tipsSeen(w.key); // what the settings button's tips named when this person put them away (public/signedout.js)
   out.profile = s ? { id: s.profile || null, chosen: !!s.profileChosen, ask: !!s.profileAsk } : null;
-  if (s) res.on('finish', () => warm.present(w)); // (a signed-in page of the person's: their likeliest services warmed behind, after this answer; lib/warm.js)
+  if (s) res.on('finish', () => { warm.present(w); devbrowse.present(w); }); // (a signed-in page of the person's: their likeliest services warmed behind, after this answer, lib/warm.js; and their Browser kept ready, lib/devbrowse.js)
   res.json(out);
 }));
 // A service's account name for the person asking, read now when it wasn't at the sign-in (public/settings.js asks).
-// Netflix and Apple TV read theirs off their page, only from a tab of the person's hidden Chrome that is already up: opening
+// Netflix, Apple TV and X read theirs off their page, only from a tab of the person's hidden Chrome that is already up: opening
 // Settings never starts a Chrome (lib/netflix.js, lib/appletv.js whoIs; their sign-in reads it). Xbox and YouTube TV ask
 // their service again. {as}, '' when it can't be had just now. (GeForce NOW, PlayStation and Prime Video have theirs from
 // the sign-in's own answer.)
@@ -904,9 +947,10 @@ const NAMES = {
   appletv: () => (appletv.on() && appletv.kept() ? appletv.whoIs() : ''),
   xbox: () => xbox.whoIs(),
   ytv: () => (ytv.enabled() ? ytv.whoIs() : ''),
+  xcom: () => { const x = WEB.get('xcom'); return x.enabled() && x.kept() ? x.whoIs() : ''; },
 };
 // Which of them would be read now rather than answer '' at once (session's nameNow).
-const nameNow = () => ['xbox', 'ytv', ...(netflix.enabled() && netflix.nameNow() ? ['netflix'] : []), ...(appletv.on() && appletv.nameNow() ? ['appletv'] : [])];
+const nameNow = () => ['xbox', 'ytv', ...(netflix.enabled() && netflix.nameNow() ? ['netflix'] : []), ...(appletv.on() && appletv.nameNow() ? ['appletv'] : []), ...(WEB.get('xcom').enabled() && WEB.get('xcom').nameNow() ? ['xcom'] : [])];
 app.post('/api/accounts/name', wrap(async (req, res) => {
   const fn = NAMES[str((req.body || {}).id, 20)];
   if (!fn) return res.status(404).json({ error: 'No such service' });
@@ -926,12 +970,12 @@ const needRemote = (req, res) => {
 // `noSearch`: not searched as the phone types (Netflix searches by driving the person's Netflix page). `noWatched`: nothing
 // to mark watched here (the service keeps its own place).
 // (A phone gets what it needs to browse, not whose account each is or where the owner's servers are.)
-const forPhone = ({ detail, server, streams, ...rest }) => rest;
+const forPhone = ({ detail, server, streams, addons, ...rest }) => rest;
 const phoneSources = () => [...sources.all().map(sources.publicInfo).map(forPhone),
-  ...(netflix.enabled() && netflix.kept() ? [{ id: 'netflix', kind: 'netflix', name: 'Netflix', noSearch: true, noWatched: true }] : []),
-  ...(prime.enabled() ? [{ id: 'prime', kind: 'prime', name: 'Prime Video', noWatched: true }] : []),
-  ...(appletv.on() && appletv.kept() ? [{ id: 'appletv', kind: 'appletv', name: 'Apple TV', noWatched: true }] : []),
-  ...[...WEB.values()].filter(s => s.enabled() && s.kept()).map(s => ({ id: s.id, kind: s.id, name: s.name, noSearch: true, noWatched: true }))];
+  ...(netflix.enabled() && netflix.kept() ? [{ id: 'netflix', kind: 'netflix', name: 'Netflix', noSearch: true, noWatched: true, slow: true }] : []),
+  ...(prime.enabled() ? [{ id: 'prime', kind: 'prime', name: 'Prime Video', noWatched: true, slow: true }] : []),
+  ...(appletv.on() && appletv.kept() ? [{ id: 'appletv', kind: 'appletv', name: 'Apple TV', noWatched: true, slow: true }] : []),
+  ...[...WEB.values()].filter(s => s.enabled() && s.kept()).map(s => ({ id: s.id, kind: s.id, name: s.name, noSearch: true, noWatched: true, slow: true }))]; // (`slow`: read through the server's Chrome, its Home can take seconds: public/remote.js loadSources)
 app.get('/api/remote/session', (req, res) => {
   const carId = needRemote(req, res); if (!carId) return;
   const me = req.chooser ? null : remote.phoneOf(req);
@@ -957,17 +1001,21 @@ app.post('/api/remote/name', wrap(async (req, res) => {
   const me = remote.setName(req, (req.body || {}).name);
   res.json({ pid: me.pid, name: me.name, color: me.color });
 }));
+// The games a guest may start from its pages: names and pictures (lib/guestgames.js). A phone has none.
+app.get('/api/remote/games', wrap(async (req, res) => { if (!req.chooser) return res.status(403).json({ error: 'Only the vehicle can do that.', code: 'REMOTE_DENIED' }); res.json(await guestgames.list()); }));
 app.get('/api/remote/events', (req, res) => { const carId = needRemote(req, res); if (carId) remote.remoteStream(req, res, carId); });
 app.post('/api/remote/cmd', wrap(async (req, res) => {
   const carId = needRemote(req, res); if (!carId) return;
   // A phone acts for its vehicle's screen: playing one of the person's one-player services (lib/players.js) while another
   // of their screens has it is asked on the phone (409 IN_USE), and taken for the vehicle once it confirms (`over`).
   if (ownAsked(req)) return res.status(403).json(OWN_LIST); // (nor played through from a phone, which would hear of each title)
-  const b = req.body || {}, sk = b.type === 'play' || b.type === 'music' ? b.sk : b.type === 'next' ? (remote.queueOf(carId)[0] || {}).sk : '';
+  let b = req.body || {}; const sk = b.type === 'play' || b.type === 'music' ? b.sk : b.type === 'next' ? (remote.queueOf(carId)[0] || {}).sk : '';
   if (req.chooser) remote.chooserMay(req.chooser, b); // (a follower browsing to choose: Choose's commands only)
   else remote.phoneMay(req, 'cmd', b); // (a phone at Queue: none; checked here too for a browser signed in as well, which the gate let by)
   if (players.isOne(sk)) players.claim(remote.carWhoOf(carId), carId, sk, { over: b.over });
-  remote.command(carId, req.body);
+  // (A game a guest starts is one on its list, by the name it has there; its level is asked again, the list having taken a moment.)
+  if (req.chooser && b.type === 'game') { b = await guestgames.start(b); req.chooser.check(); }
+  remote.command(carId, b);
   if (req.chooser) remote.chooserDid(req.chooser, b); // ("iPad chose …" on the main screen, with Undo)
   res.status(204).end();
 }));
@@ -995,7 +1043,7 @@ const freeCars = (s) => { for (const id of new Set([s && s.car, ...((s && s.cars
 // the same person's included, is told it is taken (`busy`, as a second tab is) and takes an id of its own.
 app.get('/api/car/events', wrap(async (req, res) => {
   const want = String(req.query.car || ''), sid = req.carSession ? req.carSession.id : '', b = remote.boundSid(want), taken = !!(b && b !== sid && liveSid(b));
-  remote.screenStream(req, res, taken ? want : carOf(req), { ip: ipOf(req), screen: str(req.query.screen, 64), rear: req.query.rear === '1', ask: req.query.ask === '1', ua: str(req.get('user-agent'), 220), touch: req.query.touch === '1', sid, taken });
+  remote.screenStream(req, res, taken ? want : carOf(req), { ip: ipOf(req), screen: str(req.query.screen, 64), rear: req.query.rear === '1', ua: str(req.get('user-agent'), 220), touch: req.query.touch === '1', sid, taken });
 }));
 // What follows a screen is managed from that screen alone (a security review, 2026-12-10): its followers' levels, names,
 // pointing, Stop and Remove, answering an ask, its phone code and phones, Up Next, its own name, its watch-along codes and
@@ -1277,12 +1325,12 @@ app.post('/api/watch/cmd', (req, res) => { watch.command(req.watcher, req.body);
 app.post('/api/watch/leave', (req, res) => { watch.remove(req.watcher.id); res.clearCookie(watch.COOKIE, { path: '/' }); res.json({ ok: true }); });
 
 app.post('/api/pair', wrap(async (req, res) => {
-  const tv = (req.body || {}).for === 'tv';
-  if (req.who.role === 'friend' && !tv) return res.status(403).json({ error: 'That’s only for the owner', code: 'FRIEND_DENIED' });
+  const only = ['tv', 'stremio'].find(k => k === (req.body || {}).for);
+  if (req.who.role === 'friend' && !only) return res.status(403).json({ error: 'That’s only for the owner', code: 'FRIEND_DENIED' });
   const p = pairing.create();
-  if (tv) pairing.set(p.code, { data: { only: 'tv', who: { ...req.who } } }); // (Live TV is each person's own: the phone adds it as whoever made the code)
+  if (only) pairing.set(p.code, { data: { only, who: { ...req.who } } }); // (Live TV and Stremio's add-ons are each person's own: the phone adds them as whoever made the code)
   const page = (req.body || {}).for === 'psn' ? 'psn.html' : 'connect.html';
-  const url = `${origin(req)}/${page}#c=${p.code}${tv ? '&t=iptv' : ''}`; // (asked for from Live TV: the phone opens on its form)
+  const url = `${origin(req)}/${page}#c=${p.code}${only ? `&t=${only === 'tv' ? 'iptv' : only}` : ''}`; // (the phone opens on that form)
   const qr = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } });
   res.json({ code: p.code, pretty: p.pretty, expiresIn: p.expiresIn, url, host: hostOf(req), qr });
 }));
@@ -1343,7 +1391,7 @@ plex.setOnUnlinked(() => tell({
 // the server. (Their Plex and YouTube sign-ins go in lib/friends.js.) Switched back on, they sign in to each again.
 friends.setOnGone((uid) => {
   const steps = [['Spotify', () => spotify.signOut(uid)], ['Twitch', () => twitch.forget(uid)], ['YouTube', () => youtube.forget(uid)], ['YouTube TV', () => { ytv.forget(uid); ytvplay.forget(uid); }], ['Stremio', () => stremio.forget(uid)], ['Xbox', () => xbox.forget(uid)],
-    ['GeForce NOW', () => gfn.forget(uid)], ['PlayStation', () => ps.forget(uid)], ['Netflix', () => netflix.forget(uid)], ['Amazon Prime Video', () => { prime.forget(uid); primeplay.forget(uid); }], ['Apple TV', () => appletv.forget(uid)], ...[...WEB.values()].map(s => [s.name, () => s.forget(uid)]), ['Live TV', () => sources.dropPerson(uid)], ['watch history', () => watchstate.forgetPerson(uid)], ['Plex Channels', () => plexlive.forget(uid)], ['browser', () => browser.drop(uid)], ['notices', () => notices.forget(uid)], ['warm-ups', () => warm.forget(uid)], ['Scores', () => scores.forget(uid)]];
+    ['GeForce NOW', () => gfn.forget(uid)], ['PlayStation', () => ps.forget(uid)], ['Netflix', () => netflix.forget(uid)], ['Amazon Prime Video', () => { prime.forget(uid); primeplay.forget(uid); }], ['Apple TV', () => appletv.forget(uid)], ...[...WEB.values()].map(s => [s.name, () => s.forget(uid)]), ['Live TV', () => sources.dropPerson(uid)], ['watch history', () => watchstate.forgetPerson(uid)], ['Plex Channels', () => plexlive.forget(uid)], ['Browser', () => devbrowse.forget(uid)], ['browser', () => browser.drop(uid)], ['notices', () => notices.forget(uid)], ['warm-ups', () => warm.forget(uid)], ['Scores', () => scores.forget(uid)]];
   for (const [name, fn] of steps) { try { fn(); } catch (err) { console.warn(`Forgetting a friend: ${name} failed (${err.message})`); } }
 });
 // A service ended someone's saved sign-in (lib/notices.js): their screens are told at once, and the owner, for their
@@ -1414,7 +1462,7 @@ app.post('/api/friends/:id/cars/:sid/signout', wrap(async (req, res) => {
 }));
 app.post('/api/friends/:id/decline', wrap(async (req, res) => { friends.decline(req.params.id); remote.forgetCarsOf(req.params.id); res.json(await friendsOut()); }));
 
-// ---- Plex Home profiles ("Who's watching") -----------------------------------------
+// ---- Plex Home profiles (Select User) -----------------------------------------
 
 const needCar = (req) => { if (!req.carSession) throw Object.assign(new Error('Only the vehicle can do that.'), { status: 403 }); return req.carSession; };
 const avatar = (u) => u ? '/api/avatar?u=' + encodeURIComponent(u) : '';
@@ -1553,6 +1601,21 @@ app.post('/api/car/take', wrap(async (req, res) => {
   res.json(players.claim(req.who, main, sk, { over: o.over, title: o.title, by: fid }));
 }));
 
+// A title's page, for a follower browsing to choose: what the page shows, each field named here. Its sound tracks, versions and
+// markers are the player's, and nothing plays there. Only a library's titles and music: another service's answers what plays now.
+// (Ahead of every service's own address for an item, which would answer first.)
+const CHOOSER_ITEM_KINDS = new Set(['plex', 'jellyfin', 'stremio', 'spotify', 'ytmusic']);
+const CHOOSER_ITEM = ['sk', 'id', 'type', 'title', 'year', 'duration', 'viewOffset', 'watched', 'unwatched', 'leafCount', 'viewedLeafCount', 'thumb', 'poster', 'art', 'bg', 'logo', 'cover', 'hero',
+  'summary', 'contentRating', 'genres', 'resolution', 'grandparent', 'parent', 'parentIndex', 'index', 'showId', 'artist', 'artistId', 'album', 'albumId', 'subtitle'];
+app.use('/api/src/:sk/item/:id', (req, res, next) => {
+  if (!req.chooser) return next();
+  wrap(async () => {
+    const s = sources.all().find(x => x.id === req.params.sk);
+    if (!s || !CHOOSER_ITEM_KINDS.has(s.kind)) return res.status(403).json({ error: 'Only the vehicle can do that.', code: 'REMOTE_DENIED' });
+    const m = await sources.item(s.id, req.params.id);
+    res.json(Object.fromEntries(CHOOSER_ITEM.filter(k => m[k] !== undefined).map(k => [k, m[k]])));
+  })(req, res);
+});
 // ---- YouTube TV (lib/youtubetv.js): each person's own account, signed in with a code as its TV app is. ----
 app.get('/api/ytv/status', (req, res) => res.json({ signedIn: ytv.signedIn(), plan: ytv.plan(), on: ytv.enabled(), account: ytv.account() }));
 app.post('/api/ytv/signin', wrap(async (req, res) => {
@@ -1688,6 +1751,8 @@ app.get('/api/web/:svc/playing', wrap(async (req, res) => res.json(await webOf(r
 app.post('/api/web/:svc/control', wrap(async (req, res) => { const s = webOf(req); await s.playPause(!!(req.body || {}).play); res.json(await s.playing()); }));
 app.get('/api/web/:svc/home', wrap(async (req, res) => res.json(await webOf(req).home(str(req.query.tab || 'home', 20), req.query.fresh === '1', str(req.query.cat || '', 40)))));
 app.get('/api/web/:svc/search', wrap(async (req, res) => res.json(await webOf(req).search(str(req.query.q || '', 80)))));
+app.get('/api/web/:svc/more', wrap(async (req, res) => res.json(await webOf(req).more())));
+app.post('/api/web/:svc/act', wrap(async (req, res) => { const b = req.body || {}; res.json(await webOf(req).act(str(b.post, 25), str(b.sn, 15), str(b.what, 10))); })); // (X's Like, Repost, Bookmark and Follow, as the person: public/playback.js)
 app.post('/api/web/:svc/open', wrap(async (req, res) => res.json(await webOf(req).open(str((req.body || {}).id || '', 400)))));
 app.post('/api/web/:svc/seek', wrap(async (req, res) => res.json(await webOf(req).seek((req.body || {}).t))));
 app.get('/api/web/:svc/subs', wrap(async (req, res) => res.json(await webOf(req).subs(req.query.fresh === '1'))));
@@ -1735,7 +1800,17 @@ app.post('/api/spotify/signout', wrap(async (req, res) => { spotify.signOut(); s
 app.post('/api/yt/enable', wrap(async (req, res) => { const on = (req.body || {}).on !== false; if (!on) await youtube.signOut(); youtube.setEnabled(on); res.json({ ok: true, on }); })); // (each person's own: {on: false} signs them out and turns theirs off)
 // YouTube Music is each person's own switch (it uses their YouTube sign-in).
 app.post('/api/yt/music', wrap(async (req, res) => { youtube.setMusic(!!(req.body || {}).on); res.json({ ok: true, on: youtube.musicOn() }); }));
+// Autoplay: the video YouTube would play after this one, and the person's own switch for going on to it (public/playback.js).
+app.get('/api/yt/next/:id', wrap(async (req, res) => {
+  const skip = String(req.query.skip || '').split(',').filter(Boolean);
+  res.json({ on: youtube.autoplayOn(), next: await youtube.nextAfter(String(req.params.id), skip, req.query.short === '1') });
+}));
+app.get('/api/yt/autoplay', (req, res) => res.json({ on: youtube.autoplayOn() })); // (the person's Autoplay, which X's videos go on by too: public/playback.js webNext)
+app.post('/api/yt/autoplay', (req, res) => { youtube.setAutoplay((req.body || {}).on !== false); res.json({ ok: true, on: youtube.autoplayOn() }); });
+// More like this: the videos YouTube suggests beside one, page after page (public/morelike.js).
+app.get('/api/yt/related/:id', wrap(async (req, res) => res.json(await youtube.related(String(req.params.id), String(req.query.page || '')))));
 app.get('/api/yt/music-rate/:id', wrap(async (req, res) => res.json(await ytmusic.rating(String(req.params.id)))));
+app.post('/api/yt/rate', wrap(async (req, res) => { await youtube.rate(String((req.body || {}).id), String((req.body || {}).rating)); res.json({ ok: true }); })); // (a Short's Like and Dislike: public/shorts.js)
 app.post('/api/yt/music-rate', wrap(async (req, res) => res.json(await ytmusic.rate(String((req.body || {}).id), String((req.body || {}).rating)))));
 app.post('/api/yt/music-warm', (req, res) => { ytmusic.warm((Array.isArray((req.body || {}).ids) ? req.body.ids : []).slice(0, 2).map(String)); res.status(204).end(); });
 // GeForce NOW (lib/games/gfn.js): signing in, the account, its games, and the wait for a rig. The car holds the stream itself (/api/gfn/signal).
@@ -1775,6 +1850,7 @@ app.post('/api/stremio/signin', wrap(async (req, res) => {
 }));
 app.get('/api/stremio/signin', wrap(async (req, res) => res.json(await stremio.signInStatus())));
 app.post('/api/stremio/signout', wrap(async (req, res) => { await stremio.signOut(); sources.homeChanged('stremio'); res.json({ ok: true }); }));
+app.post('/api/stremio/addons/remove', wrap(async (req, res) => { stremio.removeAddon(str((req.body || {}).id, 20)); sources.homeChanged('stremio'); res.json({ ok: true }); }));
 app.get('/api/stremio/server', wrap(async (req, res) => { if (who.isFriend()) return res.status(403).json({ error: 'Only the owner sets this' }); res.json({ server: stremio.server() }); }));
 // Whether friends' torrents may play through the owner's streaming server (off unless the owner says so).
 app.post('/api/stremio/friend-torrents', wrap(async (req, res) => {
@@ -1785,7 +1861,7 @@ app.post('/api/stremio/server', wrap(async (req, res) => {
   if (who.isFriend()) return res.status(403).json({ error: 'Only the owner sets this' });
   res.json({ server: await stremio.setServer(str((req.body || {}).server, 200)) });
 }));
-const stremioOn = (fn) => wrap(async (req, res) => { if (!stremio.signedIn()) return res.status(404).json({ error: 'Sign in to Stremio first', code: 'NO_SOURCE' }); res.json(await fn(req)); });
+const stremioOn = (fn) => wrap(async (req, res) => { if (!stremio.inUse()) return res.status(404).json({ error: 'Sign in to Stremio first', code: 'NO_SOURCE' }); res.json(await fn(req)); });
 // The streams for one video, and which plays (the player's "Streams" sheet).
 app.get('/api/stremio/streams/:id', stremioOn((req) => stremio.streamChoices(str(req.params.id, 700))));
 app.post('/api/stremio/stream', stremioOn(async (req) => { const { id, key } = req.body || {}; stremio.choose(str(id, 700), str(key, 120)); return { ok: true }; }));
@@ -1827,6 +1903,7 @@ app.get('/api/yt/live/:cat', wrap(async (req, res) => res.json(await youtube.liv
 // Asked by a phone, or a watch-along device choosing: in with a code alone. (By who the request acts as, whoFor above, and not
 // by what else its browser holds: a friend's signed-in tablet watching along acts as the vehicle's person.)
 const onlyCode = (req) => (req.chooser ? req.chooser.kind === 'watch' : !req.carSession);
+app.get('/api/yt/channel/:id', wrap(async (req, res) => res.json(await ytchannel.channel(req.params.id, String(req.query.tab || 'videos'), req.query.next ? String(req.query.next).slice(0, 6200) : ''))));
 app.get('/api/yt/feed/:kind', wrap(async (req, res) => {
   const r = await youtube.feed(req.params.kind, req.query.next ? String(req.query.next).slice(0, 6200) : undefined);
   res.json(r.playlists && onlyCode(req) ? { ...r, playlists: r.playlists.filter(p => !youtube.ownList(p.id)) } : r); // (a phone's, or a watch-along device's: without the person's own two)
@@ -1875,7 +1952,7 @@ app.post('/api/games/ps/:id/remove', wrap(async (req, res) => { ps.remove(req.pa
 app.post('/api/games/pc/window', wrap(async (req, res) => res.json(pcs.openWindow())));
 app.post('/api/games/link', wrap(async (req, res) => {
   if (pairing.tooManyMisses(ipOf(req))) throw Object.assign(new Error('Too many wrong codes. Wait a few minutes.'), { status: 429 });
-  try { res.json({ pc: pcs.link((req.body || {}).code) }); }
+  try { res.json({ pc: await pcs.link((req.body || {}).code) }); }
   catch (err) { if (err.status === 404) pairing.miss(ipOf(req)); throw err; }
 }));
 app.get('/api/games/pc/:id/status', wrap(async (req, res) => res.json(await pcs.status(req.params.id))));
@@ -1969,14 +2046,17 @@ app.get('/api/src/:sk/item/:id', (req, res, next) => {
     const now = await s.playingSoon();
     if (!now.has) return res.status(409).json({ error: `Nothing is playing on ${s.name}. Start something, then watch it here.` });
     const top = await topOf(now, () => s.playing(), s.spec.top);
-    res.json({ type: 'movie', title: now.title || s.name, live: !(now.dur > 0), duration: now.dur || 0, viewOffset: now.t || 0, top, thumb: relayed.picUrl(s.id, s.openedArt()) || s.openedArt() || undefined, tracks: { audio: [], subs: [] } }); // (ours where it can be: what the vehicle shows is passed on to phones)
+    res.json({ type: 'movie', title: now.title || s.name, live: !(now.dur > 0), duration: now.dur || 0, viewOffset: now.live ? 0 : now.t || 0, top, ...(now.station ? { station: now.station } : {}), ...(now.live && now.back ? { began: Date.now() - Math.round(now.back * 1000) } : {}), thumb: relayed.picUrl(s.id, s.openedArt()) || s.openedArt() || undefined, tracks: { audio: [], subs: [] } }); // (ours where it can be: what the vehicle shows is passed on to phones)
   })(req, res);
 });
 app.get('/api/src/:sk/next/:id', (req, res, next) => (WEB.has(req.params.sk) ? res.json({ next: null }) : next()));
 app.post('/api/src/:sk/progress', (req, res, next) => (WEB.has(req.params.sk) ? res.status(204).end() : next()));
-app.get('/api/src/:sk/item/:id', wrap(async (req, res) => res.json(await sources.item(sk(req), req.params.id, { maxHeight: Math.min(LEVEL_OK(req.query.q), capFor(req).maxHeight), play: req.query.q !== undefined, at: Math.max(0, Number(req.query.at) || 0) })))); // (q: asked by the player, which needs what will play; at: what was on then, for a live channel with a guide)
+app.get('/api/src/:sk/item/:id', wrap(async (req, res) => res.json(await sources.item(sk(req), req.params.id, { maxHeight: LEVEL_OK(req.query.q) ? Math.min(LEVEL_OK(req.query.q), settings.maxHeight || Infinity, capFor(req).maxHeight || Infinity) : LEVEL_OK(req.query.q), // (the version chosen within the owner's cap, as the stream is)
+    play: req.query.q !== undefined, at: Math.max(0, Number(req.query.at) || 0), maxKbps: limits(req).maxKbps, hevc: hevcOf(req.query.hevc), v: req.query.v })))); // (q: asked by the player, which needs what will play; at: what was on then, for a live channel with a guide)
 // Look up YouTube videos ahead of a tap (the top of a feed, a card being touched).
 app.post('/api/yt/warm', (req, res) => { const b = req.body || {}; youtube.warm((Array.isArray(b.ids) ? b.ids : []).slice(0, 4).map(String), LEVEL_OK(b.q)); res.status(204).end(); });
+// X's next videos in a run: the start of each fetched ahead (lib/rangeproxy.js ahead).
+app.post('/api/xfile/warm', (req, res) => { const b = req.body || {}; sources.warmX((Array.isArray(b.ids) ? b.ids : []).slice(0, 2).map(String)); res.status(204).end(); });
 app.get('/api/src/:sk/music/:key', wrap(async (req, res) => res.json(await sources.musicHome(sk(req), req.params.key))));
 app.get('/api/src/:sk/music/:key/:what', wrap(async (req, res) => res.json(await sources.musicList(sk(req), req.params.key, req.params.what, Math.max(0, Number(req.query.start) || 0), String(req.query.sort || 'title')))));
 app.get('/api/src/:sk/mpl/:id', wrap(async (req, res) => youtubeOwn(req) ? res.status(403).json(OWN_LIST) : res.json(await sources.playlistItems(sk(req), req.params.id))));
@@ -2117,7 +2197,7 @@ app.get('/api/diag/log', (req, res) => {
 });
 app.get('/api/diag', wrap(async (req, res) => res.json({
   version: `${VERSION} (${BUILD})`, node: process.version, ffmpeg: await ffmpegVersion(), cardArt: cardart.recent(), cardMade: cardart.recentMade(),
-  encoder: settings.encoder, maxHeight: settings.maxHeight, maxKbps: settings.maxKbps,
+  encoder: settings.encoder, ...(({ maxHeight, maxKbps }) => ({ maxHeight, maxKbps }))(limitsFor(1080, settings)), // (what a 1080p screen is sent: the caps, or their defaults when unset)
   maxStreams: Number.isFinite(settings.maxStreams) ? settings.maxStreams : 0, friendStreams: Number.isFinite(settings.friendStreams) ? settings.friendStreams : 0, activeStreams: active, ytdlp: await youtube.ytdlpVersion(), // (streams: 0 is no limit)
   ytdlpUpdate: youtube.updateInfo(), update: update.info(), configWritable: configWritable(), publicUrl: settings.publicUrl, notify: notify.enabled(), notifyService: notify.service(), notifyEvents: notify.enabled() ? notify.events().map(k => notify.KINDS[k].label) : [], https: req.secure, host: req.get('host'),
   // Which user the server runs as (the container drops from root to PUID:PGID; see docker-entrypoint.sh).
@@ -2235,6 +2315,8 @@ async function takeRoom(req, res, fields) {
 
 // info.fallback: called instead of answering 502 when ffmpeg ends before any
 // video (Plex's transcoder refused: convert here instead). info.done: cleanup.
+// A video the vehicle stopped waiting for: recorded as a problem only once it had waited this long (s) for its first part.
+const STALL_S = 20;
 async function sendStream(req, res, args, info) {
   const entry = await takeRoom(req, res, { mode: info.mode || '', height: info.height || 0, kbps: limits(req).maxKbps || 0 }); // (the admin's Live view: which screen, how it is sent, its ffmpeg)
   if (!entry) { if (info.done) info.done(); return; }
@@ -2242,9 +2324,10 @@ async function sendStream(req, res, args, info) {
   try { ff = spawn(settings.ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] }); }
   catch (err) { entry.free(); throw err; } // (it never ran: its place among the videos playing is given back)
   let stderr = '';
-  let done = false;
+  let done = false, quit = ''; // (quit: ended by us before it finished, 'left' (the vehicle closed the request) or 'stopped' (another took its place))
+  const began = Date.now();
   const finish = () => { if (!done) { done = true; entry.free(); if (info.done) info.done(); } };
-  entry.stop = () => { try { ff.kill('SIGKILL'); } catch {} finish(); };
+  entry.stop = () => { quit = quit || 'stopped'; try { ff.kill('SIGKILL'); } catch {} finish(); };
   entry.pid = ff.pid;
   ff.stderr.on('data', d => { stderr = (stderr + d).slice(-4000); });
   ff.on('error', err => {
@@ -2280,6 +2363,17 @@ async function sendStream(req, res, args, info) {
     finish();
     const why = stderr.trim().split('\n').slice(-3).join(' | ');
     if (code && code !== 255 && !res.destroyed) console.error(`ffmpeg exited ${code}: ${noPaths(why)}`);
+    if (!started && quit) {
+      // Ended by the vehicle (or another video) before the first of it came: not the source failing. A wait long enough to
+      // be a stall is still recorded, saying so; a short one is nothing to record.
+      const s = Math.round((Date.now() - began) / 1000), timed = req.timed; req.timed = null;
+      if (s >= STALL_S) {
+        const said = `the vehicle gave up after ${s} s with no video`;
+        if (timed) timed.fail(new Error(said), { ref: log.ref(), detail: `${why} [tried: ${info.mode || '?'}; ${quit}]` });
+        else log.problem({ ref: log.ref(), svc: 'video', op: 'stream', error: said, detail: `${why} [tried: ${info.mode || '?'}; ${quit}]` });
+      }
+      return;
+    }
     if (!started) {
       const up = upstreamOf(why);
       if (info.stale && up.refused && !res.headersSent && !res.destroyed) {
@@ -2315,7 +2409,7 @@ async function sendStream(req, res, args, info) {
     }
     res.end();
   });
-  req.on('close', () => { if (!done) ff.kill('SIGKILL'); });
+  req.on('close', () => { if (!done) { quit = quit || 'left'; ff.kill('SIGKILL'); } });
 }
 
 // Stopping (an update, a restart): no new requests, end every stream (that tells Plex to
@@ -2366,7 +2460,7 @@ process.on('uncaughtException', (err) => { console.error('Crashed:', err && err.
 const startOf = (req) => Math.max(0, Number(req.query.t) || 0);
 // The picture a request may be sent: the size its screen asked for (q), under the server's own (MAX_HEIGHT, MAX_VIDEO_KBPS)
 // and, for a friend, under the size the owner set for them (lib/limits.js).
-const capFor = (req) => { const w = req.who || who.ctx(); return w.role === 'friend' ? limitsFor(personLimits.of(w.uid).height, settings) : settings; };
+const capFor = (req) => { const w = req.who || who.ctx(), h = w.role === 'friend' ? personLimits.of(w.uid).height : 0; return h ? { maxHeight: h, maxKbps: kbpsFor(h, settings) } : settings; }; // (a height of 0: no limit of their own)
 const limits = (req) => ({ ...limitsFor(Number(req.query.q) || 0, capFor(req)), encoder: settings.encoder });
 
 app.get('/api/stream/test', (req, res) => {
@@ -2394,7 +2488,7 @@ async function streamRoute(req, res) {
   // How long a video takes to start, from any source: found and checked, then the first of it sent (sendStream ends the timing).
   req.timed = log.timer(req.params.sk.slice(0, 24), 'video start', { item: `${req.params.sk}/${String(req.params.id).slice(0, 60)}`, car: String(req.get('x-tc-car') || '').slice(0, 12) });
   let p;
-  try { p = await sources.playable(req.params.sk, req.params.id, { audio: Number.isInteger(a) ? a : undefined, maxHeight: lim.maxHeight }); }
+  try { p = await sources.playable(req.params.sk, req.params.id, { audio: Number.isInteger(a) ? a : undefined, maxHeight: lim.maxHeight, maxKbps: lim.maxKbps, hevc: hevcOf(req.query.hevc), v: req.query.v }); } // (v: a title's version chosen, else the best for this car)
   catch (err) { if (!(err.status < 500)) req.timed.fail(err); req.timed = null; throw err; } // (a refusal the video makes, a 4xx, is said to the person and is no problem of the server's)
   req.timed.step('found and checked');
   if (p.spotify) req.timed = null; // (Spotify times its own first sound: lib/spotify.js)
@@ -2409,7 +2503,7 @@ async function streamRoute(req, res) {
   // A second refusal drops it again and is said: Try again then looks it up afresh too.
   const stale = p.stale ? () => { p.stale(); if (req.retried) return null; req.retried = true; return streamRoute(req, res); } : null;
   if (p.audioOnly) return sendStream(req, res, buildArgs({ input: p.url, inputHls: !!p.inputHls, headers: p.headers, start, audioOnly: true }), { duration: p.duration, start, height: 0, mode: 'audio', stale });
-  const copyVideo = canCopyVideo(p, lim);
+  const copyVideo = canCopyVideo(p, { ...lim, hevc: hevcOf(req.query.hevc) }); // ('hevc': the screen decodes it; sent as it is)
   const height = copyVideo ? p.height : Math.min(p.height || lim.maxHeight, lim.maxHeight);
   const speed = p.live ? 1 : speedOf(req.query.speed);
   // A live stream that keeps its last while (YouTube): played from so many seconds behind live.
@@ -2417,15 +2511,17 @@ async function streamRoute(req, res) {
   const liveBack = dvr ? Math.round(Math.max(0, Math.min(Number(req.query.behind) || 0, dvr.window - 30)) / dvr.seg) : 0;
   const ours = () => {
     const args = buildArgs({ input: p.url, inputHls: !!p.inputHls, headers: p.headers, extraInputs: p.extraInputs || [], start, restamp, copyVideo, audioStream: p.audioStream, live: !!p.live, deinterlace: !!p.interlaced, speed, liveBack, ...lim });
-    sendStream(req, res, args, { duration: p.duration, start, live: p.live, height, speed, dvr: dvr ? dvr.window : 0, behind: dvr ? Math.round(liveBack * dvr.seg) : 0, mode: copyVideo ? 'copy' : `transcode:${settings.encoder}`, stale, ask: p.ask });
+    sendStream(req, res, args, { duration: p.duration, start, live: p.live, height, speed, dvr: dvr ? dvr.window : 0, behind: dvr ? Math.round(liveBack * dvr.seg) : 0, mode: copyVideo === 'hevc' ? 'copy:hevc' : copyVideo ? 'copy' : `transcode:${settings.encoder}`, stale, ask: p.ask });
   };
   // Plex converts what the car can't take as it is, like a Plex app; we only repackage it. A friend's shared server is
   // played as Plex's apps play it: the file as it is when its Plex says so and no subtitle is wanted, else its conversion,
   // with the chosen subtitle drawn in (`s`). Nothing else is tried there: a conversion it refuses is the answer.
-  const sub = p.plexOnly && /^\d{1,12}$/.test(String(req.query.s || '')) ? String(req.query.s) : null;
-  if (p.plexOnly && !sub && p.subtitleOff) await p.subtitleOff(); // (one TesFlix picked there before is put back to none)
-  if (p.plexOnly && !sub && copyVideo && await p.decide({ maxHeight: lim.maxHeight, maxKbps: lim.maxKbps }) === 'direct') return ours();
-  if ((!copyVideo || p.plexOnly) && p.transcode && (plex.transcodeEnabled() || p.plexOnly)) { // (PLEX_TRANSCODE=0 is for the owner's own server: a shared one's file is never converted here)
+  // On the owner's server, a subtitle drawn as pictures (a Blu-ray's) is drawn in the same way (`s`: lib/plex.js itemInfo
+  // lists those only where Plex converts); text subtitles come apart from the picture.
+  const sub = (p.plexOnly || (p.transcode && plex.transcodeEnabled())) && /^\d{1,12}$/.test(String(req.query.s || '')) ? String(req.query.s) : null;
+  if (!sub && p.subtitleOff) await p.subtitleOff(); // (one TesFlix picked there before is put back to none)
+  if (p.plexOnly && !sub && copyVideo && await p.decide({ maxHeight: lim.maxHeight, maxKbps: lim.maxKbps, hevc: copyVideo === 'hevc' }) === 'direct') return ours();
+  if ((!copyVideo || p.plexOnly || sub) && p.transcode && (plex.transcodeEnabled() || p.plexOnly)) { // (PLEX_TRANSCODE=0 is for the owner's own server: a shared one's file is never converted here)
     const t = await p.transcode({ start, maxHeight: lim.maxHeight, maxKbps: lim.maxKbps, subtitle: sub });
     start = Math.floor(start); // (Plex starts on a whole second: its times are counted from there)
     const args = buildArgs({ input: t.url, inputHls: true, headers: t.headers, start, restamp: true, copyVideo: true, speed, ...lim });
@@ -2470,7 +2566,7 @@ app.post('/api/multi', wrap(async (req, res) => {
   multiStarting.set(car, (multiStarting.get(car) || 0) + 1);
   let entry = null, v, timer = null, late = false;
   try {
-    entry = await takeRoom(req, res, { car, mode: `multi:${settings.encoder}`, height: 1080, kbps: settings.maxKbps });
+    entry = await takeRoom(req, res, { car, mode: `multi:${settings.encoder}`, height: 1080, kbps: kbpsFor(1080, settings) });
     if (!entry) return;
     const made = multiview.create({ car, uid: req.who.uid, tiles, shape: b.shape === undefined ? 'grid' : b.shape });
     const deadline = new Promise((_, no) => { timer = setTimeout(() => { late = true; no(Object.assign(new Error('The multi-view didn’t start. Try again.'), { status: 503, code: 'MULTI_SLOW' })); }, MULTI_START_MS); });
@@ -2590,7 +2686,7 @@ const server = app.listen(settings.port, () => {
   try { console.log(ps.networkLine()); } catch { /* a line for the log, no more */ }
   try { selfcheck.run(); } catch (err) { console.warn(`Start-up check: ${err.message}`); }
   setTimeout(() => { try { selfcheck.run({ late: true }); } catch {} }, 4 * 60e3).unref(); // (Spotify's pages then open without waiting for the control player)
-  console.log(`TesFlix ${VERSION} (${BUILD}) listening on :${settings.port} (encoder ${settings.encoder}, max ${settings.maxHeight}p / ${settings.maxKbps} kb/s)`);
+  console.log(`TesFlix ${VERSION} (${BUILD}) listening on :${settings.port} (encoder ${settings.encoder}, max ${settings.maxHeight ? `${settings.maxHeight}p` : 'no height cap'} / ${settings.maxKbps ? `${settings.maxKbps} kb/s` : 'no rate cap'})`);
   { const gone = identity.retireSaved(config.get().sessions || []); for (const id of gone) { const s = auth.byId(id); if (s) { auth.revoke(id); freeCars(s); } } if (gone.length) console.log(`The list of people allowed in Settings is retired: ${gone.length} screen${gone.length === 1 ? '' : 's'} signed out. They sign in again as friends.`); }
   const allowed = identity.allowedList();
   if (allowed.env.length) console.log(`Sign-in allowed for: ${allowed.env.join(', ')}`);
@@ -2616,7 +2712,7 @@ const server = app.listen(settings.port, () => {
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url, 'http://x');
-  if (devbrowse.isSocket(url.pathname)) return void devbrowse.upgrade(req, socket, head).catch(() => socket.destroy()); // (dev mode's trial: its own checks)
+  if (devbrowse.isSocket(url.pathname)) return void devbrowse.upgrade(req, socket, head).catch(() => socket.destroy()); // (Browser: its own checks)
   const gfnSignal = url.pathname === '/api/gfn/signal'; // (GeForce NOW's handshake only: the car holds that stream itself)
   const nfView = url.pathname === '/api/netflix/view'; // (a live picture of the person's Netflix: lib/netflix.js)
   const webView = WEB.get((/^\/api\/web\/([a-z0-9]+)\/view$/.exec(url.pathname) || [])[1]) || null; // (the same for Disney+, HBO Max, …)
@@ -2666,9 +2762,10 @@ server.on('upgrade', (req, socket, head) => {
       return;
     }
     if (q.get('car') && boundTo(null, String(q.get('car')), gs)) mirror.tapGame(String(q.get('car')), ws); // (a rear screen may watch it. The screen's own: another sign-in's game never takes the place of its game for its followers)
-    if (gfnSignal) { try { gfn.signal(ws, { kbps: Number(q.get('kbps')) || 12000 }); } catch (err) { try { ws.send(JSON.stringify({ t: 'quit', error: true, reason: log.withRef(err.message, { svc: 'gfn', op: 'game' }) })); ws.close(); } catch {} } return; }
+    const ownScreen = (id) => id && boundTo(null, String(id), gs) ? String(id) : ''; // (which screen it is played on, for the session's log)
+    if (gfnSignal) { try { gfn.signal(ws, { kbps: Number(q.get('kbps')) || 12000, car: ownScreen(q.get('screen')) }); } catch (err) { try { ws.send(JSON.stringify({ t: 'quit', error: true, reason: log.withRef(err.message, { svc: 'gfn', op: 'game' }) })); ws.close(); } catch {} } return; }
     try {
-      const opts = { height: Number(q.get('h')), fps: Number(q.get('fps')), kbps: Number(q.get('kbps')), hevc: q.get('hevc') === '1', pad: q.get('pad') === 'ps' ? 'ps' : '', auto: q.get('auto') === '1' }; // (auto: the picture follows the vehicle's connection, lib/games/relay.js)
+      const opts = { height: Number(q.get('h')), fps: Number(q.get('fps')), kbps: Number(q.get('kbps')), hevc: q.get('hevc') === '1', pad: q.get('pad') === 'ps' ? 'ps' : '', auto: q.get('auto') === '1', car: ownScreen(q.get('car')) }; // (auto: the picture follows the vehicle's connection, lib/games/relay.js)
       const failed = (err) => { const ref = log.fail({ svc: q.get('kind') || 'game', op: 'game start', error: err.message, code: err.code, status: err.status }); try { ws.send(JSON.stringify({ t: 'quit', error: true, ref, reason: err.message, text: q.get('kind') === 'pc' && err.status ? err.message : undefined })); ws.close(); } catch {} };
       // How long a game takes from being asked for to its stream being set going (the session's own log has the rest).
       const gt = log.timer(String(q.get('kind') || 'game').slice(0, 12), 'game start');

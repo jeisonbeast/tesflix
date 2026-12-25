@@ -8,6 +8,8 @@
 @font-face { font-family: Inter; font-style: normal; font-weight: 100 900; font-display: swap; src: url(fonts/inter-latin-wght-normal.woff2) format('woff2');
   unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
 :root {
+  --pane: rgba(28,28,32,.9); /* the panel under a sheet that holds words */
+  --fg-on: #B8B8BE; /* second words on it: 4.5:1 with a white film behind */
   --bg: #050506;
   --fg: #F5F5F7;
   --fg-2: #9A9AA1;
@@ -51,7 +53,11 @@ body.flat .glass, body.flat .glass-btn, body.flat .dock, body.flat .search input
 body.flat .backdrop { display: none; }
 
 /* Artwork color behind the page */
-.backdrop { position: fixed; left: -10%; top: -20%; width: 120%; height: 90%; object-fit: cover; filter: blur(90px) saturate(140%); opacity: .45; pointer-events: none; z-index: -1; }
+.backdrop { position: fixed; left: -10%; top: -20%; width: 120%; height: 90%; filter: blur(90px) saturate(140%); opacity: .45; pointer-events: none; z-index: -1; }
+/* Its two pictures: the new one fades in over the old, as the billboard's slides do (app.js backdrop). */
+.backdrop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .9s ease; }
+.backdrop img.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .backdrop img { transition: none; } }
 
 /* ---- Header ------------------------------------------------------------------------ */
 .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 14px; padding: 18px 40px; background: linear-gradient(var(--bg) 30%, rgba(5,5,6,0)); }
@@ -140,17 +146,14 @@ a.diag-row { color: inherit; text-decoration: none; }
 .bb-tick i { display: block; height: 100%; background: #fff; transform: scaleX(0); transform-origin: left center; } /* (filled by an animation of its scale: billboard.js turns) */
 .bb-tick.done i { transform: none; }
 .bb-count { align-self: center; margin-left: 10px; font-size: 15px; font-weight: 600; color: rgba(245,245,247,.75); font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* Sideways rows (app.js rowNav): the edge with more fades, and our glass button sits on it. */
+/* Sideways rows (app.js rowNav): our glass button on the edge with more. The tiles keep clean edges: one cut off says there is more. */
 .rw { position: relative; }
-.rw > .row, .rw > .eps { -webkit-mask-image: linear-gradient(90deg, var(--fade-l, #000) 0, #000 72px, #000 calc(100% - 110px), var(--fade-r, #000) 100%); mask-image: linear-gradient(90deg, var(--fade-l, #000) 0, #000 72px, #000 calc(100% - 110px), var(--fade-r, #000) 100%); }
-.rw.more-l > .row, .rw.more-l > .eps { --fade-l: transparent; }
-.rw.more-r > .row, .rw.more-r > .eps { --fade-r: transparent; }
 .rw-btn { position: absolute; z-index: 3; top: calc(4px + var(--art-h, 120px) / 2); transform: translateY(-50%); display: none; cursor: pointer; }
 .rw-btn.l { left: calc(10px - var(--gut)); }
 .rw-btn.r { right: calc(10px - var(--gut)); }
 .rw.more-l .rw-btn.l, .rw.more-r .rw-btn.r { display: grid; }
 @media (max-width: 640px) { .rw .rw-btn, .rw.more-l .rw-btn.l, .rw.more-r .rw-btn.r { display: none; } } /* (a finger swipes the row; the rule showing them is stronger than ".rw .rw-btn" alone, which they showed through, over the cards, until 2026-12-10) */
-/* A line of chips that runs past its edge (app.js rowNav, `chips`): the same fade and glass arrow, sized for a chip and
+/* A line of chips that runs past its edge (app.js rowNav, `chips`): the edge fades under the same glass arrow, sized for a chip and
    inside the line's own ends; a chip brought into view stops clear of the arrow. The box stands where the line stood
    (in a heading's flex line too), and shades only while there is more, so a line that fits keeps its glass chips' blur. */
 .rw-chips { min-width: 0; max-width: 100%; }
@@ -170,8 +173,11 @@ body.scrolled:has(#bb) .bar { background: linear-gradient(var(--bg) 30%, rgba(5,
 @media (max-width: 1000px) {
   :root { --gut: 24px; }
   .bb { height: 600px; margin-bottom: -150px; }
-  .bb-text { bottom: 225px; }
-  .bb-text h1 { font-size: 60px; }
+  /* (the words start under the header, and a tall logo gives way for it) */
+  .bb-text { top: calc(var(--bar-h, 92px) + 4px); bottom: 225px; justify-content: flex-end; gap: 8px; }
+  .bb-text > * { flex-shrink: 0; }
+  .bb-text > .bb-logo { flex-shrink: 1; min-height: 0; }
+  .bb-text h1 { font-size: 48px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .bb-ticks { bottom: 176px; }
 }
 @media (max-width: 640px) {
@@ -201,6 +207,8 @@ body.scrolled:has(#bb) .bar { background: linear-gradient(var(--bg) 30%, rgba(5,
 .card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .card .t { font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
 .card .s { font-size: 16px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; margin-top: -8px; min-height: 1.2em; }
+.card.wv-post .t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; font-size: 17px; } /* (an X post: its words, two lines at most, over who posted it and when) */
+.card.wv-post .s { margin-top: -4px; }
 /* Continue Watching: the title's logo artwork on the picture, over a shade so it reads on any artwork. */
 .cw-shade { position: absolute; left: 0; right: 0; bottom: 0; height: 62%; background: linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.78)); pointer-events: none; }
 .card .art img.cw-logo { position: absolute; inset: auto auto 28px 14px; /* (not the whole picture, as a card's own image is) */ width: auto; height: auto; max-width: 62%; max-height: 42%; object-fit: contain; object-position: left bottom; filter: drop-shadow(0 2px 8px rgba(0,0,0,.6)); }
@@ -213,6 +221,8 @@ body.scrolled:has(#bb) .bar { background: linear-gradient(var(--bg) 30%, rgba(5,
 .card.chan { flex-basis: 160px; }
 .card.short { flex-basis: 200px; }
 .card.short .art { aspect-ratio: 9/16; border-radius: 18px; }
+.vgrid.shorts-grid, #yt-body .vgrid.shorts-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 20px 16px; } /* (the Shorts tab: upright tiles) */
+.shorts-grid .card.short .t:empty, .shorts-grid .card.short .s:empty, .row .card.short .t:empty, .row .card.short .s:empty { display: none; } /* (a Short from YouTube's Shorts feed: its title comes as it plays) */
 .shorts-ico { display: inline-flex; }
 .card.chan .art { aspect-ratio: 1; background: #fff; border-radius: 22px; }
 .card.chan .art.on-dark, .sd-thumb.chan.on-dark { background: #232327; } /* (a logo drawn for a dark page: pics.js) */
@@ -223,6 +233,11 @@ body.scrolled:has(#bb) .bar { background: linear-gradient(var(--bg) 30%, rgba(5,
 .chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 22px; }
 .chip { min-height: 46px; padding: 0 18px; display: inline-flex; align-items: center; border-radius: 23px; border: 1px solid var(--line); background: rgba(255,255,255,.06); font-weight: 600; font-size: 16px; color: var(--fg-2); }
 .chip.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+/* A title's versions under Play (library.js versionRow). */
+.tp-ver { margin-top: 18px; }
+.tp-ver-h { font-size: 14px; margin-bottom: 8px; }
+.tp-ver .chips { margin: 0; }
+.tp-ver .chip { cursor: pointer; font: inherit; font-size: 15px; font-weight: 600; }
 .more { margin: 26px auto 0; display: flex; }
 .loading { color: var(--fg-2); padding: 40px 0; }
 
@@ -313,6 +328,17 @@ body.scrolled:has(#bb) .bar { background: linear-gradient(var(--bg) 30%, rgba(5,
 /* A pin reads like a tab: its icon and name (the icon alone when there's little room). No app has a color of its own. */
 .dock a.dock-pin { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 @media (max-width: 900px) { .dock a.dock-pin { padding: 0 14px; } .dock a.dock-pin .pin-name { display: none; } }
+/* More tabs and pins than the row holds (app.js fitDock): each icon over its name, as on a phone, so all of them show. */
+@media (min-width: 641px) {
+  .dock.snug { gap: 2px; }
+  .dock.snug a, .dock.snug a.dock-pin { flex: 0 1 auto; width: 88px; min-width: 60px; padding: 0 6px; flex-direction: column; justify-content: center; gap: 3px; font-size: 13px; line-height: 16px; }
+  .dock.snug a > svg:not(.mark) { flex: none; width: 24px; height: 24px; }
+  .dock.snug .dl, .dock.snug a.dock-pin .pin-name:not(.sr-only) { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .dock.snug a.dock-pin:has(svg.mark) { width: auto; }
+  .dock.snug a.dock-pin svg.mark { --C: 14px; --slotW: 84px; }
+  .dock.snug .dock-up { display: none; }
+  .dock.snug .dock-sep { margin: 12px 2px; }
+}
 .set-row .app-g { width: 40px; height: 40px; border-radius: 11px; } .set-row .app-g svg { width: 22px; height: 22px; }
 .set-row.pin-row { justify-content: flex-start; } .set-row.pin-row .switch { margin-left: auto; }
 @media (prefers-reduced-motion: reduce) { .shelf, .shelf-tile, .dock a .dock-up { transition: none; } }
@@ -369,8 +395,17 @@ body.scrolled:has(#bb) .bar { background: linear-gradient(var(--bg) 30%, rgba(5,
 .mini.pip.sizing .pip-size path { stroke: #fff; stroke-width: 5.4; }
 .mini.pip.pip-bl, .mini.pip.pip-tl { right: auto; left: 24px; }
 .mini.pip.pip-tr, .mini.pip.pip-tl { bottom: auto; top: 104px; }
-.mini.pip.dragging { cursor: grabbing; transition: none; box-shadow: 0 24px 60px rgba(0,0,0,.55); }
-.mini.pip.settling { transition: transform .3s cubic-bezier(.2, .8, .2, 1); }
+.mini.pip.dragging { cursor: grabbing; transition: scale .2s cubic-bezier(.2,.8,.2,1), opacity .2s; box-shadow: 0 24px 60px rgba(0,0,0,.55); transform-origin: 50% 50%; z-index: 13; }
+.mini.pip.settling { transition: transform .3s cubic-bezier(.2, .8, .2, 1), scale .2s, opacity .2s; }
+/* Dragged to the Stop target at the foot: the card shrinks over it, and let go there it falls away while Undo shows
+   (playback.js wirePip, the same target and Undo as a multi-view's). */
+.mini.pip.hot { scale: .6; opacity: .8; }
+.mini.pip.gone { scale: .5; opacity: 0; pointer-events: none; transition: scale .22s, opacity .22s; }
+.mv-bin.pip-bin, .mv-undo.pip-undo { position: fixed; bottom: 112px; z-index: 14; } /* (above the card being dragged: red over it when it would go) */
+.pip-bin.on { opacity: 1; transform: translateX(-50%) scale(1); }
+.pip-bin.on.hot { background-color: var(--danger); border-color: var(--danger); color: #fff; transform: translateX(-50%) scale(1.14); }
+body.flat .pip-bin.on.hot { background-color: var(--danger) !important; }
+@media (prefers-reduced-motion: reduce) { .mini.pip.dragging, .mini.pip.gone { transition: none; } }
 .player:not(.swiping) { transition: transform .2s ease, opacity .2s ease; } /* (a swipe let go early eases back) */
 .mini.pip .pip-open { display: block; width: 100%; padding: 0; border: 0; background: #000; cursor: pointer; }
 .mini.pip .mini-pip { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 0; }
@@ -681,8 +716,9 @@ button.add-row { width: 100%; background: none; border: 0; font: inherit; font-w
 
 /* ---- Sheet, toast ----------------------------------------------------------------------------------------- */
 .sheet { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.55); display: grid; place-items: center; padding: 24px; }
-.sheet-card { width: min(1000px, 100%); border-radius: 36px; padding: 36px; background: var(--glass-strong); box-shadow: 0 30px 90px rgba(0,0,0,.6); }
+.sheet-card { width: min(1000px, 100%); border-radius: 36px; padding: 36px; background: var(--glass-strong); box-shadow: 0 30px 90px rgba(0,0,0,.6); max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); overflow-y: auto; }
 .toast-act { flex: 0 0 auto; min-height: 52px; padding: 0 24px; border: 0; border-radius: 26px; background: var(--fg); color: var(--bg); font: inherit; font-weight: 700; cursor: pointer; }
+.toast-act.quiet { background: rgba(255,255,255,.14); color: var(--fg); } .toast-act + .toast-act { margin-left: -8px; }
 /* Watched / unwatched (app.js openItemSheet): a compact sheet in the game menu's style */
 .sheet-card.compact { width: min(520px, 100%); padding: 24px; background: var(--glass); } /* the same glass as the game menu and dock */
 .sheet:has(.sheet-card.compact) { background: rgba(0,0,0,.3); }
@@ -731,7 +767,8 @@ body.has-news #view:not(:has(.bb)) { padding-top: 84px; } /* (Home without the b
 .tour-btns { display: flex; flex-wrap: wrap; gap: 12px; }
 .tour-back { min-height: 60px; padding: 0 22px; border: 0; border-radius: 30px; background: none; color: var(--fg-2); font-size: 19px; font-weight: 600; cursor: pointer; }
 @keyframes tour-in { from { opacity: 0; transform: translateY(6px); } }
-@media (max-width: 900px) { .sheet-card.tour { grid-template-columns: minmax(0, 1fr); min-height: 0; } .tour-art { padding: 24px; } .tour-body { padding: 24px; } .tour-body h2 { font-size: 30px; } }
+@media (max-width: 900px), (max-height: 640px) { .sheet-card.tour { min-height: 0; overflow: hidden auto; } }
+@media (max-width: 640px), (max-width: 900px) and (orientation: portrait) { .sheet-card.tour { grid-template-columns: minmax(0, 1fr); } .tour-art { padding: 24px; } .tour-body { padding: 24px; } .tour-body h2 { font-size: 30px; } }
 /* The slides' pictures (ART in news.js). */
 .ta-svcs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
 .ta-svc { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 12px 14px; border-radius: 18px; background: #1C1C1F; font-size: 17px; }
@@ -888,6 +925,16 @@ body.flat .mv-layer.dragging ~ .mv-bin.hot { background-color: var(--danger) !im
 #player:not(.multi) > .screen { transition: height .3s cubic-bezier(.2,.8,.2,1); }
 #player:not(.multi) > .controls { transition: opacity .25s, bottom .3s cubic-bezier(.2,.8,.2,1); }
 .p-tools :is(#p-sc, #p-rep).on { background: var(--fg); color: var(--bg); }
+/* Autoplay (YouTube): a small switch, its knob a play mark when on and a pause mark when off. */
+.p-tools .cap.icon.ap-sw { width: 64px; }
+.ap-trk { position: relative; width: 40px; height: 22px; border-radius: 11px; background: rgba(255,255,255,.28); transition: background .2s; pointer-events: none; }
+.ap-kn { position: absolute; top: -2px; left: -2px; width: 26px; height: 26px; border-radius: 50%; background: #e9e9ea; color: #1c1c1e; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: transform .2s cubic-bezier(.2,.8,.2,1), background .2s; }
+.ap-sw.on .ap-trk { background: rgba(255,255,255,.85); }
+.ap-sw.on .ap-kn { transform: translateX(18px); background: #fff; }
+.ap-sw .ap-on, .ap-sw.on .ap-off { display: none; }
+.ap-sw.on .ap-on { display: block; }
+@media (prefers-reduced-motion: reduce) { .ap-trk, .ap-kn { transition: none; } }
+#player:has(#p-upnext:not([hidden])) #p-next { display: none; } /* (the card says what is next: the pill would say it twice) */
 .mv-rule:has(+ #mv-sc[hidden]) { display: none; } /* (no Scores for this person: no line over nothing in the pill) */
 .sc-strip { position: absolute; left: 0; right: 0; bottom: 0; height: var(--sc); z-index: 6; box-sizing: border-box; display: flex; align-items: stretch; overflow: hidden; font-size: clamp(16px, 1.2vw, 23px); line-height: 1.2; background: #141416; border-top: 1px solid rgba(255,255,255,.1); touch-action: none; -webkit-user-select: none; user-select: none; }
 .sc-tab { flex: none; min-width: 6.4em; display: flex; align-items: center; justify-content: center; gap: .5em; padding: 0 1em; font-weight: 800; white-space: nowrap; background: #26262A; border-right: 1px solid rgba(255,255,255,.14); }
@@ -909,8 +956,91 @@ body.flat .mv-layer.dragging ~ .mv-bin.hot { background-color: var(--danger) !im
 .sc-t.fav::after { content: '★'; font-size: .7em; color: var(--star); margin-left: .1em; }
 .sc-s { font-weight: 750; font-variant-numeric: tabular-nums; }
 .sc-st { color: var(--fg-2); font-size: .86em; }
+.sc-st.two { display: flex; flex-direction: column; justify-content: center; line-height: 1.15; } /* (a football game being played: the clock over the down) */
+.sc-dn { font-size: .78em; color: var(--fg-2); font-weight: 600; }
+.sc-tab { position: relative; overflow: hidden; }
+.sc-tl { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: .5em; white-space: nowrap; will-change: transform, opacity; }
+.sc-tab.sizing .sc-tl { position: static; }
 .sc-st.live { color: #FF6166; font-weight: 650; }
 .sc-g.hide .sc-s { filter: blur(.35em); } /* (spoilers off: a game still being played) */
+.sc-art { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; overflow: visible; display: block; }
+.sc-ball { width: 1.15em; height: 1.15em; margin-left: -.3em; flex: none; }
+/* Pinned teams (public/scorecard.js): a card at the strip's left while the games move, the two teams face to face, each side in
+   its color (--c0 away, --c1 home), the clock between them, and a line along the foot that shows the game at a glance. */
+.sc-pins { flex: none; display: flex; align-items: stretch; background: #1d1d20; border-right: 1px solid rgba(255,255,255,.18); position: relative; z-index: 1; width: 34em; max-width: 64%; }
+.sc-pinset { display: flex; align-items: stretch; width: 100%; } /* (the cards showing: the next push the old out, public/scores.js putPins) */
+.sc-face { --s0: color-mix(in srgb, color-mix(in srgb, var(--c0) 78%, #000) 58%, #1d1d20); --s1: color-mix(in srgb, color-mix(in srgb, var(--c1) 78%, #000) 58%, #1d1d20); position: relative; flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; padding: 0 1em; overflow: hidden; white-space: nowrap; background: linear-gradient(90deg, var(--s0), #1d1d20 36%, #1d1d20 64%, var(--s1)); }
+.sc-face + .sc-face { border-left: 1px solid rgba(255,255,255,.18); }
+.sc-face.lined { padding-bottom: .42em; }
+.sc-face::before { content: ''; position: absolute; inset: 0; background: var(--lit, transparent); opacity: 0; transition: opacity .38s; }
+.sc-face.lit::before { opacity: .88; }
+.sc-face > * { position: relative; }
+.sf-side { display: flex; align-items: center; gap: .5em; }
+.sf-side.r { flex-direction: row-reverse; }
+.sf-side.lose { color: var(--fg-2); }
+.sc-strip .sf-side img { width: 2.05em; height: 2.05em; }
+.sf-col { display: flex; flex-direction: column; gap: .2em; }
+.sf-side.r .sf-col { align-items: flex-end; }
+.sf-nm { font-weight: 700; }
+.sf-to { display: flex; gap: .16em; }
+.sf-to[hidden], .sf-outs[hidden], .sf-rz[hidden], .sf-dia[hidden], .sf-line[hidden], .sf-dot[hidden] { display: none; }
+.sf-to i { width: .52em; height: .17em; border-radius: .1em; background: #fff; transition: opacity .38s, transform .38s; }
+.sf-to i.used { opacity: .22; transform: scaleX(.6); }
+.sc-face .sc-s { font-size: 1.35em; font-weight: 850; min-width: 1.15em; text-align: center; transition: filter .2s; }
+.sc-face.hide .sc-s { filter: blur(.3em); }
+.sf-slot { width: 1.2em; height: 1.2em; flex: none; }
+.sf-slot svg { width: 100%; height: 100%; }
+.sf-mid { position: relative; height: 2.5em; display: grid; place-items: center; text-align: center; }
+.sf-info { max-width: 100%; display: flex; gap: .7em; align-items: center; transition: opacity .2s, transform .38s cubic-bezier(.2,.8,.2,1); }
+.sf-info.off, .sf-word.off { opacity: 0; transform: scale(.7); }
+.sf-say { min-width: 0; }
+.sf-clk { font-size: .9em; font-weight: 750; font-variant-numeric: tabular-nums; }
+.sf-dn { font-size: .72em; color: #d2d2d8; font-weight: 550; overflow: hidden; text-overflow: ellipsis; }
+.sf-rz { color: #FF7A70; font-weight: 750; margin-left: .5em; }
+.sf-dia { width: 1.9em; height: 1.5em; flex: none; }
+.sf-dia path { stroke: #fff; fill: transparent; transition: fill .38s; }
+.sf-dia path.on { fill: #FFD60A; }
+.sf-outs { display: inline-flex; gap: .25em; margin-left: .45em; vertical-align: .02em; }
+.sf-outs i { width: .5em; height: .5em; box-sizing: border-box; border-radius: 50%; border: .09em solid #fff; transition: background .38s; }
+.sf-outs i.on { background: #fff; }
+.sf-scene { position: absolute; left: 50%; top: 50%; width: 8.8em; height: 2.5em; margin: -1.25em 0 0 -4.4em; transition: opacity .2s; }
+.sf-fire { position: absolute; left: 50%; top: 50%; width: 14.6em; height: 3em; margin: -1.5em 0 0 -7.3em; }
+.sf-word { position: absolute; font-size: 1.1em; font-weight: 850; transition: opacity .2s, transform .38s cubic-bezier(.2,.8,.2,1); }
+.sf-word.sf-cel { font-size: 1.3em; }
+.sf-word i { display: inline-block; font-style: normal; }
+.sc-face > .sf-line { position: absolute; left: 0; right: 0; bottom: 0; height: .42em; background: #2c2c31; }
+.sf-in { position: absolute; inset: 0 3%; }
+.sf-line.field .sf-in { inset: 0 4%; }
+.sf-ez { display: none; position: absolute; top: 0; bottom: 0; left: 0; width: 4%; background: var(--c0); }
+.sf-ez.r { left: auto; right: 0; background: var(--c1); }
+.sf-line.field .sf-ez { display: block; }
+.sf-in > *, .sf-ticks i, .sf-marks i { position: absolute; top: 0; bottom: 0; }
+.sf-ticks, .sf-marks { left: 0; right: 0; }
+.sf-ticks i { width: 1px; background: rgba(255,255,255,.24); }
+.sf-ticks i.mid { width: 2px; margin-left: -1px; background: rgba(255,255,255,.62); }
+.sf-past { left: 0; background: rgba(255,255,255,.1); transition: width .7s cubic-bezier(.3,.7,.2,1); }
+.sf-fill { transition: left .7s cubic-bezier(.3,.7,.2,1), width .7s cubic-bezier(.3,.7,.2,1), opacity .2s, background .3s; }
+.sf-marks i { transform: translateX(-50%); border-radius: 1px; }
+.sf-marks i.new { animation: sf-mark .38s cubic-bezier(.2,.8,.2,1); }
+@keyframes sf-mark { from { transform: translateX(-50%) scaleY(0); } }
+.sf-red { left: 0; width: 20%; background: #FF453A; opacity: 0; transition: opacity .38s; }
+.sf-red.r { left: auto; right: 0; }
+.sf-red.on { opacity: .38; }
+.sf-fd { width: .16em; margin-left: -.08em; background: #FFD60A; transition: left .7s cubic-bezier(.3,.7,.2,1), opacity .2s; }
+.sf-in > .sf-dot { top: 50%; bottom: auto; width: .42em; height: .42em; margin: -.21em 0 0 -.21em; border-radius: 50%; background: #fff; box-shadow: 0 0 0 .09em #141416; transition: left .7s cubic-bezier(.3,.7,.2,1); }
+.sf-line.long .sf-dot { transition: left 1.1s cubic-bezier(.35,.1,.3,1); }
+.sf-line.jump :is(.sf-fill, .sf-fd, .sf-dot, .sf-past) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .sc-face::before, .sc-face * { transition: none !important; animation: none !important; } }
+/* Pinned teams only: the moving games hidden, up to two cards sharing the strip, each team named in full, with the last play. */
+.sc-strip.only .sc-tab, .sc-strip.only .sc-win { display: none; }
+.sc-strip.only .sc-pins { flex: 1; width: auto; max-width: none; border-right: 0; }
+/* On pages too: the strip at the foot of the page, the dock, the small player and the page's end lifted above it. */
+body { --scp: 0px; }
+body.sc-page-on { --scp: clamp(56px, 3.6vw, 76px); }
+.sc-strip.sc-onpage { position: fixed; top: auto; bottom: 0; height: var(--scp); z-index: 9; }
+body.sc-page-on .dock { bottom: calc(var(--scp) + 14px); }
+body.sc-page-on :is(.mini, .pip-bin, .pip-undo) { margin-bottom: var(--scp); }
+body.sc-page-on .view { padding-bottom: calc(130px + var(--scp)); }
 @media (prefers-reduced-motion: reduce) { #player:not(.multi) > .screen { transition: none; } #player:not(.multi) > .controls { transition: opacity .25s; } .sc-page.sc-in { animation: none; } }
 @media (max-width: 640px) { #sc-strip, #p-sc { display: none !important; } } /* (never on an upright phone: public/scores.js) */
 .dim { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 3; }
@@ -924,6 +1054,7 @@ body.flat .mv-layer.dragging ~ .mv-bin.hot { background-color: var(--danger) !im
 .p-tools { position: absolute; right: 36px; top: 30px; height: 60px; padding: 4px; border-radius: 30px; display: flex; gap: 2px; z-index: 6; }
 .cap { height: 50px; min-width: 50px; padding: 0 18px; border-radius: 25px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; font-size: 17px; white-space: nowrap; }
 .cap.icon { padding: 0; width: 50px; }
+#p-cc-label:empty { display: none; } /* (subtitles off: the captions mark alone) */
 .cap[aria-expanded="true"] { background: rgba(255,255,255,.18); }
 .cap .q-h { color: var(--fg-2); font-weight: 500; pointer-events: none; } /* (a tap on it is a tap on the button) */
 #p-fav { font-size: 26px; padding: 0 12px; }
@@ -1090,6 +1221,7 @@ button.live-badge { border: 0; font-family: inherit; }
   .card.chan { flex-basis: 110px; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 18px 12px; }
   .vgrid { grid-template-columns: 1fr; gap: 18px; }
+  .vgrid.shorts-grid, #yt-body .vgrid.shorts-grid { grid-template-columns: repeat(2, 1fr); gap: 16px 10px; } /* (Shorts: two upright tiles across) */
   .chips { gap: 6px; margin-bottom: 16px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -14px; padding-right: 14px; }
   .chip { min-height: 40px; padding: 0 14px; font-size: 15px; white-space: nowrap; }
   .count { font-size: 20px; }
@@ -1316,6 +1448,7 @@ body.flat .setup-card { background: var(--panel-2); }
 @media (max-width: 1000px) {
   .setup-card { flex-direction: column; gap: 28px; text-align: center; }
   .setup-card .sc-body { align-items: center; }
+  .setup-card .sc-body:has(> .nfp-form) { align-self: stretch; } /* (a sign-in form takes the card's width, not that of its longest line) */
   .pair-sheet { flex-direction: column; gap: 24px; text-align: center; }
   .pair-sheet .sc-body { align-items: center; }
 }
@@ -1354,6 +1487,8 @@ button.set-row, a.set-row { width: 100%; border: 0; border-bottom: 1px solid var
 button.set-row:last-child, a.set-row:last-child { border-bottom: 0; }
 .set-row .chev { flex: 0 0 auto; color: #6E6E73; }
 .set-row.act { color: var(--blue); font-weight: 600; }
+.set-row[hidden] { display: none; }
+.set-row.tap { cursor: pointer; } .set-row.tap:active { background: rgba(255,255,255,.06); }
 .set-row.hold { position: relative; overflow: hidden; color: var(--danger); font-weight: 600; touch-action: none; user-select: none; }
 .set-row.hold .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(255,69,58,.22); }
 .set-row.hold .lbl { position: relative; }
@@ -1373,8 +1508,25 @@ button.set-row:last-child, a.set-row:last-child { border-bottom: 0; }
 .btn-s.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 .btn-s.danger-txt { color: #FF6961; }
 .set-row .field-s { width: auto; border: 0; background: transparent; padding: 10px 0; font-size: 18px; }
+.br-start { gap: 12px; } .br-start .field-s { flex: 1 1 auto; min-width: 0; }
 .rename .field-s { flex: 1; border: 1px solid var(--line); background: rgba(0,0,0,.3); padding: 10px 12px; }
 .set-main .row-btns { margin: 0 0 16px; }
+
+/* ---- A YouTube channel's page ---- */
+.yc-head { margin-bottom: 22px; min-height: 96px; }
+.yc-banner { display: block; width: 100%; aspect-ratio: 6.2; max-height: 230px; object-fit: cover; border-radius: 26px; margin: 4px 0 22px; animation: yc-in .38s ease; }
+.yc-who { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.yc-pic { flex: none; width: 96px; height: 96px; border-radius: 50%; object-fit: cover; background: var(--panel-2); }
+.yc-who > div { min-width: 0; }
+.yc-who h1 { margin: 0; }
+.yc-who p { margin: 4px 0 0; color: var(--fg-2); font-size: 18px; }
+.yc-tabs { margin: 0; }
+.yc-by { cursor: pointer; padding: 10px 6px; margin: -10px -6px; border-radius: 10px; } /* (a finger's width around the name) */
+.yc-by:active { background: rgba(255,255,255,.12); color: var(--fg); }
+.p-sub.yc-by { pointer-events: auto; padding: 10px 6px; margin: -10px -6px; }
+@keyframes yc-in { from { opacity: 0; } }
+@media (max-width: 640px) { .yc-pic { width: 64px; height: 64px; } .yc-who { gap: 14px; } .yc-who p { font-size: 15px; } .yc-tabs { width: 100%; } .yc-banner { border-radius: 18px; margin-bottom: 14px; } }
+@media (prefers-reduced-motion: reduce) { .yc-banner { animation: none; } }
 
 /* ---- Library pages ---- */
 .lib-head { display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -1573,6 +1725,29 @@ body.flat .search-drop { backdrop-filter: none; -webkit-backdrop-filter: none; b
 .gl div.gl-dev { cursor: default; }
 .gl-tag.off { background: rgba(255,159,10,.2); color: #FFD08A; }
 .gl-addr { min-height: 92px; display: grid; place-items: center; padding: 8px 18px; border-radius: 22px; background: rgba(255,255,255,.06); border: 1px dashed rgba(255,255,255,.28); font-size: 26px; font-weight: 700; overflow-wrap: anywhere; text-align: center; }
+button.gl-addr { width: 100%; display: flex; align-items: center; justify-content: center; gap: 14px; color: var(--fg); font-family: inherit; cursor: pointer; transition: transform .18s cubic-bezier(.2,.8,.2,1), background-color .2s; }
+button.gl-addr:hover { background: rgba(255,255,255,.10); }
+button.gl-addr:active { transform: scale(.98); }
+.gl-addr span { min-width: 0; }
+.gl-addr .cp { flex: 0 0 24px; opacity: .7; }
+.gl-addr .y, .gl-addr.ok .cp g { display: none; }
+.gl-addr.ok .cp { opacity: 1; color: #30D158; }
+.gl-addr.ok .y { display: inline; stroke-width: 3; }
+/* …with the wall of games behind it (wall.js), and what the card says once the PC is linked */
+.gw-box { position: fixed; inset: 0; overflow: hidden; pointer-events: none; background: #0B0B0D; }
+.gw-box::after { content: ""; position: absolute; inset: 0; background: radial-gradient(70% 80% at 50% 50%, rgba(5,5,6,.72), rgba(5,5,6,.46)), linear-gradient(rgba(5,5,6,.6), transparent 22%, transparent 74%, rgba(5,5,6,.66)); }
+.setup.has-games .ob-glow { display: none; }
+body.flat .gw-box { display: none; }
+body.flat .setup.has-games .ob-glow { display: block; }
+.gl-linked { align-items: center; text-align: center; gap: 8px; padding: 14px 0 10px; }
+.gl-linked h1 { margin: 12px 0 0; overflow-wrap: anywhere; }
+.gl-linked p { margin: 0; font-size: 19px; color: #D1D1D6; }
+.gl-linked .btn { margin-top: 20px; }
+.gl-ok { width: 72px; height: 72px; border-radius: 50%; background: #30D158; color: #04260F; display: grid; place-items: center; animation: gl-ok .35s cubic-bezier(.2,.8,.2,1) both; }
+.gl-ok path { stroke-dasharray: 24; animation: gl-draw .35s .12s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes gl-ok { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
+@keyframes gl-draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .gl-ok, .gl-ok path { animation: none; } }
 .gl-meter { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border-radius: 18px; background: rgba(255,255,255,.08); }
 .gl-meter b { font-size: 30px; font-weight: 700; }
 .gl-meter .muted { font-size: 15px; }
@@ -1644,9 +1819,41 @@ body.flat .search-drop { backdrop-filter: none; -webkit-backdrop-filter: none; b
 .g-dev-art.g-ps::after, .g-dev-art.g-xb::after { background: linear-gradient(0deg, rgba(5,5,6,.35), rgba(5,5,6,0) 60%); }
 .g-dev-mark { position: absolute; right: 36px; top: 34px; opacity: .55; }
 .g-dev-art img.g-dev-logo { position: absolute; right: 48px; top: 44px; width: auto; height: auto; max-width: 30%; max-height: 44%; object-fit: contain; filter: drop-shadow(0 6px 24px rgba(0,0,0,.45)); }
+/* A PC's own games behind its panel (games.js coverWall). One size whatever the panel's, on a layer of its own, so a panel
+   opening or closing only shows more or less of it: no cover moves or is drawn again. */
+.g-dev-art.walled { background: #0B0B0D; }
+.g-covers { position: absolute; left: 50%; top: 50%; display: grid; grid-template-columns: repeat(10, 212px); gap: 12px; transform: translate(-50%, -50%) rotate(-8deg); will-change: transform; }
+.g-dev-art .g-covers img { width: 100%; height: auto; aspect-ratio: 460/215; object-position: center; border-radius: 10px; background: #1F1F22; }
+.g-dev-art .g-covers.wide img { aspect-ratio: 16/9; } /* (the cloud services' covers) */
+.g-dev-art.walled::after { background: linear-gradient(90deg, rgba(5,5,6,.93), rgba(5,5,6,.84) 26%, rgba(5,5,6,.42) 52%, rgba(5,5,6,.12)), linear-gradient(0deg, rgba(5,5,6,.5), rgba(5,5,6,0) 45%); }
+@media (max-width: 1000px) {
+  .g-covers { grid-template-columns: repeat(10, 124px); gap: 8px; }
+  .g-dev-art.walled::after { background: linear-gradient(90deg, rgba(5,5,6,.82), rgba(5,5,6,.45)), linear-gradient(0deg, rgba(5,5,6,.6), rgba(5,5,6,0)); }
+}
+.g-devs:has(+ .g-pager) { margin-bottom: 0; }
+.bb-ticks.g-pager { position: relative; left: auto; bottom: auto; justify-self: start; margin: 4px 0 14px; }
+/* The game played last, straight and large in front of the wall (games.js coverWall, tradeLead); the wall is dimmed behind it. */
+.g-dev-art.led .g-covers { opacity: .5; }
+.g-covers { transition: opacity .42s ease; }
+.g-dev { --lead: clamp(220px, 27vw, 470px); }
+.g-dev-art img.g-lead { position: absolute; z-index: 2; right: 4.5%; top: 50%; translate: 0 -50%; width: var(--lead); height: auto; aspect-ratio: 460/215; object-position: center; border-radius: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.8), 0 0 0 1px rgba(255,255,255,.2); transition: opacity .3s ease; }
+.g-dev-art img.g-lead.wide { aspect-ratio: 16/9; }
+.g-dev:not(.open) .g-lead { opacity: 0; }
+.g-dev-btns .g-play-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.g-dev-btns .btn svg { flex: none; }
+.g-dev:has(.led) h2, .g-dev:has(.led) .g-dev-btns > .btn { max-width: calc(95.5% - var(--lead) - 12px); }
+@media (max-width: 1000px) {
+  .g-dev { --lead: min(62%, 300px); }
+  .g-dev-art img.g-lead { right: 0; left: 0; margin: 0 auto; top: 20px; translate: none; border-radius: 14px; }
+  .g-dev:has(.led) h2, .g-dev:has(.led) .g-dev-btns > .btn { max-width: 100%; }
+  .g-devs:has(.led) .g-dev.open, .g-devs:has(.led) .g-dev.pc.open { flex-basis: 400px; } /* (every panel, so the page under them stays still as they take turns) */
+}
 .g-dev:not(.open) .g-dev-logo { display: none; }
 @media (max-width: 1000px) { .g-dev-art img.g-dev-logo { right: 20px; top: 30px; max-width: 30%; max-height: 30%; } }
 .g-dev h2 { margin: 0 0 18px; font-size: 44px; letter-spacing: -.03em; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.g-dev h2 a { gap: inherit; flex-wrap: wrap; min-height: 56px; margin: -8px 0; }
+.g-dev h2 a::after { margin-left: -6px; border-color: var(--fg); }
+.g-dev h2 a .g-status { order: 1; } /* (after the name and its chevron) */
 .g-dev .g-status { font-size: 17px; padding: 6px 14px; border-radius: 18px; background: rgba(0,0,0,.45); }
 .g-dev-sub { margin: -6px 0 18px; font-size: 19px; color: #D1D1D6; }
 .g-dev-btns { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
@@ -1745,7 +1952,7 @@ body.flat .search-drop { backdrop-filter: none; -webkit-backdrop-filter: none; b
 .fw h1 { margin-bottom: 4px; }
 .fw .btn { margin-top: 18px; }
 
-/* Who's watching */
+/* Select User */
 .whos { min-height: calc(100vh - 200px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 56px; text-align: center; }
 .whos h1 { margin: 0; font-size: 52px; letter-spacing: -.03em; }
 .who-list { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 48px; }
@@ -1756,6 +1963,15 @@ body.flat .search-drop { backdrop-filter: none; -webkit-backdrop-filter: none; b
 .who-p.on .who-av { box-shadow: 0 0 0 4px var(--fg), 0 20px 50px rgba(0,0,0,.45); }
 .who-lock { position: absolute; right: 4px; bottom: 4px; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
 .who-name { font-size: 22px; font-weight: 600; }
+/* (Before one is picked there is no bar: the middle of the screen; and on a phone, either way up, all of it is seen at once.) */
+.whos.first { position: fixed; inset: 0; min-height: 0; overflow-y: auto; box-sizing: border-box; padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); justify-content: safe center; }
+.whos.first > * { flex: none; }
+@media (max-width: 640px), (max-height: 520px) {
+  .whos { gap: 36px; } .whos h1 { font-size: 40px; } .who-list { gap: 32px; } .who-av { width: 120px; height: 120px; font-size: 48px; } .who-lock { width: 40px; height: 40px; right: 0; bottom: 0; }
+  .who-ask { font-size: 17px; }
+}
+@media (max-height: 520px) { .whos { gap: 18px; } .whos.first { padding-block: 16px; } .whos h1 { font-size: 32px; } .who-av { width: 96px; height: 96px; font-size: 40px; } .who-p { gap: 8px; } .who-name { font-size: 19px; } .who-lock { width: 34px; height: 34px; } .who-lock svg { width: 15px; height: 15px; } }
+.who-join { min-width: 200px; transition: opacity .2s; } .who-join.off { opacity: 0; visibility: hidden; }
 .who-ask { display: flex; align-items: center; gap: 18px; padding: 10px 12px 10px 24px; border-radius: 30px; background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); color: var(--fg-2); font-size: 19px; cursor: pointer; }
 
 /* A profile's PIN */
@@ -1892,8 +2108,6 @@ body.nav-on .chan:focus, .chan:focus-visible { outline: 3px solid #fff; outline-
   .g-spine .kind { width: 36px; height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) { .g-devs .g-dev { transition: none; } }
-.g-dev > .g-ticks { display: flex; gap: 4px; position: absolute; left: 26px; top: 14px; z-index: 1; }
-@media (max-width: 1000px) { .g-dev > .g-ticks { left: 16px; top: 8px; } .g-ticks .bb-tick { width: 36px; } }
 /* A message comes in at the top, as messages do: under the top bar when there is one (so the
    search box stays free), at the very top over a player or a game. Nothing sits over the dock. */
 body:has(#bar:not([hidden])) .toast { top: calc(max(18px, env(safe-area-inset-top, 0px)) + 86px); }
@@ -1979,6 +2193,9 @@ body:has(#bar:not([hidden])) .toast { top: calc(max(18px, env(safe-area-inset-to
 /* The billboard: a rounded card under the page's head, nearly the window's height (the first row's name and the top of its cards still in view), as Netflix's own page has it. */
 .nfh-hero { position: relative; height: clamp(420px, calc(100vh - 330px), 900px); border-radius: 24px; overflow: hidden; background: var(--panel-2); margin-bottom: 30px; }
 .nfh-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+/* A picture taller than wide (a phone's video on X): drawn whole on the right, over a blur of itself, never stretched to fill. */
+.nfh-slide.tall .nfh-bg { filter: blur(40px) saturate(130%); transform: scale(1.15); opacity: .65; }
+.nfh-fig { position: absolute; top: 0; bottom: 0; right: 8%; height: 100%; width: auto; max-width: 44%; object-fit: contain; }
 .nfh-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,.84) 0%, rgba(0,0,0,.5) 34%, rgba(0,0,0,0) 62%), linear-gradient(0deg, rgba(0,0,0,.5) 0%, rgba(0,0,0,0) 36%); }
 /* Lower left: the title, its line (the rating in it), the synopsis, Play and More info. */
 .nfh-in { position: absolute; left: 56px; bottom: 56px; width: min(760px, 46%); display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
@@ -1987,6 +2204,7 @@ body:has(#bar:not([hidden])) .toast { top: calc(max(18px, env(safe-area-inset-to
 .nfh-meta { margin: 0; font-size: 18px; font-weight: 600; color: var(--fg); }
 .nfh-text { margin: 0; max-width: 46ch; font-size: 21px; line-height: 1.4; color: rgba(255,255,255,.88); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .nfh-btns { display: flex; gap: 12px; margin-top: 6px; }
+.nfh-live { align-self: flex-start; padding: 6px 10px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 14px; font-weight: 800; letter-spacing: .06em; }
 .nfh-btns .btn.ghost { background: rgba(255,255,255,.18); color: var(--fg); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
 /* Netflix's callouts ("Emmy Nominee"): bottom right, level with the buttons. */
 .nfh-notes { position: absolute; right: 40px; bottom: 68px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; max-width: 40%; }
@@ -2075,11 +2293,6 @@ body.following .toast { z-index: 61; } /* (its messages over it: level with it, 
 #p-rear { display: inline-flex; align-items: center; gap: 6px; }
 #p-rear[hidden] { display: none; }
 
-/* On its own: "Follow Tesla", while the main screen plays. */
-.follow-offer { position: fixed; left: 50%; top: calc(16px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 45; display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 22px; border-radius: 999px; color: var(--fg); font: 600 16px var(--font); }
-.follow-offer[hidden] { display: none; }
-.follow-offer .fo-t { font-weight: 400; color: #D1D1D6; max-width: 36vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.follow-offer .fo-t:empty { display: none; }
 /* A main screen, asked to sign a following screen in. */
 .rear-ask { z-index: 70; }
 .rear-ask h2 { margin: 0 0 12px; font-size: 24px; }
@@ -2146,6 +2359,28 @@ h2 .un-clear { margin-left: 12px; vertical-align: middle; font-size: 15px; }
 /* Skips add up (skipTally in util.js): the running total on the button last tapped, then one jump. */
 .skip-tally { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); z-index: 5; padding: 4px 10px; border-radius: 12px; background: rgba(36,36,40,.86); border: 1px solid rgba(255,255,255,.16); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: var(--fg); font: 700 14px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .skip-tally.pop { animation: tally-pop .18s cubic-bezier(.2,.8,.2,1); }
+/* A double tap on the picture's side (public/dtap.js): a soft wash on that side, the app's chevrons sweeping outward
+   with each tap, the count in the skip buttons' pill, the time it lands on, and a ring from the finger. */
+.dt-layer { position: absolute; z-index: 6; pointer-events: none; overflow: hidden; }
+.dt-side { position: absolute; top: 0; bottom: 0; width: 38%; display: grid; place-items: center; opacity: 0; transition: opacity .22s cubic-bezier(.2,.8,.2,1); overflow: hidden; }
+.dt-side.l { left: 0; } .dt-side.r { right: 0; }
+.dt-side.on { opacity: 1; }
+.dt-side::before { content: ''; position: absolute; top: -30%; bottom: -30%; width: 150%; background: rgba(255,255,255,.10); border-radius: 50%; }
+.dt-side.l::before { right: 0; } .dt-side.r::before { left: 0; }
+.dt-in { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--fg); }
+.dt-chev { display: flex; }
+.dt-side.l .dt-chev { flex-direction: row-reverse; }
+.dt-chev svg { width: 34px; height: 34px; margin: 0 -6px; opacity: .35; }
+.dt-chev.go svg { animation: dt-chev .42s cubic-bezier(.2,.8,.2,1) both; }
+.dt-chev.go svg:nth-child(2) { animation-delay: .07s; } .dt-chev.go svg:nth-child(3) { animation-delay: .14s; }
+@keyframes dt-chev { 0% { opacity: .35; scale: .85; } 45% { opacity: 1; scale: 1; } 100% { opacity: .35; scale: 1; } }
+.dt-count { padding: 6px 14px; border-radius: 16px; background: rgba(36,36,40,.86); border: 1px solid rgba(255,255,255,.16); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); font: 700 20px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dt-count.pop { animation: tally-pop .18s cubic-bezier(.2,.8,.2,1); }
+.dt-to { font-size: 15px; color: rgba(255,255,255,.85); font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+.dt-to:empty { display: none; }
+.dt-ring { position: absolute; width: 84px; height: 84px; margin: -42px 0 0 -42px; border-radius: 50%; border: 2px solid #fff; animation: dt-ring .6s cubic-bezier(.2,.6,.3,1) forwards; }
+@keyframes dt-ring { from { opacity: .6; transform: scale(.7); } to { opacity: 0; transform: scale(1.45); } }
+@media (prefers-reduced-motion: reduce) { .dt-side { transition: none; } .dt-chev.go svg, .dt-count.pop { animation: none; } .dt-ring { display: none; } }
 @keyframes tally-pop { from { scale: .85; opacity: .6; } to { scale: 1; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .skip-tally.pop { animation: none; } }
 .t-btn { position: relative; }
@@ -2155,22 +2390,105 @@ h2 .un-clear { margin-left: 12px; vertical-align: middle; font-size: 15px; }
 .mini-ctl .skip-tally, .rm-mini .skip-tally { bottom: auto; top: 50%; transform: translate(-50%, -50%); padding: 3px 7px; font-size: 13px; }
 
 /* Which screen is this? (public/follow.js askScreenRole): two choices, each the vehicle from above with that screen lit. */
-.role-ask { z-index: 70; }
-.role-ask .sheet-card { width: min(600px, 100%); }
-.role-ask h2 { margin: 0; font-size: 26px; line-height: 1.2; }
-.role-ask .muted { margin: 6px 0 20px; font-size: 17px; }
-.ra-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.ra-opt { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 16px 20px; min-height: 220px; border-radius: var(--radius); border: 1px solid var(--glass-line); background: rgba(255,255,255,.06); color: var(--fg); font: inherit; text-align: center; cursor: pointer; transition: background-color .2s, border-color .2s, transform .18s cubic-bezier(.2,.8,.2,1); }
-.ra-opt:hover, .ra-opt:focus-visible { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.32); outline: none; }
-.ra-opt:active { transform: scale(.97); }
-.ra-car { width: 64px; height: 104px; margin-bottom: 10px; }
-.ra-car .ra-body { fill: rgba(255,255,255,.07); stroke: rgba(255,255,255,.32); stroke-width: 1.5; }
-.ra-car .ra-seat { fill: rgba(255,255,255,.14); }
-.ra-car .ra-screen { fill: var(--blue); filter: drop-shadow(0 0 5px rgba(10,132,255,.9)); }
-.ra-t { font-size: 19px; font-weight: 700; }
-.ra-s { font-size: 14px; line-height: 1.35; color: var(--fg-2); max-width: 24ch; }
-.ra-foot { margin: 18px 0 0; font-size: 14px; color: var(--fg-3); text-align: center; }
-@media (prefers-reduced-motion: reduce) { .ra-opt { transition: none; } }
+.f-sheet { z-index: 70; padding: 16px; overflow: auto; background: rgba(5,5,6,.66); animation: f-in .25s ease-out; }
+.fs-card { position: relative; isolation: isolate; width: min(640px, 100%); border-radius: 32px; background: var(--pane); border: 0; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), 0 24px 80px rgba(0,0,0,.5); outline: none; animation: f-up .5s cubic-bezier(.2,.8,.2,1); }
+body .f-sheet .fs-card:focus { outline: none; }
+.f-sheet.wide .fs-card { width: min(880px, 100%); }
+.fs-in { padding: 24px; }
+.fs-in h2 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 700; }
+.fs-in p { margin: 4px 0 0; font-size: 17px; line-height: 22px; color: var(--fg-on); }
+/* What the main screen plays: a still, its poster, or a screen with nothing on it. */
+.fs-live { position: relative; display: grid; place-items: center; align-content: center; gap: 8px; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 16px; background: radial-gradient(90% 120% at 50% 0, #2B2B31, #121215); color: var(--fg-on); font-size: 17px; line-height: 22px; text-align: center; }
+.fs-live b { color: var(--fg); font-size: 20px; line-height: 25px; font-weight: 600; }
+.fs-live > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: filter .4s; }
+.fs-in > .fs-live { margin-bottom: 16px; border-radius: 8px; max-height: 44vh; }
+.fs-bar { position: absolute; left: 16px; right: 16px; bottom: 16px; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(255,255,255,.35); box-shadow: 0 0 12px rgba(0,0,0,.5); }
+.fs-bar i { display: block; height: 100%; background: var(--fg); transition: width .4s; }
+.fs-x { position: absolute; z-index: 2; top: 32px; right: 32px; width: 48px; height: 48px; background: rgba(28,28,32,.72); }
+.f-sheet.wide .fs-x { top: 16px; right: 16px; }
+@media (max-width: 640px) { .f-sheet .fs-x { top: 24px; right: 24px; } .f-sheet.wide .fs-x { top: 6px; right: 8px; } }
+.fs-prog { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 15px; line-height: 20px; color: var(--fg-on); }
+.fs-prog .fs-bar { position: static; flex: 1; box-shadow: none; background: rgba(255,255,255,.22); }
+.fs-left { flex: none; font-variant-numeric: tabular-nums; } .fs-left:empty { display: none; }
+.fs-in p.fs-now { margin: 0 0 4px; font-size: 15px; line-height: 20px; }
+.f-sheet.waits .fs-live > img { filter: brightness(.4); }
+.fs-ring { position: absolute; inset: 0; display: grid; place-items: center; color: var(--fg); } .fs-ring svg { animation: spin 1.1s linear infinite; }
+.fs-acts { display: flex; gap: 12px; margin-top: 24px; }
+.fs-acts .btn { flex: 1 1 0; min-height: 56px; margin: 0; padding: 0 24px; border-radius: 28px; font-size: 17px; white-space: nowrap; transition: scale .15s cubic-bezier(.2,.8,.2,1), background .15s; }
+.fs-acts .btn.quiet { background: rgba(255,255,255,.14); color: var(--fg); }
+.fs-acts .btn:active, .fs-pick:active { scale: .97; }
+.fs-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 24px; }
+.fs-pick { min-width: 0; padding: 8px; border: 0; border-radius: 24px; background: rgba(255,255,255,.07); color: var(--fg); font: inherit; text-align: left; cursor: pointer; transition: scale .15s cubic-bezier(.2,.8,.2,1), background .15s; }
+.fs-pick .fs-live > :is(b, b + span) { display: none; } /* (its name is under the picture) */
+.fs-pick .fs-t { display: block; padding: 12px 8px 8px; }
+.fs-pick .fs-t > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; line-height: 22px; font-weight: 600; }
+.fs-pick .fs-t > span { margin-top: 4px; font-size: 15px; line-height: 20px; font-weight: 400; color: var(--fg-on); }
+@media (hover: hover) { .fs-pick:hover { background: rgba(255,255,255,.13); } .fs-acts .btn.quiet:hover { background: rgba(255,255,255,.2); } }
+/* Over the whole screen (up to four on, one of them playing): the picture is the page. The dark is behind the words, bottom left
+   (a phone: the top), and a little under the buttons. */
+.f-sheet.full { padding: 0; overflow: hidden; background: #050506; }
+.f-sheet.full .fs-card { position: absolute; inset: 0; width: auto; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; animation: none; }
+.f-sheet.full .fs-in { position: absolute; inset: 0; display: block; padding: 0; }
+.f-sheet.full .fs-live { position: absolute; inset: 0; margin: 0; max-height: none; height: 100%; aspect-ratio: auto; border-radius: 0; }
+.f-sheet.full .fs-live > .fs-bar { display: none; }
+.f-sheet.full .fs-x { top: calc(env(safe-area-inset-top, 0px) + 24px); right: 24px; }
+.f-sheet.full .fs-shade { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 760px 420px at 0 100%, rgba(5,5,6,.94) 0, rgba(5,5,6,.86) 45%, transparent 100%), linear-gradient(0deg, rgba(5,5,6,.44) 0, rgba(5,5,6,.4) 130px, rgba(5,5,6,.12) 320px); }
+.f-sheet.full .fs-words { position: absolute; z-index: 1; left: 40px; bottom: 40px; width: min(480px, 40%); min-height: 66px; display: flex; flex-direction: column; justify-content: center; animation: f-up .6s cubic-bezier(.2,.8,.2,1) backwards; }
+.f-sheet.full .fs-words h2 { font-size: 28px; line-height: 34px; text-wrap: balance; }
+.f-sheet.full .fs-acts { position: absolute; z-index: 1; right: 40px; bottom: max(40px, env(safe-area-inset-bottom)); height: 66px; margin: 0; padding: 5px; box-sizing: border-box; flex-direction: row; gap: 8px; border-radius: 33px; background: rgba(36,36,42,.82); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16), 0 12px 40px rgba(0,0,0,.4); }
+.f-sheet.full .fs-acts .btn { flex: none; min-width: 120px; }
+.f-sheet.full .fs-acts .btn.quiet { background: none; } .f-sheet.full .fs-acts .btn:only-child.quiet { background: rgba(36,36,42,.82); }
+.f-sheet.full .fs-acts:has(> .btn:only-child) { height: 56px; padding: 0; background: none; box-shadow: none; }
+/* (Two to four: every picture has its name at the top and its Join, and the whole of it is the button.) */
+.f-sheet.full .fs-two { position: absolute; inset: 0; margin: 0; gap: 2px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+.f-sheet.full .fs-two.n3 > :first-child { grid-row: span 2; }
+.f-sheet.full .fs-pick { position: relative; padding: 0; border-radius: 0; overflow: hidden; } .f-sheet.full .fs-pick:active { scale: none; } .f-sheet.full .fs-pick:focus-visible { outline-offset: -4px; }
+.f-sheet.full .fs-pick .fs-live > span:not(.fs-bar) { display: none; }
+.f-sheet.full .fs-pick .fs-t { position: absolute; inset: 0 0 auto; padding: 32px 40px 80px; background: linear-gradient(180deg, rgba(5,5,6,.86) 0, rgba(5,5,6,.8) 96px, transparent); }
+.f-sheet.full .fs-pick .fs-t > b { font-size: 28px; line-height: 34px; font-weight: 700; } .f-sheet.full .fs-pick .fs-t > span { font-size: 17px; line-height: 22px; }
+.f-sheet.full .fs-go { position: absolute; right: 24px; bottom: max(24px, env(safe-area-inset-bottom)); min-width: 96px; height: 48px; padding: 0 20px; display: grid; place-items: center; box-sizing: border-box; border-radius: 24px; background: rgba(36,36,42,.82); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); font-size: 17px; font-weight: 600; transition: background .15s, color .15s; }
+@media (hover: hover) { .f-sheet.full .fs-pick:hover .fs-go { background: var(--fg); color: var(--bg); } }
+.f-sheet.full.wide .fs-words { width: 1px; min-height: 0; height: 1px; overflow: hidden; clip-path: inset(50%); } /* (said, not shown: the pictures ask it) */
+.f-sheet.full.wide .fs-shade, .f-sheet.full:has(.fs-live.idle) .fs-shade { display: none; }
+/* (Not now is where the ✕ is, and does its work; Leave stands beside it. The name under them makes room.) */
+.f-sheet.full.wide .fs-acts { left: auto; right: 24px; top: calc(env(safe-area-inset-top, 0px) + 24px); bottom: auto; height: 48px; padding: 0; }
+.f-sheet.full.wide .fs-acts .btn { min-width: 0; min-height: 48px; padding: 0 20px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); }
+.f-sheet.full.wide:has(.fs-acts):not(:has(.fs-leave)) .fs-x { display: none; }
+.f-sheet.full.wide:has(.fs-leave) .fs-acts { right: 84px; }
+.f-sheet.full { --corner: 88px; } .f-sheet.full:has(.fs-acts) { --corner: 144px; } .f-sheet.full:has(.fs-leave) { --corner: 188px; }
+.f-sheet.full .fs-two > :nth-child(2) .fs-t { padding-right: var(--corner); }
+@media (max-width: 640px) {
+  .f-sheet.full .fs-x { right: 16px; }
+  .f-sheet.full .fs-words { left: 16px; right: 16px; width: auto; top: calc(env(safe-area-inset-top, 0px) + 24px); bottom: auto; justify-content: flex-start; }
+  .f-sheet.full:has(.fs-x) .fs-words > :is(p, h2) { padding-right: 56px; }
+  .f-sheet.full .fs-shade { background: linear-gradient(180deg, rgba(5,5,6,.88) 0, rgba(5,5,6,.8) 130px, transparent 300px), linear-gradient(0deg, rgba(5,5,6,.44) 0, rgba(5,5,6,.4) 130px, transparent 280px); }
+  .f-sheet.full .fs-acts { left: 0; right: 0; width: max-content; margin: auto; bottom: max(32px, env(safe-area-inset-bottom)); }
+  .f-sheet.full .fs-two { grid-template-columns: minmax(0, 1fr); } .f-sheet.full .fs-two.n3 > :first-child { grid-row: auto; }
+  .f-sheet.full .fs-go { right: 16px; bottom: 16px; }
+  .f-sheet.full.wide .fs-acts { right: 16px; margin: 0; } .f-sheet.full.wide:has(.fs-leave) .fs-acts { right: 72px; }
+  .f-sheet.full .fs-two > :nth-child(2) .fs-t { padding-right: 16px; } .f-sheet.full .fs-two > :first-child .fs-t { padding-top: calc(env(safe-area-inset-top, 0px) + 24px); padding-right: var(--corner); }
+}
+@media (max-width: 640px), (max-height: 520px) {
+  .f-sheet.full .fs-pick .fs-t { padding: 24px 16px 32px; background: linear-gradient(180deg, rgba(5,5,6,.82) 0, rgba(5,5,6,.7) 60%, transparent); }
+  .f-sheet.full .fs-pick .fs-t > b { font-size: 22px; line-height: 28px; } .f-sheet.full .fs-pick .fs-t > span { margin-top: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .f-sheet.full .fs-words { animation: f-in .2s; } }
+/* Five or more on: a list that scrolls, its heading and the ✕ staying where they are. */
+.f-sheet.many .fs-in { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); box-sizing: border-box; }
+.f-sheet.many .fs-words { flex: none; padding-right: 48px; } .f-sheet.many .fs-x { top: 14px; right: 14px; }
+.f-sheet.many .fs-acts { flex: none; margin-top: 16px; } .f-sheet.many .fs-acts .btn { flex: 1 1 0; }
+.fs-list { min-height: 0; margin: 16px -8px 0; padding: 0 8px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; }
+.fs-list .fs-pick { flex: none; display: flex; align-items: center; gap: 8px; border-radius: 20px; }
+.fs-list .fs-live { flex: none; width: 128px; border-radius: 12px; } .fs-list .fs-live > svg { width: 32px; height: 32px; } .fs-list .fs-live > .fs-bar { left: 8px; right: 8px; bottom: 8px; }
+.fs-list .fs-live > span:not(.fs-bar) { display: none; }
+.fs-list .fs-t { flex: 1; min-width: 0; padding: 0 8px; }
+/* The picture on its way from the sheet to the whole screen (over the player, which takes the touches). */
+.f-grow { position: fixed; inset: 0; z-index: 69; width: 100%; height: 100%; object-fit: contain; background: #000; pointer-events: none; }
+@keyframes f-in { from { opacity: 0; } }
+@keyframes f-up { from { opacity: 0; transform: translateY(24px) scale(.97); } }
+@media (max-width: 640px) { .fs-in { padding: 16px; } .fs-in > .fs-live { border-radius: 16px; } .fs-acts { flex-direction: column-reverse; } .fs-acts .btn { flex: none; } .fs-two { gap: 12px; } }
+@media (max-height: 520px) { .f-sheet:not(.wide, .full) .fs-in:has(> .fs-live) { display: grid; grid-template-columns: 40% 1fr; column-gap: 24px; align-content: center; } .f-sheet:not(.wide, .full) .fs-in > .fs-live { grid-row: 1 / 3; margin: 0; max-height: none; align-self: center; } }
+@media (prefers-reduced-motion: reduce) { .fs-card { animation: f-in .2s; } .fs-acts .btn, .fs-pick { transition: none; } .fs-ring svg { animation-duration: 3s; } }
 
 /* ---- Main and following screens (public/follow.js, playback.js, settings.js; mocked 2026-12-08) ---- */
 /* Which main screen a following screen follows and what it may do there: always the first of its tools. */
@@ -2180,24 +2498,28 @@ h2 .un-clear { margin-left: 12px; vertical-align: middle; font-size: 15px; }
 .menu .mh.sep { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 14px; }
 /* A screen on another network asks to follow (and a stopped main screen's "Keep watching here"): the watch-along notice's
    twin. Under the top bar on a page; over the player, at the top, in a wide film's black band. It never takes the screen. */
-.f-ask { position: fixed; left: 50%; top: var(--at); transform: translateX(-50%); z-index: 65; display: flex; align-items: center; gap: 14px; max-width: min(760px, calc(100vw - 48px)); padding: 8px 8px 8px 10px; border-radius: 36px; box-shadow: 0 10px 40px rgba(0,0,0,.45); }
-.f-ask .fa-i { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.14); color: var(--fg); }
-.f-ask .fa-t { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; margin: 0 6px 0 8px; }
-.f-ask .fa-i + .fa-t { margin-left: 0; }
-.f-ask .fa-t b { font-size: 18px; font-weight: 600; color: #D1D1D6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.f-ask .fa-t b em { font-style: normal; color: var(--fg); }
-.f-ask .fa-t span { font-size: 15px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.f-ask .btn { min-height: 52px; padding: 0 24px; font-size: 18px; white-space: nowrap; }
-.f-ask .news-x { flex: 0 0 52px; }
-@media (max-width: 640px) { .f-ask { gap: 8px; padding-left: 8px; } .f-ask .fa-i { display: none; } .f-ask .btn { min-height: 44px; padding: 0 16px; font-size: 15px; } .f-ask .news-x { flex-basis: 44px; width: 44px; height: 44px; } .f-ask .fa-t b { font-size: 15px; } .f-ask .fa-t span { font-size: 13px; } }
+.f-ask { position: fixed; left: 50%; top: var(--at); transform: translateX(-50%); isolation: isolate; z-index: 65; display: flex; align-items: center; gap: 16px; width: max-content; max-width: min(760px, calc(100vw - 32px)); padding: 8px; border: 0; border-radius: 36px; background: var(--pane); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), 0 10px 40px rgba(0,0,0,.45); }
+.f-ask .fa-i, .f-ask .fa-c { position: relative; flex: 0 0 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; color: var(--fg); }
+.f-ask .fa-i { background: rgba(255,255,255,.12); } .f-ask .fa-i svg { width: 28px; height: 28px; }
+.f-ask .fa-c { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.f-ask .fa-c svg { position: absolute; inset: 0; rotate: -90deg; stroke-linecap: round; } .f-ask .fa-c circle { stroke: rgba(255,255,255,.16); }
+.f-ask .fa-c circle + circle { stroke: var(--fg); stroke-dasharray: 1; animation: f-count var(--stop) linear forwards; }
+@keyframes f-count { to { stroke-dashoffset: 1; } }
+.f-ask .fa-t { min-width: 0; display: flex; flex-direction: column; padding-right: 8px; }
+.f-ask .fa-t b { font-size: 17px; line-height: 22px; font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f-ask .fa-t span { font-size: 15px; line-height: 20px; color: var(--fg-on); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f-ask .btn { min-height: 56px; padding: 0 24px; border-radius: 28px; font-size: 17px; white-space: nowrap; }
+.f-ask .news-x { flex: 0 0 56px; width: 56px; height: 56px; background: rgba(255,255,255,.14); }
+.f-ask .seg { flex: none; padding: 4px; border-radius: 28px; } .f-ask .seg button { border-radius: 24px; }
+@media (max-width: 640px) { .f-ask { flex-wrap: wrap; gap: 12px; width: calc(100vw - 32px); padding: 12px; border-radius: 32px; } .f-ask .fa-t { flex: 1; } .f-ask .fa-t b { white-space: normal; } .f-ask > .btn, .f-ask > .seg { order: 3; flex: 1 0 100%; } .f-ask > .seg button { flex: 1; padding: 0; } }
 /* The top centre, nothing over anything else: the ask to follow first (it waits on an answer, so nothing covers it or
    pushes it off), and under it one slot, 10 px down: who is watching along (the player's own line), or a toast for its
    few seconds (the line steps aside meanwhile: a third row would reach the play button on a 720 px screen).
    --nt: the column's top over the player (under its tools); --at: the ask's top (under the top bar on a page); --ah: the
-   ask's height (its buttons are 52 px, 44 on a small screen, in 8 px of padding and a 1 px edge). */
-body { --nt: calc(env(safe-area-inset-top, 0px) + 112px); --at: calc(var(--bar-h, 92px) + 6px); --ah: 70px; }
+   ask's height (its buttons are 56 px, in 8 px of padding; on a phone two rows, 12 px apart and around, and a second line of its name). */
+body { --nt: calc(env(safe-area-inset-top, 0px) + 112px); --at: calc(var(--bar-h, 92px) + 6px); --ah: 72px; }
 @media (max-width: 640px), (max-height: 520px) { body { --nt: calc(env(safe-area-inset-top, 0px) + 84px); } }
-@media (max-width: 640px) { body { --at: calc(env(safe-area-inset-top, 0px) + 76px); --ah: 62px; } }
+@media (max-width: 640px) { body { --at: calc(env(safe-area-inset-top, 0px) + 76px); --ah: 170px; } }
 body:has(#player:not([hidden])), body:has(.follow:not([hidden])) { --at: var(--nt); }
 body:has(.f-ask:not(.on-page)) .p-watch { top: calc(var(--at) + var(--ah) + 10px); }
 body:has(.f-ask:not(.on-page)) .toast, body:has(#bar:not([hidden])):has(.f-ask:not(.on-page)) .toast { top: calc(var(--at) + var(--ah) + 10px); }
@@ -2256,16 +2578,8 @@ body:not(.rm) .follow.locked .f-np .np-ctl .np-play { background: rgba(245,245,2
 .set-row.scr.ask .row-btns { margin: 0 0 0 auto; flex-wrap: nowrap; gap: 10px; }
 .set-row.scr .sk-av { width: 40px; height: 40px; border-radius: 11px; }
 @media (max-width: 640px) { .set-row.scr .seg.sm { order: 1; margin-left: 56px; flex: 1 1 calc(100% - 56px); } .set-row.scr .seg.sm button { flex: 1 1 0; padding: 0 8px; } .set-row.scr .scr-acts { margin-left: auto; } .set-row.scr .scr-acts > * { min-width: 0; padding: 0 14px; } .set-row.scr .scr-gap { display: none; } .set-row.scr .hint { white-space: normal; } } /* (narrow: the buttons beside the name, its state on as many lines as it takes, the levels under it) */
-/* Follow which screen? The add-a-service list in one column, each with what it plays (a still, refreshed) and whether it asks first. */
-.sheet-card.compact.pick-sheet { width: min(660px, 100%); }
-.pick-h { margin: 0 0 16px; font-size: 26px; }
-.pick-sheet .btn.block { margin-top: 14px; }
-.svc-choices.one { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.svc-choice .f-thumb { flex: 0 0 128px; width: 128px; height: 72px; border-radius: 12px; object-fit: cover; background: #000; }
-.svc-choice .f-idle { flex: 0 0 128px; width: 128px; height: 72px; border-radius: 12px; display: grid; place-items: center; background: rgba(255,255,255,.06); color: var(--fg-2); }
-.svc-choice .tag { margin-left: auto; }
-.svc-choice.idle { opacity: .55; }
-@media (max-width: 640px) { .svc-choice { min-height: 76px; padding: 12px; gap: 12px; flex-wrap: wrap; } .svc-choice .f-thumb, .svc-choice .f-idle { flex-basis: 96px; width: 96px; height: 54px; } .svc-choice .tag { margin-left: 108px; } }
+@media (min-width: 641px) and (max-width: 1000px) { .sheet-card:has(> .news-sheet) { padding: 24px; } .svc-choices { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; } .svc-choice.mid { min-height: 92px; padding: 12px; } .svc-choice.mid b { font-size: 17px; } }
+@media (max-width: 640px) { .svc-choice { min-height: 76px; padding: 12px; gap: 12px; flex-wrap: wrap; } }
 
 /* A window narrower than 1000px stacks the card (code above, words below), which needs up to 1120px of height.
    With less than that and room for the two side by side, they stay side by side, a little smaller. */
@@ -2430,6 +2744,9 @@ body.flat .glass-btn.bt-white { background-color: var(--fg) !important; }
 @keyframes ii-ripple { 0% { opacity: .6; transform: scale(1); animation-timing-function: cubic-bezier(.2,.6,.3,1); } 26%, 100% { opacity: 0; transform: scale(1.45); } }
 :root.bt-hidden .ii-btn::after { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) { .ii-btn::after { animation: none; } }
+/* The Join button (public/join.js): another screen is on; white with its screen filled, this one has joined it. */
+.join-btn.on { background: var(--fg); color: var(--bg); }
+.join-btn.on rect { fill: currentColor; }
 /* Several notices: a short list (the compact sheet, as the gear's "Sign in again"). */
 .ii-list .so-head h2 { font-size: 26px; }
 .ii-row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 72px; padding: 0; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -2441,6 +2758,19 @@ body.flat .glass-btn.bt-white { background-color: var(--fg) !important; }
 .ii-row .kind svg { width: 24px; height: 24px; }
 .ii-row .kind-plain { background: rgba(255,255,255,.10); color: var(--fg); }
 .ii-chev { color: var(--fg-2); flex: 0 0 auto; }
+
+/* Pull to refresh (public/pullrefresh.js): the button under the top bar. Its place, size and turn are set as it is pulled; the
+   white is the gear tip's. Layers: place and fade, grow, the disc (its bloom), the turning mark. */
+.ptr { position: fixed; left: 50%; top: 0; z-index: 9; width: 52px; height: 52px; margin-left: -26px; pointer-events: none; will-change: transform, opacity; }
+.ptr-g, .ptr-d { width: 100%; height: 100%; }
+.ptr-d { box-sizing: border-box; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(44,44,46,.94); color: var(--fg); border: 1px solid rgba(255,255,255,.14); box-shadow: 0 6px 18px rgba(0,0,0,.45); transition: background-color .2s ease, color .2s ease, border-color .2s ease; }
+.ptr.ready .ptr-d { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.ptr-i { display: block; width: 26px; height: 26px; }
+.ptr-i svg { display: block; }
+.bb.ptr-grow { overflow-x: clip; } /* (the picture grown wider than the screen while pulled: no sideways scrolling for it) */
+.bb.ptr-grow > .bb-art { transform-origin: 50% 100%; will-change: transform; }
+html.ptr-pull body { -webkit-user-select: none; user-select: none; }
+@media (prefers-reduced-motion: reduce) { .ptr-d { transition: none; } }
 
 /* ===== bt- morph cue: copy from here ===================================== */
 /* Phone <-> tablet cue, "V4 lighter line". The outline is ONE element (a rounded
@@ -2838,7 +3168,7 @@ body.scrolled:has(#pv-bb) .bar { background: linear-gradient(var(--bg) 30%, rgba
 .flw-i.lvl-watch { box-shadow: 0 0 0 3px #AEAEB2, 0 0 0 5px #1c1c1e; } .flw-i.lvl-control { box-shadow: 0 0 0 3px #64D2FF, 0 0 0 5px #1c1c1e; } .flw-i.lvl-choose { box-shadow: 0 0 0 3px #30D158, 0 0 0 5px #1c1c1e; }
 .flw-i.off { opacity: .45; box-shadow: 0 0 0 3px #636366, 0 0 0 5px #1c1c1e; }
 .flw .flw-i + .flw-i { margin-left: -4px; }
-#p-rear:has(.flw) { padding-left: 12px; gap: 10px; }
+#p-rear:has(.flw) { padding: 0 8px; gap: 10px; } /* (one follower: as round as the icons beside it) */
 .fl-top .flw-i { width: 36px; height: 36px; }
 /* Two of a kind are numbered ("iPad 2"): the badge carries the number ("I2") inside the same ring, in smaller type. */
 .flw-i.n2 { font-size: 13px; letter-spacing: -.02em; } .flw-i.n3 { font-size: 11px; letter-spacing: -.04em; }
@@ -2906,6 +3236,22 @@ body.flat .lk-card { backdrop-filter: none; -webkit-backdrop-filter: none; backg
 .joins-at > .seg { justify-self: start; }
 .joins-at > .lv-say { grid-column: 2; font-size: 17px; line-height: 1.35; }
 @media (max-width: 1000px) { .joins-at { justify-content: center; } .joins-at > .lv-say { grid-column: 1 / -1; justify-items: center; text-align: center; } } /* (the sheet stacked and centred) */
+/* Between a phone and the vehicle (a small tablet, a folding phone opened): the code beside its words, and no larger than they need. */
+@media (min-width: 641px) and (max-width: 1000px) {
+  .sheet-card:has(> .pair-sheet) { width: min(700px, 100%); padding: 24px; border-radius: 32px; }
+  .pair-tabs { margin-bottom: 20px; }
+  .pair-sheet { flex-direction: row; justify-content: center; gap: 24px; text-align: left; }
+  .pair-sheet .qr { width: 220px; height: 220px; padding: 14px; border-radius: 20px; }
+  .pair-sheet .sc-body { align-items: flex-start; gap: 12px; }
+  .pair-sheet .sc-body h1 { font-size: 34px; }
+  .pair-sheet .sc-lede, .pair-sheet .sc-count { font-size: 17px; }
+  .pair-sheet .row-btns { margin: 4px 0 0; gap: 8px; }
+  .pair-sheet .btn { min-height: 48px; padding: 0 20px; font-size: 17px; }
+  .joins-at { justify-content: start; margin: 0; }
+  .joins-at > .lv-say { justify-items: start; text-align: left; }
+  .sheet-foot { margin-top: 16px; }
+}
+@media (min-width: 641px) and (max-width: 1000px) and (max-height: 600px) { .pair-sheet .sc-tile { display: none; } }
 .pair-sheet .qr, .sheet-foot { transition: opacity .15s ease; }
 .pair-sheet .qr.swapping, .sheet-foot.swapping { opacity: .35; }
 /* A row's level just set (the player's list of followers, Settings → Devices, the phones on the pairing sheet): a line under
@@ -2926,6 +3272,33 @@ body.flat .lk-card { backdrop-filter: none; -webkit-backdrop-filter: none; backg
 /* (A phone: the player's tools keep only their icons; a follower's keeps its level's chip, without the main screen's name.) */
 @media (max-width: 640px) { .p-tools .cap.f-who span.f-who-l, .p-tools .cap.f-who span.lvl { display: inline-flex; } .follow .p-tools .f-who { padding: 0 4px; } }
 /* Browse, for a follower at Choose (public/choose.js): the phone remote's pages over the picture, which plays on under them. */
+/* The vehicle's pages for a guest browsing to choose (public/guest.js): whom they choose for in the brand's place, and the way back. */
+.guest-pill { flex: 0 1 auto; min-width: 0; height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 22px 0 18px; border-radius: 28px; background: rgba(255,255,255,.08); border: 1px solid var(--line); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px); font-weight: 600; font-size: 18px; }
+.guest-pill > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.guest-pill > i { flex: 0 0 10px; height: 10px; border-radius: 50%; background: #30D158; box-shadow: 0 0 0 4px rgba(48,209,88,.18); }
+.guest-back { flex: 0 0 auto; padding: 0 22px 0 18px; cursor: pointer; }
+.guest-pill[hidden], .guest-back[hidden] { display: none; }
+body.flat .guest-pill { backdrop-filter: none; -webkit-backdrop-filter: none; background-color: var(--panel-2); }
+body.guest :is(.brand, .bar-name, #info-btn, #join-btn, #remote-btn, #fs-btn, #settings-btn, #who-btn, #news), body.guest button[data-fav] { display: none !important; }
+.guest-where { margin: 18px 0 0; font-size: 17px; }
+.item-sheet .guest-where { margin: 6px 0 0; font-size: 15px; text-align: center; }
+.is-head img.square { width: 72px; height: 72px; object-fit: contain; }
+/* Games for a guest: what runs on the vehicle, with Stop; then its consoles and cloud games. */
+.gg-now { display: flex; align-items: center; gap: 18px; min-height: 84px; margin: 14px 0 28px; padding: 14px 16px 14px 24px; border-radius: 26px; border: 1px solid var(--line); background: rgba(255,255,255,.08); animation: gg-in .2s cubic-bezier(.2,.8,.2,1); }
+.gg-now[hidden] { display: none; }
+.gg-now > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gg-now b, .gg-now span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gg-now b { font-size: 20px; }
+.gg-now span { font-size: 16px; color: var(--fg-2); }
+.gg-now .btn { flex: none; min-height: 56px; }
+@keyframes gg-in { from { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) { .gg-now { animation: none; } }
+.gg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 24px 20px; margin: 0 0 34px; }
+.gg-grid .g-card { min-width: 0; }
+.gg-grid .g-art.g-ps, .gg-grid .g-art.g-xb { display: grid; }
+body:has(> .game) .toast { z-index: 61; } /* (who chose the game, over it: level with it, the game came later and hid it) */
+@media (max-width: 900px) { .guest-back span { display: none; } .guest-back { width: 56px; padding: 0; justify-content: center; } }
+@media (max-width: 640px) { .gg-grid { grid-template-columns: 1fr 1fr; gap: 16px 12px; } .gg-now { min-height: 68px; padding: 10px 10px 10px 18px; margin-bottom: 20px; border-radius: 22px; } .gg-now b { font-size: 17px; } .gg-now span { font-size: 14px; } .gg-now .btn { min-height: 48px; padding: 0 20px; font-size: 17px; } .guest-pill { height: 44px; padding: 0 16px 0 14px; font-size: 15px; margin-right: auto; } .guest-back { width: 44px; height: 44px; } .bar.titled .guest-pill { display: none; } body.guest .bar.titled .guest-back { margin-right: 0; } body.guest .tp-head .guest-where { order: 1; margin: 12px 0 0; font-size: 15px; } body.guest .tp-head .row-btns > [data-guest-next] { grid-column: 1 / -1; } }
 .browse-layer { position: fixed; inset: 0; z-index: 70; width: 100%; height: 100%; border: 0; background: #050506; color-scheme: dark; }
 
 /* ===== On a phone (the owner's choice from the phone mockups, 2026-12-12) =====================================================
@@ -2942,6 +3315,9 @@ body.flat .lk-card { backdrop-filter: none; -webkit-backdrop-filter: none; backg
   .bar .brand { display: none; }
   .bar-name { display: block; flex: 1 1 auto; min-width: 0; font-size: 22px; line-height: 1.2; font-weight: 700; letter-spacing: -.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 12px rgba(0,0,0,.5); }
   .bar.titled .bar-name { display: none; }
+  /* (room for the marks that float in the bar: the Join button, the (i)) */
+  .bar:has(:is(#join-btn, #info-btn):not([hidden])) .bar-name { padding-right: 54px; }
+  .bar:has(#join-btn:not([hidden])):has(#info-btn:not([hidden])) .bar-name { padding-right: 108px; }
   .bar.titled .back-pill { margin-right: auto; }
   .bar .search { display: none; }
   .bar .s-open { display: grid; }
@@ -2955,7 +3331,7 @@ body.flat .lk-card { backdrop-filter: none; -webkit-backdrop-filter: none; backg
   .dock { z-index: 13; left: 12px; right: 12px; bottom: var(--dock-b); transform: none; max-width: none; height: 64px; padding: 4px; border-radius: 32px; gap: 2px; justify-content: stretch; overflow: hidden; }
   .dock a, .dock .dock-fan { flex: 1 1 0; min-width: 44px; height: 56px; padding: 0; margin: 0; border: 0; border-radius: 28px; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font: 600 12px/14px var(--font); color: var(--fg-2); cursor: pointer; transition: transform .18s cubic-bezier(.2,.8,.2,1), background-color .2s, color .2s; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
   .dock a > svg:not(.mark), .dock .dock-fan > svg { flex: none; width: 24px; height: 24px; }
-  .dock .dl, .dock a.dock-pin .pin-name:not(.sr-only) { display: block; max-width: 100%; padding: 0 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dock .dl, .dock a.dock-pin .pin-name:not(.sr-only) { display: block; max-width: 100%; padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dock a.on, .dock .dock-fan.on { color: var(--fg); background: rgba(255,255,255,.16); }
   .dock a.shelf-open, .dock .dock-fan[aria-expanded="true"] { color: var(--fg); background: rgba(255,255,255,.24); }
   .dock a:active, .dock .dock-fan:active { transform: scale(.96); }
@@ -2965,6 +3341,8 @@ body.flat .lk-card { backdrop-filter: none; -webkit-backdrop-filter: none; backg
   .dock a.dock-pin { padding: 0 6px; }
   .dock a.dock-pin:has(svg.mark) { flex-grow: 1.6; }
   .dock a.dock-pin svg.mark { --C: 14px; --L: 24px; --slotW: 84px; }
+
+  @media (max-width: 375px) { .dock .dl { letter-spacing: -.03em; } } /* (five names and a pin on a narrow phone) */
 
   /* Watch and Music: a sheet from the bottom over a dimmed page, its apps two to a row under their groups' names. */
   .shelf-scrim { display: block; position: fixed; inset: 0; z-index: 11; background: rgba(0,0,0,.45); opacity: 0; transition: opacity .18s; }
@@ -3205,7 +3583,8 @@ body.flat .lk-card { backdrop-filter: none; -webkit-backdrop-filter: none; backg
   #player .p-tools .cap { flex: none; height: 44px; min-width: 44px; padding: 0 10px; font-size: 15px; }
   #player .p-tools #p-fs { display: none; }
   #player .p-tools .cap.icon { width: 44px; padding: 0; }
-  #player .p-tools #p-cc-label { display: inline; }
+  #player .p-tools #p-cc-label { display: inline; } /* (Audio: its mark alone here, for room; its menu names the track) */
+  #player .p-tools #p-cc-label:empty { display: none; }
   #player .p-watch { order: 4; position: static; transform: none; max-width: none; min-height: 52px; padding: 3px 3px 3px 10px; gap: 8px; border-radius: 26px; box-shadow: none; }
   #player .p-watch .pw-t { flex: 1 1 auto; white-space: normal; line-height: 19px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   #player .p-eps { order: 5; }
@@ -3219,9 +3598,9 @@ body.flat .lk-card { backdrop-filter: none; -webkit-backdrop-filter: none; backg
   .player .menu { left: 8px; right: 8px; top: auto; bottom: max(8px, env(safe-area-inset-bottom, 0px)); width: auto; max-height: calc(100% - env(safe-area-inset-top, 0px) - 120px); padding: 0 6px 8px; border-radius: 34px; animation: p-sheet-in .26s cubic-bezier(.2,.8,.2,1); }
   .player .menu .m-grab { display: block; height: 18px; touch-action: none; cursor: grab; }
   /* A following screen's player keeps its own layout; its tools and words to a phone's sizes. */
-  .follow .p-tools { height: 50px; padding: 3px; }
-  .follow .p-tools .cap { height: 44px; min-width: 44px; }
-  .follow .p-tools .cap.icon { width: 44px; }
+  .follow .p-tools { height: 58px; padding: 4px; }
+  .follow .p-tools .cap { height: 48px; min-width: 48px; }
+  .follow .p-tools .cap.icon { width: 48px; }
   .follow .p-tools .lvl { font-size: 15px; }
   .follow .p-sub, .follow .p-times { font-size: 15px; }
   .player .menu .m-grab::before { content: ''; display: block; width: 36px; height: 5px; margin: 7px auto 0; border-radius: 3px; background: rgba(255,255,255,.3); }
@@ -3240,7 +3619,7 @@ body.flat .lk-card { backdrop-filter: none; -webkit-backdrop-filter: none; backg
   /* Nor the main screen's volume and boost: a phone has keys of its own, and hears the sound as sent (playback.js setLift). */
   #player .vvol.boost { display: none; }
   /* A following screen's sound: one button first in the tools (follow.js placeVol), filled while the sound is off. */
-  .follow .p-tools .vvol { position: static; flex: none; width: 44px; height: 44px; margin: 0; border-radius: 22px; transform: none; display: grid; place-items: center; background: transparent; border: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .follow .p-tools .vvol { position: static; flex: none; width: 48px; height: 48px; margin: 0; border-radius: 24px; transform: none; display: grid; place-items: center; background: transparent; border: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
   .follow .p-tools .vvol[hidden], .follow .p-tools .vvol .vfill { display: none; }
   .follow .p-tools .vvol .sun { position: static; width: 24px; height: 24px; color: var(--fg); }
   .follow .p-tools .vvol.off { background: var(--fg); }
@@ -3255,6 +3634,7 @@ body.flat .lk-card { backdrop-filter: none; -webkit-backdrop-filter: none; backg
   .player .p-tools { right: max(14px, env(safe-area-inset-right, 0px)); top: max(10px, env(safe-area-inset-top, 0px)); height: 50px; padding: 3px; }
   .player .p-tools .cap { height: 44px; min-width: 44px; padding: 0 12px; font-size: 15px; }
   .player .p-tools .cap.icon { width: 44px; padding: 0; }
+  .player.follow .p-tools { height: 58px; padding: 4px; } .player.follow .p-tools .cap { height: 48px; min-width: 48px; } .player.follow .p-tools .cap.icon { width: 48px; } /* (a following screen's three, a full finger each) */
   .player .p-bottom, .follow:has(.vvol:not([hidden])) .p-bottom { left: max(18px, env(safe-area-inset-left, 0px)); right: max(18px, env(safe-area-inset-right, 0px)); bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
   .player .p-sub, .player .p-times { font-size: 15px; }
   .player .menu { left: auto; right: max(14px, env(safe-area-inset-right, 0px)); top: max(10px, env(safe-area-inset-top, 0px)); bottom: max(8px, env(safe-area-inset-bottom, 0px)); width: 340px; max-height: none; padding: 4px 6px 8px; border-radius: 34px; animation: p-side-in .26s cubic-bezier(.2,.8,.2,1); }
@@ -3288,6 +3668,113 @@ body.mv-adding :is(.card, .ep):is([href^="#/play/"], [data-play], [data-nf-play]
   background: var(--glass) var(--mv-plus) center / 20px no-repeat; backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
 body.flat.mv-adding :is(.card, .ep) > .art::after { backdrop-filter: none; -webkit-backdrop-filter: none; background-color: var(--panel-2); }
 @media (prefers-reduced-motion: reduce) { .mv-bar { animation: none; } }
+
+/* More like this (public/morelike.js): the button under the bar, and the list that rises over the picture. Only its first
+   row shows (--gap: the picture's space above it) until it is scrolled; then it covers the picture as a grid. */
+.p-more { position: absolute; left: 50%; bottom: -10px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 18px; border-radius: 999px; color: var(--fg); font-size: 16px; font-weight: 600; }
+.p-more[hidden] { display: none; }
+.ms { position: absolute; inset: 0; z-index: 45; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; transform: translateY(100%); transition: transform .32s cubic-bezier(.3,0,.2,1); }
+.ms::-webkit-scrollbar { display: none; }
+.ms.in { transform: none; }
+.ms[hidden] { display: none; }
+.ms-gap { height: var(--gap, 60%); }
+.ms-body { min-height: 100%; padding: 26px 40px 40px; background: linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.86) 120px, rgba(0,0,0,.95) 280px); }
+.ms-grab { width: 44px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.5); margin: 0 auto 14px; }
+.ms h2 { margin: 0 0 14px; font-size: 22px; }
+.ms-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 18px; }
+@media (max-width: 1000px) { .ms-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ms-foot { margin: 22px 0 0; min-height: 24px; text-align: center; color: var(--fg-2); }
+.ms-foot:empty { min-height: 1px; }
+.ms-sk .art { background: rgba(255,255,255,.08); }
+#player.more-open #controls, #player.more-open .p-upnext, #player.more-open .p-skip { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .ms { transition: none; } }
+@media (max-width: 640px) { #player .p-more { display: none; } } /* (an upright phone: the list is under the picture instead) */
+
+/* A Short, as YouTube's app plays them (public/playback.js renderShorts, public/shorts.js): tall in the middle over a blur of
+   its own picture, the ones before and after peeking above and below, Like and Dislike beside it, arrows on the right.
+   --sy: how far the column is moved (a swipe), --sp: how much of it has played. Only the ✕ of the player's controls stays. */
+#player.shorts { --sh: min(94vh, calc((100vw - 48px) * 16 / 9)); --sw: calc(var(--sh) * 9 / 16); --sy: 0px; }
+#player.shorts #screen { left: 50%; top: 50%; width: var(--sw); height: var(--sh); transform: translate(-50%, calc(-50% + var(--sy))); border-radius: 20px; }
+.p-shorts { position: absolute; inset: 0; pointer-events: none; }
+.ps-bg { position: absolute; left: -60px; top: -60px; width: calc(100% + 120px); height: calc(100% + 120px); object-fit: cover; filter: blur(60px) saturate(130%); opacity: .5; z-index: -1; }
+.ps-lane { position: absolute; left: 50%; top: 50%; width: var(--sw); height: var(--sh); transform: translate(-50%, calc(-50% + var(--sy))); }
+.ps-peek { position: absolute; left: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 20px; }
+.ps-prev { bottom: calc(100% + 24px); }
+.ps-next { top: calc(100% + 24px); }
+.ps-cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 80px 18px 24px; border-radius: 0 0 20px 20px; background: linear-gradient(180deg, transparent, rgba(0,0,0,.72)); display: flex; flex-direction: column; gap: 6px; font-size: 16px; }
+.ps-cap:empty { display: none; }
+.ps-cap b { font-size: 17px; }
+.ps-cap span { line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Its line along the foot: pressed, it lifts into a track with a knob and says the time; the video goes there on letting go.
+   A finger has 44 px to find it by. */
+.ps-prog { position: absolute; left: 14px; right: 14px; bottom: 0; height: 44px; pointer-events: auto; touch-action: none; cursor: pointer; outline: none; }
+.ps-track { position: absolute; left: 0; right: 0; bottom: 9px; height: 3px; border-radius: 4px; background: rgba(255,255,255,.25); transition: height .2s cubic-bezier(.2,.8,.2,1); }
+.ps-track i { display: block; height: 100%; width: var(--sp, 0%); border-radius: inherit; background: #fff; }
+.ps-track::after { content: ""; position: absolute; left: var(--sp, 0%); top: 50%; width: 20px; height: 20px; margin: -10px; border-radius: 50%; background: #fff; transform: scale(0); transition: transform .2s cubic-bezier(.2,.8,.2,1); }
+.ps-prog.held .ps-track { height: 8px; }
+.ps-prog.held .ps-track::after, .ps-prog:focus-visible .ps-track::after { transform: none; }
+.ps-prog b { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; font-size: 22px; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .2s; }
+.ps-prog.held b { opacity: 1; }
+.ps-cap { transition: opacity .2s; }
+.ps-cap:has(~ .ps-prog.held) > * { opacity: .15; }
+.ps-cap > * { transition: opacity .2s; }
+.ps-paused { position: absolute; left: 50%; top: 45%; width: 92px; height: 92px; margin: -46px; border-radius: 50%; background: rgba(0,0,0,.45); }
+.ps-paused::after { content: ""; position: absolute; left: 36px; top: 28px; border-style: solid; border-width: 18px 0 18px 30px; border-color: transparent transparent transparent #fff; }
+.ps-acts { position: absolute; left: calc(50% + var(--sw) / 2 + 20px); bottom: calc(50% - var(--sh) / 2 + 70px); display: flex; flex-direction: column; gap: 18px; pointer-events: auto; }
+.ps-act { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--fg); font: 600 14px var(--font); touch-action: manipulation; }
+.ps-act svg { box-sizing: content-box; padding: 16px; border-radius: 50%; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.12); transition: background .2s, color .2s; }
+.ps-act.on svg { background: var(--fg); color: #050506; }
+.ps-act .ps-down-ico { rotate: 180deg; } /* (Dislike: the Like thumb turned over) */
+.ps-nav { position: absolute; right: 32px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 14px; pointer-events: auto; }
+.ps-arrow { width: 64px; height: 64px; padding: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.12); color: var(--fg); display: grid; place-items: center; touch-action: manipulation; }
+.ps-arrow:disabled { opacity: .35; }
+.ps-act:active svg, .ps-arrow:active { transform: scale(.94); }
+#player.shorts.ps-anim #screen, #player.shorts.ps-anim .ps-lane { transition: transform 380ms cubic-bezier(.2,.8,.2,1); }
+#player.shorts .controls { opacity: 1 !important; pointer-events: none; }
+#player.shorts .controls > :not(#p-back) { display: none !important; }
+#player.shorts #p-back { pointer-events: auto; }
+#player.shorts :is(#p-upnext, #p-skip, #p-stats, .ms) { display: none !important; }
+/* An X video (renderX): its own buttons in place of Like and Dislike, Follow at the frame's top right, the switch at the top right. */
+.ps-xacts, .ps-switch { display: none !important; }
+#player.ps-x .ps-acts:not(.ps-xacts) { display: none !important; }
+#player.ps-x .ps-xacts { display: flex !important; }
+#player.ps-x .ps-switch { display: flex !important; }
+#px-like.on svg { background: #F91880; border-color: #F91880; color: #fff; }
+#px-like.on svg path { fill: currentColor; }
+#px-rt.on svg { background: #00BA7C; border-color: #00BA7C; color: #fff; }
+#px-save.on svg { background: #1D9BF0; border-color: #1D9BF0; color: #fff; }
+#px-save.on svg path { fill: currentColor; }
+.ps-re svg { opacity: .8; }
+.ps-cap b small { display: block; margin-top: 2px; color: #ccc; font-weight: 500; font-size: 13px; }
+.ps-follow { position: absolute; top: 14px; right: 14px; height: 36px; padding: 0 16px; border-radius: 18px; border: 1px solid rgba(255,255,255,.2); background: rgba(0,0,0,.45); color: #fff; font: 700 14px var(--font); pointer-events: auto; touch-action: manipulation; }
+.ps-follow.on { background: rgba(255,255,255,.16); }
+.ps-switch { position: absolute; right: 32px; top: 28px; height: 52px; padding: 0 10px 0 18px; border-radius: 26px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.12); color: var(--fg); font: 600 15px var(--font); align-items: center; gap: 12px; pointer-events: auto; touch-action: manipulation; }
+.ps-switch i { position: relative; width: 46px; height: 28px; border-radius: 14px; background: rgba(255,255,255,.25); transition: background .2s; }
+.ps-switch i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.ps-switch.on i { background: #30D158; }
+.ps-switch.on i::after { transform: translateX(18px); }
+/* A wide video over the whole screen (public/playback.js psShape): its buttons and words on the picture, gone while it plays. */
+#player.ps-over :is(#screen, .ps-peek), #player.ps-over .ps-cap { border-radius: 0; }
+#player.ps-over .ps-cap { padding: 110px 290px 34px 32px; }
+#player.ps-over .ps-lane::after { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 240px; background: linear-gradient(270deg, rgba(0,0,0,.6), transparent); pointer-events: none; transition: opacity .3s; } /* (their counts read on a bright picture) */
+#player.ps-over.ps-idle .ps-lane::after { opacity: 0; }
+#player.ps-over .ps-prog { left: 32px; right: 32px; }
+#player.ps-over .ps-acts { left: auto; right: 32px; bottom: calc(50% - var(--sh) / 2 + 62px); gap: 14px; text-shadow: 0 1px 6px rgba(0,0,0,.7); }
+#player.ps-over :is(.ps-act:not(.on) svg, .ps-arrow, .ps-switch, #p-back) { background: rgba(20,20,22,.62); border-color: rgba(255,255,255,.16); }
+#player.ps-over .ps-follow { top: auto; right: 116px; bottom: 34px; height: 44px; border-radius: 22px; background: rgba(20,20,22,.62); }
+#player.ps-over .ps-nav { flex-direction: row; right: 246px; top: 28px; transform: none; gap: 10px; }
+#player.ps-over .ps-arrow { width: 52px; height: 52px; }
+#player.ps-over :is(#p-back, .ps-cap, .ps-prog, .ps-follow, .ps-acts, .ps-nav, .ps-switch) { transition: opacity .3s; }
+#player.ps-over.ps-idle :is(#p-back, .ps-cap, .ps-prog, .ps-follow, .ps-acts, .ps-nav, .ps-switch) { opacity: 0; }
+#player.ps-over.ps-idle :is(#p-back, .ps-cap, .ps-prog, .ps-follow, .ps-acts, .ps-nav, .ps-switch, .ps-lane *, .ps-acts *) { pointer-events: none; }
+/* The same on an upright phone: the video across the screen, its words and buttons under it. */
+#player.ps-low :is(#screen, .ps-peek) { border-radius: 0; }
+#player.ps-low .ps-peek { display: none; }
+#player.ps-low .ps-cap { top: 100%; bottom: auto; padding: 16px 130px 0 16px; background: none; }
+#player.ps-low .ps-follow { top: calc(100% + 16px); right: 16px; }
+#player.ps-low .ps-xacts { left: 16px; right: 16px; top: calc(50% + var(--sh) / 2 + 136px); bottom: auto; flex-direction: row; justify-content: space-between; }
+@media (max-width: 700px) { .ps-acts { left: auto; right: 20px; } .ps-nav { display: none; } .ps-switch { right: 14px; top: max(14px, env(safe-area-inset-top)); } }
+@media (prefers-reduced-motion: reduce) { #player.shorts.ps-anim #screen, #player.shorts.ps-anim .ps-lane { transition: none; } }
 
 /* The server's own mark, where its owner set one (public/brand.js): a logo in place of the drawn one, and one colour. */
 .brand-img { width: 32px; height: 32px; border-radius: 9px; object-fit: cover; flex: 0 0 auto; }

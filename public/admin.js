@@ -30,7 +30,7 @@ const pixels = (v) => v && v.screen ? (/^[0-9]+[x×][0-9]+/.exec(v.screen) || ['
 // A screen's size as its page said it ("898x739 at 1.65x (screen 1512x982)"): the scale rounded (a browser can say
 // 1.649999976158142, which once filled the 40 characters kept and cut the rest off) and the parts set apart.
 const sizeText = (s) => { const m = /^(\d+)[x×](\d+) at ([\d.]+)x(?: \(screen (\d+)x(\d+)\)?)?/.exec(String(s || '')); return !m ? String(s || '') : `${m[1]} × ${m[2]}${Number(m[3]) !== 1 ? ` at ${Math.round(Number(m[3]) * 100) / 100}×` : ''}${m[4] && m[5] ? `, screen ${m[4]} × ${m[5]}` : ''}`; };
-const vehicleText = (v) => v ? [v.kind, `${v.role === 'rear' ? 'following screen' : 'main screen'}${v.sid ? ` ${v.sid}` : ''}`].join(', ') : '';
+const vehicleText = (v) => v ? [v.kind, `${v.role === 'rear' ? 'joined screen' : 'main screen'}${v.sid ? ` ${v.sid}` : ''}`].join(', ') : '';
 const widths = (root) => root.querySelectorAll('[data-w]').forEach(e => { e.style.width = `${e.dataset.w}%`; });
 // A build's hash opens its commit, the version the code's own page (the server says where: REPO_URL). A build with no hash ("dev") is plain text.
 let repo = '';
@@ -125,7 +125,7 @@ function howCells(h) {
   if (!h) return ['<span class="faint">not known</span>', ''];
   const at = h.height ? `${h.height}p` : '';
   if (h.kind === 'copy') return ['Copy of the main screen’s', '<span class="muted">nothing more converted</span>'];
-  if (h.kind === 'as-is') return ['Sent as it is', `<span class="muted">${[at, 'nothing converted'].filter(Boolean).join(', ')}</span>`];
+  if (h.kind === 'as-is') return ['Sent as it is', `<span class="muted">${[at, h.hevc && 'HEVC', 'nothing converted'].filter(Boolean).join(', ')}</span>`];
   if (h.kind === 'plex') return ['Converted by Plex', `<span class="muted">${esc(at)}</span>`];
   if (h.kind === 'here') return ['Converted here', `<span class="muted">${esc([encName(h.encoder), at ? `to ${at}${h.kbps ? ` at ${Math.round(h.kbps / 100) / 10} Mb/s` : ''}` : ''].filter(Boolean).join(', '))}</span>`];
   if (h.kind === 'sound') return ['Sound only', ''];
@@ -138,7 +138,7 @@ const posText = (r) => r.live ? 'Live' : !r.dur ? (r.state === 'paused' ? 'Pause
 const posCell = (r) => `<div class="lv-pos ${r.state === 'paused' ? 'paused' : ''} ${r.live || !r.dur ? 'flat' : ''}"><div class="lv-meter"><i data-w="${r.dur ? (Math.min(r.t, r.dur) / r.dur * 100).toFixed(2) : 0}"></i></div><span>${esc(posText(r))}</span></div>`;
 // One screen's row, and the rows under it: the screens following it, the devices watching along from it, its phone remotes.
 function screenRows(x, rows, depth = 0, last = true) {
-  const role = x.following ? 'following' : x.role === 'following' ? 'on its own' : 'main screen', at = x.following && x.level ? `at ${LEVEL[x.level] || x.level}` : '';
+  const role = x.following ? 'joined' : x.role === 'following' ? 'on its own' : 'main screen', at = x.following && x.level ? `at ${LEVEL[x.level] || x.level}` : '';
   const shows = x.view === 'player' || x.view === 'music' || x.view === 'game';
   const what = x.following ? '<span class="faint">the same</span>' : shows ? two(`<b>${esc(x.title || (x.view === 'game' ? 'A game' : 'Something'))}</b>`, `<span class="muted"><span class="tag">${esc(x.svc)}</span>${esc(x.sub || '')}</span>`) : '<span class="faint">Browsing</span>';
   const lately = x.lately ? `<div class="lv-2"><span><span class="dot warn"></span>${x.lately.stalls ? `Stalled ${times(x.lately.stalls)}` : plural(x.lately.problems, 'problem')}</span><span class="faint">${esc(span(Math.max(1, (Date.now() - x.lately.last) / 1000)).replace('under two minutes', 'just now'))}${x.lately.stalls && x.lately.problems ? `, ${plural(x.lately.problems, 'problem')}` : ''}${x.lately.ticket ? `, <button class="link" data-open="${x.lately.ticket}">#${x.lately.ticket}</button>` : ''}</span></div>` : 'none';
@@ -183,7 +183,7 @@ function drawLive() {
     ['Memory in use', mem ? `<b>${(mem.usedMb / 1024).toFixed(1)} GB</b> <span class="muted">of ${(mem.limitMb / 1024).toFixed(0)} GB${mem.of === 'machine' ? ' on this machine' : ''}${sv.browsersMb ? `, hidden browsers ${(sv.browsersMb / 1024).toFixed(1)} GB` : ''}</span>` : '<span class="faint">not known yet</span>'],
     ['Sending now', `<span class="lv-sp"><b>${rateText(sv.sending)}</b>${spark(sv.series, 96, Math.max(10, ...sv.series) * 1.15)}</span>`],
   ];
-  const rows = liveRowsOf(d), idleHtml = d.idle.length ? `<h2>Here, not playing</h2><table class="lv-idle"><tbody>${d.idle.map(p => `<tr data-k="i${esc(p.who)}"><td><b>${esc(p.name)}</b></td><td>${esc(p.screens.map(s => `${s.name}, ${s.role === 'following' ? 'following screen' : 'main screen'} ${s.key}`).join('; '))}</td><td>${p.browsers.length ? esc(p.browsers.map(b => `${b.svc}’s hidden browser ${b.slot} of ${b.of}, open`).join('; ')) : ''}</td><td class="r">${esc(p.browsers.map(b => b.srv && b.srv.mb ? `${b.srv.mb} MB` : '').filter(Boolean).join(', '))}</td></tr>`).join('')}</tbody></table>` : '';
+  const rows = liveRowsOf(d), idleHtml = d.idle.length ? `<h2>Here, not playing</h2><table class="lv-idle"><tbody>${d.idle.map(p => `<tr data-k="i${esc(p.who)}"><td><b>${esc(p.name)}</b></td><td>${esc(p.screens.map(s => `${s.name}, ${s.role === 'following' ? 'joined screen' : 'main screen'} ${s.key}`).join('; '))}</td><td>${p.browsers.length ? esc(p.browsers.map(b => `${b.svc}’s hidden browser ${b.slot} of ${b.of}, open`).join('; ')) : ''}</td><td class="r">${esc(p.browsers.map(b => b.srv && b.srv.mb ? `${b.srv.mb} MB` : '').filter(Boolean).join(', '))}</td></tr>`).join('')}</tbody></table>` : '';
   const sig = [n, rows.map(r => `${r.k}|${r.cls}`).join(','), d.idle.map(p => p.who).join(',')].join('#');
   liveRows = new Map(rows.filter(r => r.model).map(r => [r.k, r.model]));
   if (sig === liveSig && $('lv-rows')) {
@@ -524,7 +524,7 @@ let axTvOpen = new Set(), axTvGroups = {}, axBrand = null, axBrandSaid = null, a
 const STREAM_OPTS = [1, 2, 3, 4, 6, 8], GB_OPTS = [5, 10, 25, 50, 100, 250, 500];
 const gbText = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(b >= 1e10 ? 0 : 1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : b > 0 ? 'under 1 MB' : '0';
 const pick = (id, cur, opts, first, none, unit, attrs = '') => `<select class="in sel" id="${id}" ${attrs}>${first ? `<option value=""${cur === undefined || cur === null ? ' selected' : ''}>${esc(first)}</option>` : ''}${[...new Set([...opts, ...(cur > 0 ? [cur] : [])])].sort((a, b) => a - b).map(v => `<option value="${v}"${cur === v ? ' selected' : ''}>${v}${unit}</option>`).join('')}${none ? `<option value="0"${cur === 0 ? ' selected' : ''}>${esc(none)}</option>` : ''}</select>`;
-const heightPick = (id, cur, first, attrs = '') => `<select class="in sel" id="${id}" ${attrs}><option value=""${cur ? '' : ' selected'}>${esc(first)}</option>${(ax.heights || [1080, 720, 480, 360]).map(h => `<option value="${h}"${cur === h ? ' selected' : ''}>${h}p</option>`).join('')}</select>`;
+const heightPick = (id, cur, first, attrs = '') => `<select class="in sel" id="${id}" ${attrs}><option value=""${cur ? '' : ' selected'}>${esc(first)}</option>${(ax.heights || [2160, 1440, 1080, 720, 480, 360]).map(h => `<option value="${h}"${cur === h ? ' selected' : ''}>${h}p</option>`).join('')}</select>`;
 const SWATCHES = ['#4c9dff', '#7c5cff', '#ff5a36', '#ff2d55', '#ffb020', '#30d158', '#14b8a6', '#f5f5f7'];
 const isHex = (c) => /^#[0-9a-f]{6}$/i.test(String(c || ''));
 const inkOn = (hex) => { const n = parseInt(String(hex).slice(1), 16), lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255) > 0.4 ? '#050506' : '#ffffff'; };
@@ -657,7 +657,7 @@ function limitsPanel(d) {
   const L = d.limits, sv = L.server, own = d.people.filter(p => Object.keys(p.set).length).length;
   const person = (p) => {
     const open = axLimOpen.has(p.uid), cap = p.bytes, share = cap ? Math.min(100, p.used / cap * 100) : 0, over = cap && p.used >= cap;
-    const line = [p.streams ? `${p.streams} at once` : 'no limit at once', `${p.height}p`, cap ? `${gbText(cap)} a month` : 'no data limit'].join(' · ');
+    const line = [p.streams ? `${p.streams} at once` : 'no limit at once', p.height ? `${p.height}p` : 'any picture', cap ? `${gbText(cap)} a month` : 'no data limit'].join(' · ');
     return `<div class="lim ${p.on ? '' : 'off'}"><span class="av">${esc(initial(p.name))}</span><span class="who"><b>${esc(p.name)}</b><span>${esc(line)}${Object.keys(p.set).length ? ' <i class="own">own limits</i>' : ''}</span></span>
       <span class="use"><span class="meter ${over ? 'over' : ''}"><i data-w="${share.toFixed(1)}"></i></span><span>${esc(gbText(p.used))}${cap ? ` of ${esc(gbText(cap))}` : ' this month'}</span></span>
       <span class="acts"><button class="b sm ${open ? '' : 'quiet'}" data-lim-open="${esc(p.uid)}" aria-expanded="${open}">${open ? 'Done' : 'Change'}</button></span>
@@ -670,7 +670,7 @@ function limitsPanel(d) {
     <div class="body"><div class="fields">
         <label class="f c3"><span>Whole server, at once</span>${pick('lim-total', L.total, [2, 4, 6, 8, 12, 16], `Server setting (${sv.total || 'no limit'})`, 'No limit', ' videos', 'data-all="total"')}</label>
         <label class="f c3"><span>Each person, at once</span>${pick('lim-streams', L.everyone.streams, STREAM_OPTS, `Server setting (${sv.streams || 'no limit'})`, 'No limit', '', 'data-all="streams"')}</label>
-        <label class="f c3"><span>Best picture</span>${heightPick('lim-height', L.everyone.height, `Server setting (${sv.height}p)`, 'data-all="height"')}</label>
+        <label class="f c3"><span>Best picture</span>${heightPick('lim-height', L.everyone.height, `Server setting (${sv.height ? `${sv.height}p` : 'no limit'})`, 'data-all="height"')}</label>
         <label class="f c3"><span>Data a month</span>${pick('lim-gb', L.everyone.gb || undefined, GB_OPTS, 'No limit', '', ' GB', 'data-all="gb"')}</label></div>
       <div class="inv-list lim-list">${d.people.length ? d.people.map(person).join('') : '<div class="empty"><b>Nobody else yet</b>People show up here once they are let in, each with what they have used this month.</div>'}</div>
       <p class="hintline plain">The picture’s size holds for Plex, Jellyfin, Live TV and YouTube. Out of data, a person can still browse; nothing new plays until the 1st.</p></div></div>`;
@@ -984,7 +984,7 @@ async function server() {
 // shown: a row with no timeline has no strip, and a game's record doesn't say which vehicle.
 let sData = null, sKind = 'all', sRough = false, sWho = 'all';
 const mins = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${s || 0} s`;
-const SEG = { wait: 'Starting', ok: 'Playing', low: 'Playing at a lower picture', stall: 'Stalled', pause: 'Paused', error: 'Stopped by an error', end: 'After its end', gap: 'Not recorded' };
+const SEG = { wait: 'Starting', ok: 'Playing', low: 'Playing at a lower picture', stall: 'Stalled', pause: 'Paused', error: 'Stopped by an error', end: 'After its end', gap: 'Not recorded', lag: 'Slow to respond', slow: 'Pictures lost' };
 const SEG_ORDER = Object.keys(SEG);
 // The filters are the server's (lib/sessions.js view): the counts beside them and the line under them follow all three.
 async function sessions() {
@@ -1018,10 +1018,14 @@ const placeBars = (root) => {
 };
 // The line above the bar: whose, on which screen, what; and how much of it played (playing, at any picture).
 const whose = (x) => `<p class="tl-who"><span>${x.name ? `<b>${esc(x.name)}</b>` : '<span class="faint">Person not recorded</span>'}${x.vehicle ? ` on ${esc(vehicleText(x.vehicle))}` : ''}${x.what ? `, ${esc(x.what)}` : ''}</span>${x.segs.length ? `<span>Played <b>${mins(x.secs)}</b>, open ${mins(x.open ?? x.secs)}</span>` : ''}</p>`;
+// A game's delay: how much, and where it comes from (lib/sessions.js gameDelay).
+const delayHtml = (d) => `<div class="gd"><div class="gd-h"><b>Delay ${d.usual} ms</b> usually<span class="muted">, ${d.worst} ms at worst${d.unmeasured ? `; ${esc(d.unmeasured)} not measured` : ''}</span></div>
+          <div class="gd-bar" aria-hidden="true">${d.parts.map((p, i) => `<i class="p${i + 3 - d.parts.length}" data-w="${d.usual ? p[1] / d.usual * 100 : 0}"></i>`).join('')}</div>
+          <div class="tl-key">${d.parts.map((p, i) => `<span><i class="p${i + 3 - d.parts.length}"></i>${esc(p[0])} <b>${p[1]} ms</b></span>`).join('')}</div></div>`;
 // What a session opens to: whose it was, its bar, its facts, and Copy report. `k` names it for Copy report: a row's number, or row.part.
 function sessionDetails(x, k) {
   return `${whose(x)}${x.segs.length ? bar(x) : x.kind === 'video' ? '<p class="faint">This page’s build sent no record of what happened along the way.</p>' : ''}
-        <dl class="facts">${x.facts.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>
+        ${x.delay ? delayHtml(x.delay) : ''}<dl class="facts">${x.facts.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>
         <div class="acts"><button class="btn" data-copys="${k}">Copy report</button>${x.file ? `<a class="btn" href="/api/games/telemetry/${encodeURIComponent(x.file)}" target="_blank" rel="noopener">Full record</a>` : ''}${x.ticket ? `<button class="btn" data-open="${x.ticket}">Open #${x.ticket}</button>` : ''}</div>`;
 }
 // The tip: what a stretch of a bar, or a point of a rate line, was. One for the page, by the pointer or the focused stretch.
@@ -1061,8 +1065,8 @@ function drawSessions() {
       <tr class="exp" id="sx-${i}" hidden><td colspan="7"><div class="sx">
         ${x.parts ? `<div class="starts">${x.parts.map((p, j) => `<div class="start"><button class="srow" data-part="${i}.${j}" aria-expanded="false"><span class="nowrap">${esc(at(p))}</span><span class="nowrap">${mins(p.secs)}</span><span>${wentHtml(p)}</span></button>
           <div class="sdet" id="sp-${i}-${j}" hidden>${sessionDetails(p, `${i}.${j}`)}</div></div>`).join('')}</div>` : sessionDetails(x, i)}</div></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No session fits.</td></tr>'}</tbody></table></div>
-    <p class="faint read gap2">Kept 30 days. A session is one video, one game, or one sitting of music; a title started again on the same screen within five minutes is one session. “Rough” is more than 1% of pictures dropped that the screen could have drawn, a stall over two seconds, a reconnect, or an end by an error; for a game, a freeze over two seconds or more than five breaks in the sound.</p>` : ''}`;
-  placeBars(el);
+    <p class="faint read gap2">Kept 30 days. A session is one video, one game, or one sitting of music; a title started again on the same screen within five minutes is one session. “Rough” is more than 1% of pictures dropped that the screen could have drawn, a stall over two seconds, a reconnect, or an end by an error; for a game, a freeze over two seconds, more than five breaks in the sound, a usual delay over 100 ms, or more than 20% of its pictures lost on the way. A game’s delay leaves out the PC’s or service’s own encoding, which isn’t measured.</p>` : ''}`;
+  placeBars(el); widths(el);
   el._list = list;
   if (d.since && d.charts) { redraw = () => sessionCharts(d.charts); redraw(); widths(el); }
 }
@@ -1106,12 +1110,63 @@ $('sessions-in').addEventListener('click', (e) => {
     const [i, j] = String(c.dataset.copys).split('.'), row = $('sessions-in')._list[Number(i)], x = j == null ? row : row.parts[Number(j)];
     const text = [`TesFlix session: ${x.kind} on ${x.svc}, ${x.who === 'owner' ? 'the owner' : x.who ? 'a friend' : 'person not recorded'}${x.vehicle ? `, ${vehicleText(x.vehicle)} ${x.vehicle.screen || ''} ${x.vehicle.browser || ''}`.trimEnd() : ''}`,
       `Began ${new Date(x.at).toISOString().replace('T', ' ').slice(0, 19)} UTC   Length ${mins(x.secs)}${x.wait == null ? '' : `   Wait to start ${(x.wait / 1000).toFixed(1)} s`}`, `How it went: ${x.went}`,
-      ...x.facts.map(([a, b]) => `${a}: ${b}`), ...(x.segs.length ? [`Along it: ${x.segs.map(([s, n]) => `${SEG[s].toLowerCase()} ${mins(n)}`).join(', ')}`] : [])].join('\n');
+      ...(x.delay ? [`Delay: ${x.delay.usual} ms usually, ${x.delay.worst} ms at worst (${x.delay.parts.map(([a, n]) => `${a.toLowerCase()} ${n}`).join(', ')})`] : []), ...x.facts.map(([a, b]) => `${a}: ${b}`), ...(x.segs.length ? [`Along it: ${x.segs.map(([s, n]) => `${SEG[s].toLowerCase()} ${mins(n)}`).join(', ')}`] : [])].join('\n');
     if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
     return say('Copied.');
   }
   if (e.target.closest('a, button')) return;
   const r = e.target.closest('tr.clk'); if (r) { const x = $(`sx-${r.dataset.x}`); x.hidden = !x.hidden; }
+});
+
+// ---- Words cut off -------------------------------------------------------------------------------------------------
+// Words cut off with "…" (a title or a line too long for its column, anywhere on the page, as drawn now or later): held
+// under the pointer a moment, they slide along to show the rest at an easy pace, wait, and slide back, again and again
+// while the pointer stays; it leaves, they slide back, quicker. With reduced motion, the whole of them as the pointer's tip instead.
+const SLIDE = { speed: 45, wait: 350, end: 1200, start: 800 }; // (px a second; ms before it starts, at the end, at the start)
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function cutOf(t) {
+  for (let e = t, i = 0; e && e.nodeType === 1 && e !== document.body && i < 4; e = e.parentElement, i++) {
+    if (getComputedStyle(e).textOverflow === 'ellipsis') return e.scrollWidth > e.clientWidth + 1 ? e : null;
+  }
+  return null;
+}
+// One slide of `el`'s words to `to` (px along), eased at both ends; a newer slide of it ends this one.
+function slideTo(el, to, after = 0, fast = false) {
+  const from = el.scrollLeft, d = Math.abs(to - from), me = (el._slide || 0) + 1;
+  el._slide = me;
+  if (!d) return new Promise(r => setTimeout(r, after));
+  const ms = Math.max(fast ? 300 : 600, d / (SLIDE.speed * (fast ? 3 : 1)) * 1000);
+  return new Promise((done) => {
+    const t0 = performance.now() + after;
+    const tick = (now) => {
+      if (el._slide !== me) return done();
+      const k = Math.min(1, Math.max(0, (now - t0) / ms)), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      el.scrollLeft = from + (to - from) * e;
+      if (k < 1) requestAnimationFrame(tick); else done();
+    };
+    requestAnimationFrame(tick);
+  });
+}
+let held = null;
+document.addEventListener('pointerover', async (e) => {
+  if (e.pointerType === 'touch') return;
+  const el = cutOf(e.target);
+  if (!el || el === held) return;
+  if (calm()) { if (!el.title) el.title = el.textContent.trim(); return; }
+  held = el;
+  let first = true;
+  while (held === el) {
+    await slideTo(el, el.scrollWidth - el.clientWidth, first ? SLIDE.wait : SLIDE.start);
+    first = false;
+    if (held !== el) break;
+    await slideTo(el, 0, SLIDE.end);
+  }
+});
+document.addEventListener('pointerout', (e) => {
+  if (!held || (e.relatedTarget && held.contains(e.relatedTarget))) return;
+  if (!held.contains(e.target)) return;
+  const el = held; held = null;
+  slideTo(el, 0, 0, true); // (back to the start quicker than it read)
 });
 
 // ---- start --------------------------------------------------------------------------------------------------------

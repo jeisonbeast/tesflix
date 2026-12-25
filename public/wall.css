@@ -1,0 +1,9 @@
+/* The wall of games behind a page (wall.js). */
+.g-wall { position: absolute; inset: -14vmax -8vmax; display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(130px, 15vw, 250px), 1fr)); gap: clamp(8px, 1vw, 14px); align-content: start; transform: rotate(-8deg); }
+.g-wall > span { aspect-ratio: 460/215; perspective: 800px; }
+.g-wall i { position: relative; display: block; height: 100%; border-radius: 10px; transform-style: preserve-3d; transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+.g-wall i.in { transform: rotateY(180deg); }
+.g-wall i > * { position: absolute; inset: 0; border-radius: 10px; backface-visibility: hidden; display: grid; place-items: center; }
+.g-wall i > b { background: #1F1F22 center/cover no-repeat; transform: rotateY(180deg); }
+.g-wall svg { width: 46%; }
+@media (prefers-reduced-motion: reduce) { .g-wall i { transition: none; } }

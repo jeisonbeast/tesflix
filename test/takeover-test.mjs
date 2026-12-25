@@ -53,7 +53,7 @@ remote.askToFollow(REAR, TESLA, '10.1.1.1'); remote.answerAsk(TESLA, REAR, true)
 browse(IPAD); browse(REAR); remote.setOnItsOwn(IPAD, true); remote.setOnItsOwn(REAR, true);
 
 // ---- Which pairs conflict ----------------------------------------------------------------------------------------------
-const ONE = ['netflix', 'prime', 'appletv', 'ytv', 'disney', 'hbomax', 'paramount', 'hulu', 'crunchyroll', 'spotify'];
+const ONE = ['netflix', 'prime', 'appletv', 'ytv', 'disney', 'hbomax', 'paramount', 'hulu', 'crunchyroll', 'xcom', 'spotify'];
 ok(ONE.every(a => ONE.every(b => players.conflicts(a, b) === (a === b))), 'only the same service twice conflicts (a Chrome, a screen and a sound card for each person and service)');
 ok(!['plex', 'jellyfin', 'youtube', 'twitch', 'ytmusic', 'stremio', 'test'].some(a => players.conflicts(a, 'netflix') || players.isOne(a)), 'no other source does (each plays on its own), and the test stream isn’t one unless it stands in');
 

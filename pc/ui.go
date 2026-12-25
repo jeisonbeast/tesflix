@@ -32,8 +32,8 @@ type Item struct {
 }
 
 type View struct {
-	Screen  string   `json:"screen"`         // server | setup | login | code | linked | error | choose
-	Art     []string `json:"art"`            // cover art of your games, for the side panel
+	Screen  string   `json:"screen"`         // server | setup | login | code | linked | removed | error | choose | monitors
+	Art     []string `json:"art"`            // cover art of your games, for the wall behind the page
 	Shown   int      `json:"shown"`          // games shown in the car
 	Total   int      `json:"total"`          // games found
 	List    []Item   `json:"list,omitempty"` // the chooser (only while it's open)
@@ -44,6 +44,8 @@ type View struct {
 	Games   int      `json:"games"`
 	Error   string   `json:"error"`
 	Busy    bool     `json:"busy"`
+	From    FromLine `json:"from"`           // "Stream from" on the linked screen (pickmonitor.go)
+	Pick    *Picker  `json:"pick,omitempty"` // its picker, while it is open
 }
 
 type app struct {
@@ -52,6 +54,8 @@ type app struct {
 	st    State
 	games []Game         // last scan, hidden ones flagged
 	login chan [2]string // Sunshine username/password typed in the window
+	gone  bool           // the server says this PC was removed (removed.go)
+	sun   sync.Mutex     // held while Sunshine is being changed: a monitor is never chosen (a restart) in the middle of a games sync
 }
 
 func (a *app) set(f func(v *View)) {
@@ -81,7 +85,7 @@ func (a *app) withArt(games []Game) []Game {
 	return games
 }
 
-// Remember the latest games and update the counts and the side panel's art.
+// Remember the latest games and update the counts and the wall's art.
 func (a *app) setGames(all []Game) {
 	var art []string
 	shown, total := 0, 0
@@ -92,7 +96,7 @@ func (a *app) setGames(all []Game) {
 				shown++
 			}
 		}
-		if g.Art != "" && !g.Hidden && len(art) < 16 {
+		if g.Art != "" && !g.Hidden && len(art) < 40 {
 			art = append(art, g.Art)
 		}
 	}
@@ -120,6 +124,8 @@ func friendly(err error) string {
 	switch {
 	case errors.Is(err, errNoPairing):
 		return "Your TesFlix server couldn’t reach this PC. Check they’re on the same home network."
+	case errors.Is(err, errPairSlow):
+		return "Your TesFlix server didn’t finish pairing with this PC. Try again."
 	case errors.Is(err, errLogin):
 		return "Sunshine didn’t accept that username and password."
 	}
@@ -142,7 +148,7 @@ func runWindow() {
 	a.view = View{Server: strings.TrimPrefix(a.st.Server, "https://"), Steps: []Step{
 		{"Controller driver", "todo"}, {"Streaming engine", "todo"}, {"Your games", "todo"}, {"Linking this PC", "todo"},
 	}}
-	go func() { // art for the side panel straight away (a quick, read-only scan)
+	go func() { // art for the wall straight away (a quick, read-only scan)
 		g := a.withArt(scanGames())
 		h := hiddenSet(a.st.Hidden)
 		for i := range g {
@@ -215,15 +221,25 @@ func runWindow() {
 	})
 	_ = w.Bind("tcNewCode", func() { go a.newCode() })
 	_ = w.Bind("tcCopy", func(s string) bool { return copyText(s) == nil })
-	_ = w.Bind("tcRefresh", func() { go a.refresh() })
+	_ = w.Bind("tcRefresh", func() {
+		go func() {
+			if a.look() {
+				a.refresh()
+			}
+		}()
+	})
+	_ = w.Bind("tcLinkAgain", func() { go a.linkAgain() })
 	_ = w.Bind("tcChoose", func() { a.openChooser() })
 	_ = w.Bind("tcSaveChoice", func(hidden []string) {
 		a.st.Hidden = hidden
 		_ = saveState(a.st)
-		a.set(func(v *View) { v.Screen, v.List = "linked", nil })
+		a.set(func(v *View) { v.Screen, v.List = a.home(), nil })
 		go a.refresh()
 	})
-	_ = w.Bind("tcCancelChoice", func() { a.set(func(v *View) { v.Screen, v.List = "linked", nil }) })
+	_ = w.Bind("tcCancelChoice", func() { a.set(func(v *View) { v.Screen, v.List = a.home(), nil }) })
+	_ = w.Bind("tcMonitors", func() { a.openMonitors() })
+	_ = w.Bind("tcSaveMonitor", func(id string) { a.saveMonitor(id) })
+	_ = w.Bind("tcCancelMonitors", func() { a.closeMonitors() })
 	_ = w.Bind("tcOpenServer", func() { openURL(a.st.Server) })
 	_ = w.Bind("tcClose", func() { w.Dispatch(func() { w.Terminate() }) })
 	w.SetHtml(pageHTML)
@@ -276,7 +292,7 @@ func (a *app) setup() {
 			logf("restart sunshine: %v", err)
 		}
 	}
-	c := sunClient{a.st.SunUser, a.st.SunPass}
+	c := sunClient{user: a.st.SunUser, pass: a.st.SunPass}
 	if err := c.waitReady(90 * time.Second); err != nil {
 		if errors.Is(err, errLogin) { // the saved login stopped working: ask again
 			a.st.SunUser, a.st.SunPass = "", ""
@@ -302,19 +318,16 @@ func (a *app) setup() {
 	a.step(2, "done")
 
 	a.step(3, "now")
-	r, err := register(a.st)
+	r, err := a.pairUp(func(pin string) error {
+		if err := c.dropOldPairings(); err != nil {
+			logf("sunshine: earlier pairings: %v", err)
+		}
+		return c.approvePairing(pin, 45*time.Second)
+	})
 	if err != nil {
 		a.fail(err)
 		return
 	}
-	a.st.PCID, a.st.Secret, a.st.Paired, a.st.Linked = r.ID, r.Secret, false, false
-	_ = saveState(a.st)
-	if err := c.approvePairing(r.Pin, 45*time.Second); err != nil {
-		a.fail(err)
-		return
-	}
-	a.st.Paired = true
-	_ = saveState(a.st)
 	_ = sendGames(a.st, shownGames(games))
 	a.step(3, "done")
 	a.set(func(v *View) { v.Screen, v.Code, v.Expires, v.Busy = "code", r.Code, r.Expires, false })
@@ -327,7 +340,7 @@ func (a *app) askLogin() error {
 	for {
 		creds := <-a.login
 		a.set(func(v *View) { v.Busy = true })
-		c := sunClient{creds[0], creds[1]}
+		c := sunClient{user: creds[0], pass: creds[1]}
 		err := c.waitReady(20 * time.Second)
 		if err == nil {
 			a.st.SunUser, a.st.SunPass = creds[0], creds[1]
@@ -361,6 +374,8 @@ func (a *app) waitForCar() {
 			a.st.Linked = true
 			_ = saveState(a.st)
 			a.set(func(v *View) { v.Screen = "linked" })
+			go a.watch()
+			a.lookAtMonitors(sunClient{user: a.st.SunUser, pass: a.st.SunPass})
 			return
 		}
 		if st.Code != "" {
@@ -373,16 +388,21 @@ func (a *app) waitForCar() {
 func (a *app) resume() {
 	st, err := status(a.st)
 	if errors.Is(err, errForgotten) {
-		if a.stillForgotten() {
-			a.forget()
-			return
-		}
-		st, err = status(a.st)
+		a.removed(a.st.PCID, true)
+		a.watch()
+		return
 	}
 	if err == nil {
 		a.known()
 	}
-	if err == nil && !st.Linked {
+	if err == nil && !st.Linked && !st.Paired { // (its pairing never finished: a code for it can't work)
+		logf("this PC was never paired: %s", st.Error)
+		a.forget()
+		return
+	}
+	if err != nil || st.Linked {
+		go a.watch()
+	} else {
 		a.set(func(v *View) { v.Screen, v.Code, v.Expires = "code", st.Code, st.Expires })
 		if st.Code == "" {
 			a.newCode()
@@ -395,11 +415,14 @@ func (a *app) resume() {
 func (a *app) refresh() {
 	a.set(func(v *View) { v.Busy = true })
 	defer a.set(func(v *View) { v.Busy = false })
-	c := sunClient{a.st.SunUser, a.st.SunPass}
+	a.sun.Lock()
+	defer a.sun.Unlock()
+	c := sunClient{user: a.st.SunUser, pass: a.st.SunPass}
 	if err := c.waitReady(30 * time.Second); err != nil {
 		logf("refresh: %v", err)
 		return
 	}
+	a.lookAtMonitors(c)
 	games, err := syncSunshineApps(c, hiddenSet(a.st.Hidden))
 	if err != nil {
 		logf("refresh: %v", err)
@@ -469,12 +492,20 @@ func (a *app) known() {
 
 // The server forgot this PC (removed in the car): register again from scratch.
 func (a *app) forget() {
+	if a.drop() {
+		go a.setup()
+	}
+}
+
+// drop gives up this PC's id, and nothing else it keeps. False: it was given up already (another check got there first).
+func (a *app) drop() bool {
 	a.mu.Lock()
-	if a.st.PCID == "" { // (forgotten already: another check got there first)
+	if a.st.PCID == "" {
 		a.mu.Unlock()
-		return
+		return false
 	}
 	a.st.PCID, a.st.Secret, a.st.Paired, a.st.Linked, a.st.Gone = "", "", false, false, 0
+	a.gone = false
 	st := a.st
 	a.mu.Unlock()
 	_ = saveState(st)
@@ -484,7 +515,7 @@ func (a *app) forget() {
 			v.Steps[i].State = "todo"
 		}
 	})
-	go a.setup()
+	return true
 }
 
 // The chooser: every game, tap to show or hide it in the car.

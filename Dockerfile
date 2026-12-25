@@ -45,6 +45,11 @@ RUN cmake -S tc -B build -DCMAKE_BUILD_TYPE=Release -DMLC_SRC=/src/moonlight-com
  && cmake --build build -j"$(nproc)" --target tc-moonlight \
  && strip build/tc-moonlight && ls -l build/tc-moonlight && build/tc-moonlight params
 
+# chrome-sandbox: the helper Chrome's sandbox starts through, for Browser (docker/chrome-sandbox.c says why it is ours).
+FROM moonlight AS chromebox
+COPY docker/chrome-sandbox.c ./
+RUN gcc -O2 -Wall -Wextra -Werror -static -o /chrome-sandbox chrome-sandbox.c
+
 # go-librespot: Spotify's control player (GPL-3.0), which does search, the library and
 # telling Spotify's web player what to play (lib/spotify.js). Pinned to one commit; its
 # source ships in the image under /app/src/go-librespot.
@@ -88,6 +93,9 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY server.js ./
 COPY lib ./lib
 COPY public ./public
+# In the place of Google's own helper, which Chrome's package then puts beside it (.distrib) at every install.
+RUN dpkg-divert --local --rename --add /opt/google/chrome/chrome-sandbox
+COPY --from=chromebox --chmod=4755 /chrome-sandbox /opt/google/chrome/chrome-sandbox
 COPY --from=pcapp /out/TesFlixSetup.exe ./pc-bin/TesFlixSetup.exe
 COPY --from=chiaki /src/build/tc-chiaki /usr/local/bin/tc-chiaki
 COPY ps/ ./src/tc-chiaki/
@@ -101,12 +109,15 @@ COPY --from=spotctl /src/go-librespot ./src/go-librespot/
 FROM base AS test
 COPY test ./test
 COPY tools ./tools
-RUN npm test
+# (/tmp in memory: what the tests leave there, some 500 MB, stays out of the layer, and so out of the build's cache.)
+RUN --mount=type=tmpfs,target=/tmp npm test
 
 FROM base AS app
 ARG GIT_SHA=dev
+# The branch the image is built from: `dev` for the :dev image (dev mode's trials on by default: lib/stage.js), else release.
+ARG TESFLIX_CHANNEL=release
 # TESCAST_BUILD as well: a server from before the rename (0.4) reads it from the newest image to tell of an update.
-ENV NODE_ENV=production PORT=8080 CONFIG_DIR=/config TESFLIX_BUILD=$GIT_SHA TESCAST_BUILD=$GIT_SHA
+ENV NODE_ENV=production PORT=8080 CONFIG_DIR=/config TESFLIX_BUILD=$GIT_SHA TESCAST_BUILD=$GIT_SHA TESFLIX_CHANNEL=$TESFLIX_CHANNEL
 EXPOSE 8080
 VOLUME /config
 HEALTHCHECK --interval=60s --timeout=5s CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

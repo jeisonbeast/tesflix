@@ -7,9 +7,11 @@
 <meta name="robots" content="noindex">
 <title>TesFlix for PC</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="wall.css">
 <link rel="stylesheet" href="pc.css">
 </head>
 <body>
+<div class="back" aria-hidden="true"><div class="g-wall" id="wall"></div></div>
 <main>
   <a class="brand" href="/"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#F5F5F7"></rect><path d="M12.5 9.5l10 6.5-10 6.5z" fill="#050506"></path></svg>TesFlix</a>
   <h1>Your PC’s games, in the vehicle</h1>
@@ -18,12 +20,15 @@
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"></path></svg>Download for Windows
   </a>
   <p class="small">Windows 10 or 11</p>
-  <ol>
+  <div class="linked" id="linked" hidden></div>
+  <ol id="steps">
     <li><b>Run the setup</b></li>
     <li><b>Type its code in the vehicle</b></li>
     <li><b>Play with a controller</b></li>
   </ol>
+  <p class="note" id="new" hidden>Installed a new game? Open <b>TesFlix for PC</b> from the Start menu, and it’s added.</p>
   <p class="note">Windows warning? Choose <b>More info → Run anyway</b>.</p>
 </main>
+<script type="module" src="pc.js"></script>
 </body>
 </html>

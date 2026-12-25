@@ -1,4 +1,4 @@
-// The trial browser's frame taker (public/dev-browse.js), for a browser that hands a connection's frames to a worker
+// Browser's frame taker (public/browse.js), for a browser that hands a connection's frames to a worker
 // (RTCRtpScriptTransform). `pass`: frames go on to the browser's own decoder as they came, and only a tick is posted;
 // otherwise each frame is posted to the page and goes no further (the page decodes it itself).
 onrtctransform = (e) => {

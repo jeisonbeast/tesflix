@@ -143,14 +143,14 @@ export function netFigures(report, prev = null) {
 }
 
 // (The picture's size isn't chosen here: it was fixed when the rig was asked for, and the server says what it is.)
-export function gfnSocket({ kbps = 12000 } = {}) {
+export function gfnSocket({ kbps = 12000, car = '', name = '' } = {}) {
   let width = 1280, height = 720, fps = 60;
   const t = { readyState: 0, bufferedAmount: 0, binaryType: 'arraybuffer', onopen: null, onmessage: null, onclose: null, onerror: null };
   const emit = (data) => { try { t.onmessage && t.onmessage({ data }); } catch {} };
   const ev = (o) => emit(JSON.stringify(o));
   const frame = (type, data) => { const b = new Uint8Array(1 + data.byteLength); b[0] = type; b.set(new Uint8Array(data), 1); emit(b.buffer); };
   let pc = null, input = null, closed = false, version = 2, since = performance.now(), seq = 0, toldVideo = false, toldAudio = false, beat = null, guideUntil = 0, lastPad = null;
-  const sig = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/gfn/signal?${new URLSearchParams({ kbps: String(kbps) })}`);
+  const sig = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/gfn/signal?${new URLSearchParams({ kbps: String(kbps), screen: car || '' })}`);
   const tell = (o) => { if (sig.readyState === 1) sig.send(JSON.stringify(o)); };
   // Vibration (see hapticsPacket): asked for once the rig has said its version. Messages on the input channel that are
   // neither that nor vibration go to the session's log, the first 20 (their first 64 bytes), so a session shows what came.
@@ -174,7 +174,7 @@ export function gfnSocket({ kbps = 12000 } = {}) {
     t.onclose && t.onclose({ code });
   };
   const lost = (reason) => { ev({ t: 'quit', error: true, reason }); close(1000); };
-  sig.onopen = () => { t.readyState = 1; t.onopen && t.onopen(); };
+  sig.onopen = () => { t.readyState = 1; if (name) tell({ t: 'game', name }); /* (for the session's log) */ t.onopen && t.onopen(); };
   sig.onclose = () => { if (!closed) lost('The connection to GeForce NOW was lost'); };
   sig.onmessage = (e) => {
     let m; try { m = JSON.parse(e.data); } catch { return; }

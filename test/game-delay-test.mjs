@@ -74,6 +74,23 @@ ok(pct([], 0.5) === null && pct([3, 1, 2], 0.5) === 2 && pct([1, 2, 3, 4], 0.5) 
   ok(xs && xs.svcRttMedMs === 12 && xs.pageRttMedMs === 20 && xs.directRttMedMs === null, 'and keeps each leg apart');
 }
 
+// ---- how it went along the way, for its bar ----
+{
+  const car = (s, o = {}, d = {}) => ({ t: 'car', ms: s * 1000, video: { decoded: 120, dropped: 0, ...o }, delay: { routeMs: 30, ...d } });
+  const run = (from, to, ...x) => { const a = []; for (let s = from + 2; s <= to; s += 2) a.push(car(s, ...x)); return a; };
+  const start = { t: 'start', ms: 0, height: 1080, fps: 60 };
+  const lines = [start, car(4, { decoded: 0 }), ...run(8, 40), ...run(40, 60, {}, { routeMs: 130 }), car(62, {}, { routeMs: 130 }), ...run(62, 80), car(82, {}, { routeMs: 300 }), ...run(82, 100), car(103, {}, { arriveGapMaxMs: 3000 }), ...run(103, 121, { decoded: 80, dropped: 40 }), ...run(121, 131, { decoded: 60 })];
+  ok(JSON.stringify(telemetry.phases(lines)) === JSON.stringify([['wait', 8], ['ok', 32], ['lag', 22], ['ok', 38], ['stall', 3], ['slow', 18], ['ok', 10]]), `a game’s bar: ${JSON.stringify(telemetry.phases(lines))}`);
+  const auto = [start, ...run(0, 20), { t: 'event', ev: 'quality', level: 1, height: 720, fps: 60, ms: 20000 }, ...run(20, 40), { t: 'event', ev: 'quality', level: 0, height: 1080, fps: 60, ms: 40000 }, ...run(40, 50), ...run(80, 90)];
+  ok(JSON.stringify(telemetry.phases(auto)) === JSON.stringify([['ok', 18], ['low', 20], ['ok', 12], ['gap', 30], ['ok', 10]]), `Auto’s lower picture, and a stretch with no report: ${JSON.stringify(telemetry.phases(auto))}`);
+  ok(telemetry.phases([start, car(4, { decoded: 0 })]).length === 0, 'no picture ever came: no bar');
+  const tel = telemetry.startSession({ kind: 'gfn', car: 'abcdefabcdef-the-rest' });
+  tel.log({ t: 'event', ev: 'game', name: 'A Game' }); tel.end({ reason: 'ended' });
+  await wait(100);
+  const sum = telemetry.list().find(s => s.file === tel.name);
+  ok(sum.game === 'A Game' && sum.car === 'abcdefabcdef' && sum.codec === 'H.264', 'the game’s name and the screen it was played on, twelve letters of it');
+}
+
 // ---- GeForce NOW's vibration, measured for the session's log (gfn-stream.js rumbleMeter) ----
 {
   const m = rumbleMeter();

@@ -88,20 +88,19 @@ const OWNER = { role: 'owner', uid: 'owner' };
 const FRONT = 'car-front-0001', REAR = 'car-rear-00001', OTHER = 'car-other-0001';
 for (const id of [FRONT, REAR, OTHER]) remote.claimCar(id, OWNER);
 const open = (id, info) => { const q = req(), r = res(); remote.screenStream(q, r, id, info); return { q, r, saw: (ev) => r.events.filter(e => e.startsWith(`event: ${ev}\n`)).map(e => JSON.parse(e.split('\ndata: ')[1])) }; };
-const front = open(FRONT, { ip: '10.0.0.1', screen: 'f', ask: true });
-ok(!front.saw('role').length, 'a screen on its own isn’t asked whether it is the front or the rear');
+const front = open(FRONT, { ip: '10.0.0.1', screen: 'f' });
+ok(!front.saw('mains').pop().list.length, 'a screen on its own has no other to join');
 {
   const ASK1 = 'car-ask-00001', ASK2 = 'car-ask-00002', ASK3 = 'car-ask-00003';
   for (const id of [ASK1, ASK2, ASK2 + 'x']) remote.claimCar(id, OWNER);
   remote.claimCar(ASK3, { role: 'friend', uid: 'jamie' });
-  const near = open(ASK1, { ip: '10.0.0.1', screen: 'a1', ask: true });
-  ok(near.saw('role').length === 1, 'a second screen of the same account, on the same network, is asked which screen it is');
+  const near = open(ASK1, { ip: '10.0.0.1', screen: 'a1' });
+  ok(near.saw('mains').pop().list.length === 1, 'a second screen of the same account, on the same network, hears of the first');
   const told = open(ASK2, { ip: '10.0.0.1', screen: 'a2' });
-  ok(!told.saw('role').length, '…but not one that has said already');
-  const away = open(ASK2 + 'x', { ip: '192.168.9.9', screen: 'a3', ask: true });
-  ok(away.saw('role').length === 1, '…and one on another network too (it may follow from there, once allowed)');
-  const friend = open(ASK3, { ip: '10.0.0.1', screen: 'a4', ask: true });
-  ok(!friend.saw('role').length, '…nor someone else’s screen in the same vehicle');
+  const away = open(ASK2 + 'x', { ip: '192.168.9.9', screen: 'a3' });
+  ok(away.saw('mains').pop().list.length === 3, '…and one on another network too (it may follow from there, once allowed)');
+  const friend = open(ASK3, { ip: '10.0.0.1', screen: 'a4' });
+  ok(!friend.saw('mains').pop().list.length, '…but not someone else’s screen in the same vehicle');
   for (const s of [near, told, away, friend]) s.q.emit('close');
 }
 const rear = open(REAR, { ip: '10.0.0.1', screen: 'r', rear: true });

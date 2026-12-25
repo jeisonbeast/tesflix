@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
@@ -27,6 +28,7 @@ const (
 	vigemSHA       = "89220a7865076b342892f98865f3499fb7c4cfd673159e89d352c360fd014c6a"
 	sunshineAPI    = "https://localhost:47990"
 	pairName       = "TesFlix" // the device name the TesFlix server pairs with
+	oldPairName    = "TesCast" // (before the rename)
 )
 
 var sunshineDir = filepath.Join(os.Getenv("ProgramFiles"), "Sunshine")
@@ -215,7 +217,10 @@ func allowFirewall() {
 
 // ---- Sunshine's web API (on this PC only) ----
 
-type sunClient struct{ user, pass string }
+type sunClient struct {
+	user, pass string
+	base       string // its address (the tests' own; empty = sunshineAPI)
+}
 
 var sunHTTP = &http.Client{
 	Timeout: 90 * time.Second, // POST /api/pin waits for the pairing handshake
@@ -226,14 +231,28 @@ var sunHTTP = &http.Client{
 }
 
 func (c sunClient) do(method, path string, body any, out any) error {
+	data, err := c.send(method, path, body, 8<<20)
+	if err == nil && out != nil {
+		return json.Unmarshal(data, out)
+	}
+	return err
+}
+
+// An answer that is plain text (its log).
+func (c sunClient) text(path string, most int64) (string, error) {
+	b, err := c.send("GET", path, nil, most)
+	return string(b), err
+}
+
+func (c sunClient) send(method, path string, body any, most int64) ([]byte, error) {
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
 		rd = bytes.NewReader(b)
 	}
-	req, err := http.NewRequest(method, sunshineAPI+path, rd)
+	req, err := http.NewRequest(method, cmp.Or(c.base, sunshineAPI)+path, rd)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.SetBasicAuth(c.user, c.pass)
 	if body != nil {
@@ -241,20 +260,17 @@ func (c sunClient) do(method, path string, body any, out any) error {
 	}
 	resp, err := sunHTTP.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, most))
 	if resp.StatusCode == 401 {
-		return errLogin
+		return nil, errLogin
 	}
 	if resp.StatusCode != 200 {
-		return fmt.Errorf("Sunshine said %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
+		return nil, fmt.Errorf("Sunshine said %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
 	}
-	if out != nil {
-		return json.Unmarshal(data, out)
-	}
-	return nil
+	return data, nil
 }
 
 var errLogin = errors.New("Sunshine didn't accept the login")
@@ -350,6 +366,31 @@ func (c sunClient) approvePairing(pin string, wait time.Duration) error {
 		}
 		time.Sleep(time.Second)
 	}
+}
+
+// dropOldPairings takes TesFlix's earlier pairings out of Sunshine. It adds one each time without looking, and
+// refuses a client it has twice ("Client certificate identity is not enabled"): linking again would never work.
+// Other devices stay.
+func (c sunClient) dropOldPairings() error {
+	var got struct {
+		Clients []struct {
+			Name string `json:"name"`
+			UUID string `json:"uuid"`
+		} `json:"named_certs"`
+	}
+	if err := c.do("GET", "/api/clients/list", nil, &got); err != nil {
+		return err
+	}
+	for _, d := range got.Clients {
+		if d.Name != pairName && d.Name != oldPairName {
+			continue
+		}
+		if err := c.do("POST", "/api/clients/unpair", map[string]string{"uuid": d.UUID}, nil); err != nil {
+			return err
+		}
+		logf("sunshine: took out an earlier TesFlix pairing")
+	}
+	return nil
 }
 
 var errNoPairing = errors.New("the TesFlix server didn't reach this PC")

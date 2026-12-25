@@ -1,7 +1,8 @@
 // Home: the billboard and its rows.
-import { $, continueOrder, esc, enc, routeNow } from './util.js';
+import { $, continueOrder, esc, enc, isTesla, routeNow, CHOOSE } from './util.js';
+import { nextBtn } from './guest.js';
 import { serviceOfKind } from './services.js';
-import { backdrop, chrome, lastArt, rememberArt } from './app.js';
+import { HELD, backdrop, chrome, rememberArt } from './app.js';
 let missTimer = null; // asks a source that didn't answer again (below)
 import { PLAY_DARK, allSections, api, buildSections, homeCache, homeKeepKey, homeRefreshed, homeShown, keptHome, left, liveSources, loadHomes, pref, sectionCache, sized, smooth, sourceName, sources, startHome, view } from './core.js';
 import { card, channelTile, epCode, liveCard, playHref, skeletonHome, skeletonRows, skeletonWideCards } from './cards.js';
@@ -52,14 +53,18 @@ function bbText(it) {
     ${isEp ? `<div class="line">${esc([epCode(it), it.title].filter(Boolean).join(': '))}</div>` : ''}
     ${bbMeta(it)}
     <div class="row-btns">
-      <a class="btn" href="${playHref(it)}">${PLAY_DARK}${pct ? 'Resume' : 'Play'}${pct ? `<span class="resume-left"><span class="resume-bar"><i data-w="${pct}"></i></span>${left(it.duration - it.viewOffset)}</span>` : ''}</a>
+      <a class="btn" href="${playHref(it)}">${PLAY_DARK}${CHOOSE ? 'Play for everyone' : pct ? 'Resume' : 'Play'}${pct ? `<span class="resume-left"><span class="resume-bar"><i data-w="${pct}"></i></span>${left(it.duration - it.viewOffset)}</span>` : ''}</a>
       ${it.showId ? `<a class="btn ghost" href="#/show/${it.sk}/${enc(it.showId)}">Episodes</a>` : ''}
+      ${CHOOSE ? nextBtn(it) : ''}
     </div>`;
 }
+// The glow behind the page is the title showing, kept as the one a page with no picture of its own opens on.
+function bbGlow() { const it = bbItems[bbIdx]; if (!it) return; rememberArt(bbBg(it)); backdrop(bbBg(it)); }
 function bbShow(i, byHand) {
   const bb = $('bb');
   if (!bb || !bbItems.length) return;
   bbIdx = (i + bbItems.length) % bbItems.length;
+  bbGlow();
   if (bbTurn) bbTurn.restart();
   bb.querySelectorAll('.bb-slide').forEach((s, j) => {
     s.classList.toggle('on', j === bbIdx);
@@ -84,11 +89,12 @@ function bbFrame(scroll) {
   const left = card.offsetLeft - row.offsetLeft, right = left + card.offsetWidth;
   if (left < row.scrollLeft || right > row.scrollLeft + row.clientWidth) row.scrollTo({ left: Math.max(0, left - 24), behavior: smooth() });
 }
+let bbOver = false; // a mouse is resting on the billboard (as on the Games shelf: games.js)
 function bbStart() {
   if (bbTurn) bbTurn.stop();
   if (!inRow()) cwMoved = false; // (Home drawn afresh: the row is back at its start)
-  // Held as every billboard is (lib: billboard.js turns), and while its Continue Watching row is in use or a game is over Home. (A tap holds nothing.)
-  bbTurn = turns({ secs: BB_SECS, alive: () => !!$('bb'), hold: () => bbItems.length < 2 || inRow() || !!$('game'),
+  // Held as every billboard is (lib: billboard.js turns), and while a mouse is over it, its Continue Watching row is in use or a game is over Home. (A tap holds nothing.)
+  bbTurn = turns({ secs: BB_SECS, alive: () => !!$('bb'), hold: () => bbItems.length < 2 || bbOver || inRow() || !!$('game'),
     bar: () => { const bb = $('bb'); return bb && bb.querySelector(`.bb-tick[data-bb="${bbIdx}"] i`); }, next: () => bbShow(bbIdx + 1, false) });
 }
 const rowTouched = (e) => { const box = $('bb') && e.target.closest && e.target.closest('[data-cw], .rw'); if (box && (box.matches('[data-cw]') || box.querySelector('[data-cw]'))) { cwAt = performance.now(); cwMoved = true; } }; // (the row, or the arrows beside it)
@@ -102,13 +108,13 @@ view.addEventListener('click', (e) => { // (a tap on a tick picks its title; a s
 });
 
 // Signed in to Twitch: their follows can be asked for.
-const twitchMine = () => sources().some(x => x.kind === 'twitch' && x.signedIn);
+const twitchMine = () => !CHOOSE && sources().some(x => x.kind === 'twitch' && x.signedIn);
 export async function showHome(quiet) {
   // YouTube is on from the start, so "no media yet" means no library besides it.
   const media = sources().filter(x => x.kind !== 'youtube');
-  if (!media.length && !(sources().length && pref.get('skipWelcome', false))) return showWelcome();
+  if (!CHOOSE && !media.length && !(sources().length && pref.get('skipWelcome', false))) return showWelcome();
   const pending = sources().find(x => !x.librariesChosen);
-  if (pending) return showLibraries(pending.id, true);
+  if (pending && !CHOOSE) return showLibraries(pending.id, true);
   if (!quiet) {
     if (homeCache) { buildSections(); loadHomes(() => homeRefreshed()); }        // been here: show it, refresh behind
     else if (keptHome()) await allSections();                                    // reload: the copy kept on this car
@@ -130,16 +136,15 @@ export async function showHome(quiet) {
   const shown = bbCards.map(i => cont[i]);
   const live = liveSources();
   const many = sources().filter(x => x.kind !== 'youtube').length > 1; // YouTube has its own tab
-  const top = shown[0];
-  if (top) rememberArt(bbBg(top));
-  backdrop(top ? bbBg(top) : lastArt);
+  const top = shown[0], bbHtml = top ? billboard(shown) : ''; // (billboard() sets bbItems, and bbIdx to one of them)
+  if (top) bbGlow(); else backdrop(HELD);
   view.innerHTML = `
-    ${top ? billboard(shown) : ''}
+    ${bbHtml}
     <div data-upnext hidden><h2>Up Next <button class="btn-s un-clear" type="button" data-un-clear>Clear</button></h2><div class="row"></div></div>
     ${cont.length > 1 ? `<h2>Continue Watching</h2><div class="row" data-cw>${cont.map(i => card(i, true, true)).join('')}</div>` : ''}
     ${ytSignedIn() ? `<h2><a href="#/yt">Recommended on YouTube</a></h2><div class="row" data-yt-home>${skeletonWideCards()}</div>` : ''}
     ${twitchMine() ? '<div data-live-now hidden><h2><a href="#/twitch">Live now</a></h2><div class="row"></div></div>' : ''}
-    ${live.length ? `<h2><a href="#/tv">Your Channels</a></h2><div class="row" data-fav="${live[0].id}"><p class="muted">Tap ☆ on a channel to keep it here.</p></div>` : ''}
+    ${live.length ? `<h2><a href="#/tv">Your Channels</a></h2><div class="row" data-fav="${live[0].id}"><p class="muted">${CHOOSE ? 'The vehicle’s favorite channels show here.' : 'Tap ☆ on a channel to keep it here.'}</p></div>` : ''}
     ${homeRows(many)}
     ${homeCache.some(x => x.failed && !x.h) ? `<p class="home-miss">${homeCache.filter(x => x.failed && !x.h).map(x => esc(x.s.name)).join(', ')} didn’t answer. <button class="btn-s" id="home-retry">Retry</button></p>` : ''}
     ${homeCache.some(x => !x.h && !x.failed) ? skeletonRows(1) : ''}`;
@@ -153,6 +158,11 @@ export async function showHome(quiet) {
     bbStart();
     fitMeta($('bb'));
     swipeable($('bb'), { next: () => bbShow(bbIdx + 1, true), prev: () => bbShow(bbIdx - 1, true), many: () => bbItems.length > 1 });
+    bbOver = false;
+    if ($('bb')) {
+      $('bb').onpointermove = (e) => { bbOver = e.pointerType === 'mouse' && !isTesla; };
+      $('bb').onpointerleave = () => { bbOver = false; };
+    }
   }
   // Live now: the Twitch channels this person follows that are live (the row shows only when there are some).
   const ln = view.querySelector('[data-live-now]');
@@ -190,13 +200,13 @@ export async function showHome(quiet) {
       el.innerHTML = items.map(i => card(i, true)).join('');
     };
     const drop = () => { const el = view.querySelector('[data-yt-home]'); if (el) { const box = el.closest('.rw') || el; box.previousElementSibling.remove(); box.remove(); } };
-    try { const k = JSON.parse(localStorage.getItem(ytKey) || 'null'); if (k && Date.now() - k.at < 864e5 && k.items.length) draw(k.items); } catch {}
+    if (!CHOOSE) try { const k = JSON.parse(localStorage.getItem(ytKey) || 'null'); if (k && Date.now() - k.at < 864e5 && k.items.length) draw(k.items); } catch {}
     api('/api/yt/feed/home').then(r => {
       if (!r.items.length) { if (!shown) drop(); return; }
       const items = r.items.slice(0, 20);
       draw(items);
       ytWarm(items.slice(0, 3));
-      try { localStorage.setItem(ytKey, JSON.stringify({ at: Date.now(), items })); } catch {}
+      if (!CHOOSE) try { localStorage.setItem(ytKey, JSON.stringify({ at: Date.now(), items })); } catch {}
     }).catch(() => { if (!shown) drop(); });
   }
   if (live.length) {

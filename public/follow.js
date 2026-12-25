@@ -18,14 +18,16 @@
 // it for everyone. No subtitles.
 import { FrameMeter, Player, audioContext, filmShift, followPlace, followSongKey, followVolume, movedOnFrom, setMasterVolume, soundLines } from './player.js';
 import { playGame } from './game.js';
-import { $, LEVEL_NAME, closeLockCard, drawFsBtn, enc, esc, fsToggle, levelChip, lockCard, onFsChange, pulseChip, queueRows, queueTo, routeNow, skipTally } from './util.js';
+import { $, LEVEL_NAME, closeLockCard, drawFsBtn, enc, esc, fsToggle, levelChip, lockCard, onFsChange, pulseChip, queueRows, queueTo, routeNow, skipTally, CHOOSE } from './util.js';
+import { guestMusic } from './guest.js';
 import { carId, isRear, setScreenRole } from './phones.js';
-import { PAUSE_SVG, PLAY_SVG, api, fmt, pref, prefs, sized, toast } from './core.js';
+import { PAUSE_SVG, PLAY_SVG, api, fmt, left, pref, prefs, sized, toast } from './core.js';
 import { goTo } from './util.js';
 import { leavePlayer } from './app.js';
 import { stopMusic } from './music.js';
 import { holdButton } from './settings.js';
 import { CaptionLayer, SubLoader } from './captions.js';
+import { there, wireDoubleTap } from './dtap.js';
 import { isOne, mayPlay, movedNotice } from './takeover.js';
 import { closeBrowse, openBrowse } from './choose.js';
 import { openMirror } from './mvmirror.js';
@@ -67,7 +69,7 @@ export function setLevel(d) {
   if (lead) { render(); if (was !== level) levelSaid(was); }
 }
 // Browse (at Choose, from the tools): the main screen's library, as its person and profile, over this picture, which plays
-// on underneath with its sound as it was (public/choose.js, public/remote.js as a chooser). Picture, or a pick played now,
+// on underneath with its sound as it was (public/choose.js, public/guest.js). Picture, or a pick played now,
 // comes back. Beside it, this screen's own Home keeps its "Play where?" for its own library (askWhere below).
 function browse() {
   if (!can('choose')) return;
@@ -207,9 +209,21 @@ function ensureView() {
   const fsb = q('[data-f="fs"]'), drawFs = () => drawFsBtn(fsb);
   onFsChange(drawFs);
   drawFs();
+  // A double tap on the picture's left or right third skips 10 s a tap, as the player's does (dtap.js); at Watch, the
+  // card that says who has the controls, by the skip button of that side.
+  wireDoubleTap(view, {
+    pic: () => q('.screen'),
+    can: () => can('control') && !offline && !!fp && !mv && there(q('[data-f="rew"]')) && q('.f-menu').hidden,
+    shown: () => !q('.controls').classList.contains('hide'),
+    show: (on) => { if (on) showControls(); else hideControls(); },
+    go: skipBy,
+    at: () => fp && !mv && st && st.duration ? { t: fp.currentTime + filmShift(st), d: st.duration } : null,
+    refuse: (s) => { if (fp && !mv && (!can('control') || offline)) { lockCard(q(`[data-f="${s < 0 ? 'rew' : 'fwd'}"]`), `${mainName()} has the controls`); showControls(true); } },
+  });
 }
 
-const skip = skipTally((d) => toFront({ type: 'skip', d: Math.max(-600, Math.min(600, d)) }).catch(() => {}));
+const skipBy = (d) => toFront({ type: 'skip', d: Math.max(-600, Math.min(600, d)) }).catch(() => {});
+const skip = skipTally(skipBy);
 // A multi-view: a tap on a tile not heard, at Control, hears it for everyone (the main screen does, and this one follows).
 function hearTap(e) {
   const slot = mv.tileAt(e.clientX, e.clientY);
@@ -292,8 +306,8 @@ async function openWho() {
   m.classList.remove('f-left');
   const draw = () => {
     const lv = REAR_LEVELS.find(([v]) => v === level) || REAR_LEVELS[0];
-    m.innerHTML = `<div class="mh">Following</div>${whoList.map(x => `<button role="menuitemradio" aria-checked="${x.following}" class="mi${x.following ? ' on' : ''}" data-main="${esc(x.id)}"><span>${esc(x.name)}</span><span class="note">${x.asks ? 'Asks first' : x.near ? 'This network' : 'Another network'}</span></button>`).join('')}${myName ? `<div class="mi-note">Shown there as “${esc(myName)}”</div>` : ''}
-      <div class="mh sep">${esc(lv[1])}</div><div class="mi-note">${esc(LEVEL_SAYS[level] || '')}</div><button class="mi" data-leave="1"><span>Stop following</span></button>`;
+    m.innerHTML = `<div class="mh">Joined</div>${whoList.map(x => `<button role="menuitemradio" aria-checked="${x.following}" class="mi${x.following ? ' on' : ''}" data-main="${esc(x.id)}"><span>${esc(x.name)}</span><span class="note">${x.asks ? 'Asks first' : x.near ? 'This network' : 'Another network'}</span></button>`).join('')}${myName ? `<div class="mi-note">Shown there as “${esc(myName)}”</div>` : ''}
+      <div class="mh sep">${esc(lv[1])}</div><div class="mi-note">${esc(LEVEL_SAYS[level] || '')}</div><button class="mi" data-leave="1"><span>Leave</span></button>`;
   };
   whoList = whoList.length ? whoList : [{ id: lead, name: mainName(), following: true, near: true }];
   draw();
@@ -686,97 +700,170 @@ export const followStats = () => { const fp_ = fp || mp; return fp_ && { music: 
   sound: fp_.hasAudio ? (fp_.volume ? 'on' : 'muted') : fp_.soundIn ? 'starting' : 'off', soundable: fp_.soundable, latency: fp_.clock && fp_.clock.latency, trim: fp_.clock && fp_.clock.trim,
   trimLo: fp_.clock && fp_.clock.trimLo, trimHi: fp_.clock && fp_.clock.trimHi, lined: fp_.clock && fp_.clock.lined, anchors: fp_.stats.anchors || 0, ctx: fp_.clock && fp_.clock.ctx ? fp_.clock.ctx.state : null, subs: subShown, cues: captions ? captions.cues.length : 0 }; };
 
-// ---- On its own: "Follow Tesla" ------------------------------------------------------------
+// ---- On its own: the main screen it could join ---------------------------------------------
 // The server says which main screen this following screen could follow (its name, whether it asks first) and what it
 // is playing, while this screen isn't following it; and how many main screens of its account are on (more than one: the
 // picker, once a visit). It asks by itself, once a page (autoAsk), when it was just made a following screen (whichever main
 // screen it would follow, playing or not), or when it followed that main screen before following needed allowing
 // (`known`, 2026-12-10) and that one plays something. Never over the picker: picking there asks.
-let offerEl = null, pickerSeen = false, autoAsked = false;
+let pickerSeen = false, autoAsked = false;
 const justFollowing = () => { try { return sessionStorage.getItem('tesflix.askFollow') === '1'; } catch { return false; } }; // (set by phones.js setScreenRole)
+const notAskFollow = () => { try { sessionStorage.removeItem('tesflix.askFollow'); } catch {} };
 export function offerFront(info) {
   front = info && typeof info === 'object' ? info : { present: false, title: '', level: 'watch' };
   if (!lead) { level = front.level || 'watch'; leadName = front.name || ''; }
-  if (!offerEl) {
-    offerEl = document.createElement('button');
-    offerEl.type = 'button';
-    offerEl.className = 'follow-offer glass';
-    offerEl.hidden = true;
-    offerEl.addEventListener('click', () => { offerEl.hidden = true; if (front.asks) askFollow(front.id, front.name); else api('/api/car/follow', { body: { car: carId, on: true, lead: front.id } }).catch(() => {}); });
-    document.body.appendChild(offerEl);
-  }
-  offerEl.hidden = !front.title || !!lead || !!stopEl;
-  offerEl.innerHTML = `<span class="fo-k">Follow ${esc(front.name || '')}</span><span class="fo-t">${esc(front.title || '')}</span>`;
-  if (!isRear || lead || !$('sheet').hidden || document.querySelector('.role-ask')) return;
-  if (front.count > 1 && !pickerSeen && performance.now() < 30e3) { pickerSeen = true; autoAsked = true; try { sessionStorage.removeItem('tesflix.askFollow'); } catch {} showPicker(); } // (only as the screen comes on)
+  if (!isRear || lead || !$('sheet').hidden) return;
+  if (chosenMain) { const m = chosenMain; chosenMain = null; pickerSeen = autoAsked = true; notAskFollow(); return chooseMain(m); } // (picked before the reload: askScreenRole)
+  if (sheetEl || $('bar').hidden) return; // (Select User, its own film: asked once they are gone, frontAgain)
+  if (front.count > 1 && !pickerSeen && performance.now() < 30e3) { const just = justFollowing(); pickerSeen = true; autoAsked = true; notAskFollow(); showPicker(false, just); } // (only as the screen comes on)
   else if (front.count <= 1 && front.asks && front.id && !asking && !autoAsked && (justFollowing() || (front.known && front.title))) {
-    autoAsked = true; try { sessionStorage.removeItem('tesflix.askFollow'); } catch {}
+    autoAsked = true; notAskFollow();
     askFollow(front.id, front.name, true);
   }
 }
 
-// ---- Which screen to follow (the picker) ---------------------------------------------------------------------
-// Each main screen of this account that is on: its name, what it plays with a still of it (refreshed every 3 s while the
-// picker is open; the poster until a still comes, and if none can be had), and whether following it asks first. One
-// playing nothing is shown greyed. Picking one follows it, or asks.
-let pickTimer = null, pickShown = 0;
-const IDLE_SVG = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2.5"></rect><path d="M9 20h6"></path></svg>';
-const tagOf = (m) => m.asks ? 'Asks first' : m.near ? 'This network' : 'Another network';
-export async function showPicker() {
-  const card = $('sheet-card'), me = ++pickShown;
-  let list;
-  try { list = (await api(`/api/car/mains?car=${enc(carId)}`)).mains || []; } catch (err) { toast(err.message); return; }
-  if (me !== pickShown) return;
-  if (!list.length) { toast('No other screen is on'); return; }
-  card.classList.add('compact', 'pick-sheet');
-  card.innerHTML = `<h2 class="pick-h">Follow which screen?</h2>
-    <div class="svc-choices one">${list.map(m => `<button class="svc-choice${m.playing ? '' : ' idle'}" type="button" data-pick="${esc(m.id)}">${m.playing && m.thumb ? `<img class="f-thumb" src="${sized(m.thumb, 256, 144)}" alt="">` : `<span class="f-idle">${IDLE_SVG}</span>`}<span class="grow"><b>${esc(m.name)}</b><span class="hint">${esc(m.playing ? m.title || 'Playing' : 'Nothing playing')}</span></span><span class="tag">${tagOf(m)}</span></button>`).join('')}</div>
-    <button class="btn ghost block" type="button" data-pick="">Not now</button>`;
-  $('sheet').hidden = false;
-  card.onclick = (e) => {
-    const b = e.target.closest('[data-pick]'); if (!b) return;
-    closePicker();
-    const m = list.find(x => x.id === b.dataset.pick);
-    if (m) chooseMain(m);
+// ---- The sheet with the picture --------------------------------------------------------------------------------------
+// Which screen this is (askScreenRole), which one to follow (showPicker) and waiting to be allowed (askFollow) are one
+// sheet, and its picture stays the same through them: what the main screen plays now. A still, refreshed every 3 s while the
+// sheet is open; the poster until one comes; a screen drawn for one that plays nothing. Allowed, the picture grows into the
+// player.
+// Up to four on: the pictures fill the screen (`.full`), one whole, two a half each, three a half and two
+// quarters (the last to start has the half), four a quarter each; the whole of a picture is its button. One that plays nothing is a screen drawn in its place.
+// Five or more, however many: a card with a list that scrolls, those that play first (their own small pictures, no stills).
+const FULL_MAX = 4;
+const fullFor = (list) => list.length <= FULL_MAX;
+const TV_SVG = '<svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2.5"></rect><path d="M9 20.5h6"></path></svg>';
+const RING_SVG = '<span class="fs-ring" aria-hidden="true"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M24 6a18 18 0 0 1 18 18"></path></svg></span>';
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let sheetEl = null, sheetKind = '', sheetTimer = null, sheetEsc = null;
+const stills = new Map(); // main screen -> its last still (an <img> can show it at once)
+function closeFollowSheet() {
+  clearInterval(sheetTimer);
+  const el = sheetEl; sheetEl = null; sheetKind = ''; sheetEsc = null;
+  if (!el) return;
+  if (!el.classList.contains('full')) return el.remove();
+  el.onclick = null; el.style.pointerEvents = 'none'; // (it lifts off the page behind it)
+  el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }).finished.catch(() => {}).then(() => el.remove());
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetEl && sheetEsc) sheetEsc(); });
+/** Draws the sheet, or draws it again with something else: it comes up only once. `press(what, id)`: a button's data-a. `full`: over the whole screen. */
+function followSheet(kind, html, press, esc_ = null, full = false) {
+  const fresh_ = !sheetEl;
+  if (fresh_) { sheetEl = document.createElement('div'); sheetEl.innerHTML = '<div class="fs-card glass" role="dialog" aria-modal="true" aria-labelledby="fs-h" tabindex="-1"><div class="fs-in"></div></div>'; document.body.appendChild(sheetEl); }
+  const el = sheetEl, box = el.querySelector('.fs-in');
+  const pics = new Map([...box.querySelectorAll('[data-live]')].map(x => [x.dataset.live, x.querySelector('img')]));
+  const was = box.querySelector('.fs-list'), at = was ? was.scrollTop : 0;
+  el.className = `sheet f-sheet${full ? ' full' : ''}${html.includes('fs-two') ? ' wide' : ''}${html.includes('fs-list') ? ' many' : ''}${kind === 'wait' ? ' waits' : ''}`;
+  sheetKind = kind; sheetEsc = esc_;
+  box.innerHTML = html + (kind === 'role' || kind === 'pick' ? '<button class="news-x fs-x" type="button" data-a="x" aria-label="Close">✕</button>' : '') + (full ? '<i class="fs-shade" aria-hidden="true"></i>' : '');
+  if (at && box.querySelector('.fs-list')) box.querySelector('.fs-list').scrollTop = at; // (drawn again: where it was scrolled to)
+  for (const x of box.querySelectorAll('[data-live]:not(.idle) > img')) { const was = pics.get(x.parentElement.dataset.live); if (was && was.naturalWidth) x.replaceWith(was); } // (the picture that is up stays up)
+  el.onclick = (e) => {
+    if (e.target === el) { if (esc_) esc_(); return; }
+    const b = e.target.closest('[data-a]'); if (b && !b.disabled) press(b.dataset.a, b.dataset.id);
   };
-  $('sheet').onclick = (e) => { if (e.target === $('sheet')) closePicker(); };
-  // The stills: fetched beside the page, put in only once one has come, so a row never shows a broken picture.
-  const stills = () => {
-    if (me !== pickShown || $('sheet').hidden) return closePicker();
-    for (const m of list) {
-      if (!m.playing) continue;
-      const row = card.querySelector(`[data-pick="${CSS.escape(m.id)}"]`); if (!row) continue;
+  if (fresh_) sheetEl.querySelector('.fs-card').focus(); // (the sheet, not a choice: neither looks picked already)
+}
+const words = (h, p) => `<div class="fs-words"><h2 id="fs-h">${h}</h2>${p ? `<p>${p}</p>` : ''}</div>`;
+const acts = (html) => (html ? `<div class="fs-acts">${html}</div>` : '');
+const live = (m, small) => {
+  const src = !m.playing ? '' : small ? (m.art || m.thumb ? sized(m.art || m.thumb, 480, 270) : '') : m.art ? sized(m.art, 1920, 1080) : stills.get(m.id) || (m.thumb ? sized(m.thumb, 960, 540) : '');
+  return `<span class="fs-live${m.playing ? '' : ' idle'}" data-live="${esc(m.id)}">${TV_SVG}${m.playing ? '' : `<b>${esc(m.name)}</b><span>${m.hush ? 'Playing now' : 'Nothing playing'}</span>`}${src ? `<img src="${esc(src)}" alt="">` : ''}${m.pct == null ? '' : `<span class="fs-bar"><i></i></span>`}</span>`;
+};
+const mainsNow = async () => (await api(`/api/car/mains?car=${enc(carId)}`)).mains || [];
+/** Keeps the pictures of `list()` new while the sheet is as it is now (`kind`); `again()`, when given, first asks what is on. `later`: not yet (this screen isn't connected). */
+function keepLive(kind, list, again, later) {
+  clearInterval(sheetTimer);
+  const el = sheetEl, on = () => sheetEl === el && sheetKind === kind;
+  const pictures = () => {
+    if (list().length > FULL_MAX) return; // (the long list: no picture taken of each)
+    for (const m of list()) {
+      if (!m.playing || m.art) continue; // (its own wide picture is up: nothing newer to show)
       const img = new Image();
-      img.onload = () => {
-        if (me !== pickShown) return;
-        let el = row.querySelector('.f-thumb');
-        if (!el) { el = document.createElement('img'); el.className = 'f-thumb'; el.alt = ''; row.querySelector('.f-idle').replaceWith(el); }
-        el.src = img.src;
+      img.alt = '';
+      img.onload = () => { // (put in only once it has come: never a broken picture)
+        stills.set(m.id, img.src);
+        const box = on() && el.querySelector(`[data-live="${CSS.escape(m.id)}"]:not(.idle)`); if (!box) return;
+        const old = box.querySelector('img'); if (old) old.replaceWith(img); else box.querySelector('svg').after(img);
       };
       img.src = `/api/car/still?car=${enc(carId)}&lead=${enc(m.id)}&n=${Date.now()}`;
     }
   };
-  stills();
-  clearInterval(pickTimer);
-  pickTimer = setInterval(stills, 3000);
+  if (!later) pictures();
+  sheetTimer = setInterval(async () => { if (!on()) return; if (again) await again().catch(() => {}); if (on()) pictures(); }, 3000);
 }
-function closePicker() {
-  clearInterval(pickTimer); pickTimer = null;
-  const card = $('sheet-card');
-  if (!card.classList.contains('pick-sheet')) return;
-  pickShown++;
-  $('sheet').hidden = true; card.innerHTML = ''; card.classList.remove('compact', 'pick-sheet'); card.onclick = null; $('sheet').onclick = null;
+const drawnAs = (list) => JSON.stringify(list.map(m => [m.id, m.name, m.playing, m.title, m.sub, m.art, m.paused, m.live, m.asks, m.hush]));
+const barsOf = (list) => { for (const m of list) { const i = sheetEl && sheetEl.querySelector(`[data-live="${CSS.escape(m.id)}"] .fs-bar i`); if (i && m.pct != null) i.style.width = `${m.pct}%`; const p = sheetEl && sheetEl.querySelector(`[data-prog="${CSS.escape(m.id)}"]`); if (p) { p.querySelector('i').style.width = `${m.pct}%`; if (m.left != null) p.querySelector('.fs-left').textContent = left(m.left); } } };
+/** The sheet for the main screens that are on, drawn again as they change; none left: it goes. `draw(list)` gives its words. */
+function mainsSheet(kind, list, draw, press, esc_, as = (l) => l) {
+  list = as(list);
+  const show = () => (followSheet(kind, draw(list), (a, id) => press(a, list.find(m => m.id === id) || list[0]), esc_, fullFor(list)), barsOf(list));
+  show();
+  keepLive(kind, () => list, async () => {
+    const was = drawnAs(list), now = as(await mainsNow());
+    if (sheetKind !== kind) return;
+    if (!now.length) return closeFollowSheet();
+    const place = new Map(list.map((m, i) => [m.id, i])), of = (m) => (place.has(m.id) ? place.get(m.id) : 1e6);
+    list = now.sort((a, b) => of(a) - of(b)); // (none moves under a finger: a new one comes last)
+    if (drawnAs(now) !== was) show(); else barsOf(now);
+  });
 }
+// What a main screen plays, in words: where, its name, and how far in it is.
+const nowWords = (m) => `<div class="fs-words"><p class="fs-now">${m.paused ? 'Paused' : 'Now playing'} on ${esc(m.name)}</p><h2 id="fs-h">${esc(m.title || 'Your other screen')}</h2>${m.sub ? `<p>${esc(m.sub)}</p>` : ''}${m.live ? '<p class="fs-prog">Live</p>' : m.pct == null ? '' : `<div class="fs-prog" data-prog="${esc(m.id)}"><span class="fs-bar"><i></i></span><span class="fs-left">${m.left == null ? '' : left(m.left)}</span></div>`}</div>`;
+const said = (m, joined) => esc(m.id === joined ? 'Joined' : m.playing ? [m.title || 'Playing', m.live ? 'Live' : m.left != null ? left(m.left) : ''].filter(Boolean).join(' · ') : m.hush ? 'Playing now' : 'Nothing playing');
+const rowsOf = (list, joined) => {
+  const many = list.length > FULL_MAX, go = fullFor(list);
+  return `<div class="${many ? 'fs-list' : `fs-two n${list.length}`}">${list.map(m => `<button class="fs-pick" type="button" data-a="go" data-id="${esc(m.id)}">${live(m, many)}<span class="fs-t"><b>${esc(m.name)}</b><span>${said(m, joined)}</span></span>${go && m.id !== joined ? '<span class="fs-go">Join</span>' : ''}</button>`).join('')}</div>`;
+};
+
+// ---- Which screen to follow (the picker) ---------------------------------------------------------------------
+// Each main screen of this account that is on: its name and what it plays, with the picture. Picking one follows it, or asks.
+/** The page with the bar is back (join.js). */
+export const frontAgain = () => { if (isRear && !lead) offerFront(front); };
+export async function showPicker(asked, idle) { // (`asked`: opened by the person, so ✕ is enough; else only when something plays, or `idle`: just made a joined screen)
+  let list;
+  try { list = await mainsNow(); } catch (err) { toast(err.message); return; }
+  if (sheetEl) return;
+  if (!list.length) { if (asked) toast('No other screen is on'); return; }
+  if (!asked && !idle && !list.some(m => m.playing)) { pickerSeen = false; return; }
+  mainsSheet('pick', list, (l) => `${words('Join which screen?')}${rowsOf(l)}${acts(asked ? '' : '<button class="btn quiet" type="button" data-a="no">Not now</button>')}`,
+    (a, m) => { if (a === 'go') chooseMain(m); else closePicker(); }, closePicker);
+}
+function closePicker() { if (sheetKind === 'pick') closeFollowSheet(); }
 function chooseMain(m) {
   if (m.asks) return askFollow(m.id, m.name);
+  closePicker();
   api('/api/car/follow', { body: { car: carId, on: true, lead: m.id } }).catch((err) => { if (err.code === 'ASK_FIRST') askFollow(m.id, m.name); else toast(err.message); });
+}
+
+// ---- The picture grows into the player ----------------------------------------------------------------------------------
+// From where it is in the sheet to where the film will be, and off once the film is there (or after 4 s: a slow start shows
+// the player's own wait).
+let grown = null;
+function growPicture() {
+  const box = sheetEl && sheetEl.querySelector('.fs-live:not(.idle)'), from = box && box.querySelector('img');
+  if (!from || !from.naturalWidth || grown) return false;
+  const r = box.getBoundingClientRect(), a = from.naturalWidth / from.naturalHeight, W = innerWidth, H = innerHeight, img = grown = new Image();
+  img.src = from.src; img.alt = ''; img.className = 'f-grow';
+  document.body.appendChild(img);
+  if (!calm.matches) {
+    const s = Math.max(r.width, r.height * a) / Math.min(W, H * a), x = Math.max(0, (W - r.width / s) / 2), y = Math.max(0, (H - r.height / s) / 2);
+    img.animate([{ transform: `translate(${r.left + r.width / 2 - W / 2}px, ${r.top + r.height / 2 - H / 2}px) scale(${s})`, clipPath: `inset(${y}px ${x}px round ${8 / s}px)` }, { transform: 'none', clipPath: 'inset(0px 0px round 0px)' }], { duration: 620, easing: 'cubic-bezier(.3,.75,.15,1)' });
+  }
+  const t0 = Date.now(), wait = setInterval(() => {
+    const up = Date.now() - t0;
+    if (up < 640 || (up < 4000 && !(lead && ((fp && fp.stats.drawn) || (st && st.view === 'music'))))) return;
+    clearInterval(wait);
+    img.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }).finished.catch(() => {}).then(() => { img.remove(); grown = null; });
+  }, 80);
+  return true;
 }
 
 // ---- Asking a main screen ------------------------------------------------------------------------------------------
 // Every following screen asks, on any network (lib/remote.js "Following"). The main screen hears (its notice: askNotice)
 // and its person holds Allow, or not. Here: waiting, with Cancel; then following, or "didn't allow it" / "no answer",
 // with Ask again (not before the server lets it: no countdown is shown). Asked by itself (`quiet`: offerFront), a wait
-// after a refusal says nothing: "Follow Tesla" stays.
+// after a refusal says nothing: the Join button stays.
 let myName = '', asking = null, askAgainTimer = null;
 export const setMyName = (n) => { myName = n || myName; };
 /** Its main screen pointed at it in its list ("which one is that?"): the chip pulses for about 3 s while it follows, and
@@ -786,43 +873,40 @@ export function pointed(d) {
   if (view && !view.hidden && lead) { pulseChip(q('.f-who .lvl'), 'lvl-point'); showControls(true); }
   toast(`This is ${myName || 'this screen'}`);
 }
-function askSheet(html) {
-  const card = $('sheet-card');
-  closePicker();
-  card.classList.add('compact');
-  card.innerHTML = `<div class="item-sheet">${html}</div>`;
-  $('sheet').hidden = false;
-  return card;
+function closeAskSheet() { clearTimeout(askAgainTimer); asking = null; if (sheetKind === 'wait' || sheetKind === 'said') closeFollowSheet(); }
+const pictureOf = (m) => m ? live({ ...m, pct: null }) : '';
+function waitSheet(m, name, cancel, later) {
+  followSheet('wait', `${m && m.playing ? pictureOf(m).replace(/<\/span>$/, `${RING_SVG}</span>`) : pictureOf(m)}${words(`Waiting for ${esc(name)}`, 'Hold Allow on its screen. You only do this once.')}${acts(`<button class="btn quiet" type="button" data-a="cancel">Cancel</button>`)}`, cancel, cancel, true);
+  if (m) keepLive('wait', () => [m], null, later);
 }
-function closeAskSheet() { clearTimeout(askAgainTimer); asking = null; $('sheet').hidden = true; $('sheet-card').innerHTML = ''; $('sheet-card').classList.remove('compact'); $('sheet-card').onclick = null; }
 export async function askFollow(id, name, quiet) {
   if (!id) return;
-  asking = { id, name: name || 'the main screen' };
+  const me = asking = { id, name: name || 'the main screen', main: null };
   let r;
   try { r = await api('/api/car/follow-ask', { body: { car: carId, lead: id } }); }
-  catch (err) { if (err.code === 'ASK_WAIT' && !quiet) return askEnded({ lead: id, name, result: 'wait', until: err.until }); asking = null; if (!quiet) toast(err.message); return; }
-  if (r.allowed) { asking = null; api('/api/car/follow', { body: { car: carId, on: true, lead: id } }).catch(() => {}); return; }
-  const card = askSheet(`<h2 class="where-h">Waiting for ${esc(asking.name)}</h2><p class="waiting">Allow it on ${esc(asking.name)}’s screen</p>${myName ? `<p class="ra-foot">Shown there as “${esc(myName)}”</p>` : ''}<button class="btn ghost block" type="button" data-a="cancel">Cancel</button>`);
-  card.onclick = (e) => { if (!e.target.closest('[data-a="cancel"]')) return; api('/api/car/follow-ask', { body: { car: carId, lead: id, cancel: true } }).catch(() => {}); closeAskSheet(); };
+  catch (err) { if (asking !== me) return; if (err.code === 'ASK_WAIT' && !quiet) return askEnded({ lead: id, name, result: 'wait', until: err.until }); closeAskSheet(); closePicker(); if (!quiet) toast(err.message); return; }
+  if (r.allowed) { closeAskSheet(); closePicker(); api('/api/car/follow', { body: { car: carId, on: true, lead: id } }).catch(() => {}); return; }
+  me.main = await mainsNow().then(l => l.find(m => m.id === id) || null, () => null);
+  if (asking !== me) return; // (answered, or given up, meanwhile)
+  waitSheet(me.main, me.name, () => { api('/api/car/follow-ask', { body: { car: carId, lead: id, cancel: true } }).catch(() => {}); closeAskSheet(); });
 }
 /** The main screen answered (or the two minutes ran out). */
 export function askEnded(d) {
   if (!d) return;
-  if (d.result === 'allowed') { if (asking && asking.id === d.lead) closeAskSheet(); toast(`Following ${d.name}`); return; }
+  if (d.result === 'allowed') {
+    const mine = asking && asking.id === d.lead, plays = mine && asking.main && asking.main.playing;
+    if (!(mine && plays && growPicture())) toast(mine && asking.main && !plays ? `Joined ${d.name}. It starts here when it plays` : `Joined ${d.name}`);
+    if (mine) closeAskSheet();
+    return;
+  }
   if (d.result === 'cancelled') return;
   if (d.result !== 'wait' && (!asking || asking.id !== d.lead)) return;
-  const name = d.name || (asking && asking.name) || 'The main screen';
-  const card = askSheet(`<h2 class="where-h">${d.result === 'timeout' ? `No answer from ${esc(name)}` : d.result === 'wait' ? `Can’t ask ${esc(name)} yet` : `${esc(name)} didn’t allow it`}</h2><button class="btn block" type="button" data-a="again"${d.result === 'timeout' ? '' : ' disabled'}>Ask again</button><button class="btn ghost block" type="button" data-a="close">Close</button>`);
-  asking = { id: d.lead, name };
+  const name = d.name || (asking && asking.name) || 'The main screen', main = (asking && asking.main) || null;
+  asking = { id: d.lead, name, main };
+  followSheet('said', `${pictureOf(main)}${words(d.result === 'timeout' ? `No answer from ${esc(name)}` : d.result === 'wait' ? `Can’t ask ${esc(name)} yet` : `${esc(name)} didn’t allow it`)}${acts(`<button class="btn quiet" type="button" data-a="close">Close</button><button class="btn" type="button" data-a="again"${d.result === 'timeout' ? '' : ' disabled'}>Ask again</button>`)}`,
+    (a) => { if (a === 'again') askFollow(d.lead, name); else closeAskSheet(); }, closeAskSheet, true);
   clearTimeout(askAgainTimer);
-  if (d.result !== 'timeout') askAgainTimer = setTimeout(() => { const b = card.querySelector('[data-a="again"]'); if (b) b.disabled = false; }, Math.max(1000, (Number(d.until) || Date.now() + 60e3) - Date.now()));
-  card.onclick = (e) => {
-    const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
-    const again = b.dataset.a === 'again' && asking;
-    const { id, name: n } = asking || {};
-    closeAskSheet();
-    if (again) askFollow(id, n);
-  };
+  if (d.result !== 'timeout') askAgainTimer = setTimeout(() => { const b = sheetKind === 'said' && sheetEl.querySelector('[data-a="again"]'); if (b) b.disabled = false; }, Math.max(1000, (Number(d.until) || Date.now() + 60e3) - Date.now()));
 }
 
 // ---- The main screen stopped: keep watching here -------------------------------------------------------------------
@@ -845,13 +929,14 @@ function stopOffer(d) {
   stopEl = document.createElement('div');
   stopEl.className = 'f-ask on-page glass';
   stopEl.setAttribute('role', 'status');
-  stopEl.innerHTML = `<span class="fa-t"><b><em>${esc(d.name || mainName())}</em> ${d.why === 'off' ? 'is off' : 'stopped'}</b><span>${esc(d.item.title || '')}</span></span><button class="btn" type="button" data-s="keep">Keep watching here</button><button class="news-x" type="button" data-s="x" aria-label="Not now">✕</button>`;
+  stopEl.style.setProperty('--stop', `${STOP_OFFER_MS}ms`);
+  stopEl.innerHTML = `<span class="fa-c" aria-hidden="true"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke-width="4"><circle cx="28" cy="28" r="24"></circle><circle cx="28" cy="28" r="24" pathLength="1"></circle></svg><span>${STOP_OFFER_MS / 1000}</span></span><span class="fa-t"><b>${esc(d.name || mainName())} ${d.why === 'off' ? 'is off' : 'stopped'}</b><span>${esc(d.item.title || '')}</span></span><button class="btn" type="button" data-s="keep">Keep watching here</button><button class="news-x" type="button" data-s="x" aria-label="Not now">✕</button>`;
   stopEl.onclick = (e) => { const b = e.target.closest('[data-s]'); if (!b) return; if (b.dataset.s === 'keep') keepWatching(d.item); else clearStopOffer(); };
   document.body.appendChild(stopEl);
-  if (offerEl) offerEl.hidden = true;
-  stopTimer = setTimeout(clearStopOffer, STOP_OFFER_MS);
+  const until = Date.now() + STOP_OFFER_MS, left = stopEl.querySelector('.fa-c > span');
+  stopTimer = setInterval(() => { const n = Math.ceil((until - Date.now()) / 1000); if (n > 0) left.textContent = n; else clearStopOffer(); }, 250);
 }
-function clearStopOffer() { clearTimeout(stopTimer); if (stopEl) { stopEl.remove(); stopEl = null; } }
+function clearStopOffer() { clearInterval(stopTimer); if (stopEl) { stopEl.remove(); stopEl = null; } }
 
 // ---- Choosing for everyone --------------------------------------------------------------
 // At "choose", something picked on the rear screen can play for the whole vehicle: the front
@@ -862,6 +947,7 @@ function clearStopOffer() { clearTimeout(stopTimer); if (stopEl) { stopEl.remove
 // and asked here if another of the person's screens is playing one (public/takeover.js). `x.title`: for Up Next, where
 // the service's own item says only what is playing now.
 export function askWhere(kind, x, here) {
+  if (CHOOSE) { if (kind === 'music') guestMusic(x); return true; } // (a guest's pages play nothing here)
   if (!isRear || !front.present || level !== 'choose') return false;
   if (kind === 'video' && keptHere(x.sk, x.id)) return false; // (kept watching here after the main screen stopped)
   if (kind === 'game' && x.kind === 'gfn') return false; // (GeForce NOW's picture never passes through the server: no one else could see it)
@@ -929,39 +1015,73 @@ export function askRearSignin(d) {
   askTimer = setTimeout(close, 2 * 60e3);
 }
 
-// ---- Which screen is this? -------------------------------------------------------------------
-// Asked once, when this screen comes on while another screen of the same account is already on
-// (lib/remote.js). Each choice is drawn as the vehicle from above with that screen lit. A following
-// screen asks its main screen at once (a reload: it connects as a following screen, and offerFront asks).
-const SEAT = (lit) => `<svg class="ra-car" viewBox="0 0 64 104" aria-hidden="true">
-  <rect x="6" y="4" width="52" height="96" rx="20" class="ra-body"></rect>
-  <rect x="13" y="30" width="16" height="20" rx="5" class="ra-seat"></rect><rect x="35" y="30" width="16" height="20" rx="5" class="ra-seat"></rect>
-  <rect x="13" y="62" width="38" height="20" rx="6" class="ra-seat"></rect>
-  <rect x="24" y="${lit === 'front' ? 20 : 55}" width="16" height="${lit === 'front' ? 6 : 4}" rx="2" class="ra-screen"></rect>
-</svg>`;
-let roleEl = null;
-export function askScreenRole() {
-  if (roleEl || document.querySelector('.rear-ask')) return;
-  roleEl = document.createElement('div');
-  roleEl.className = 'sheet role-ask';
-  roleEl.innerHTML = `<div class="sheet-card compact glass" role="dialog" aria-modal="true" aria-labelledby="ra-h" tabindex="-1">
-    <h2 id="ra-h">Another of your screens is on</h2>
-    <p class="muted">Which one is this?</p>
-    <div class="ra-pick">
-      <button class="ra-opt" type="button" data-role="front">${SEAT('front')}<span class="ra-t">Main screen</span><span class="ra-s">Plays for everyone</span></button>
-      <button class="ra-opt" type="button" data-role="rear">${SEAT('rear')}<span class="ra-t">Following screen</span><span class="ra-s">Shows what a main screen plays, or its own with headphones</span></button>
-    </div>
-    <p class="ra-foot">You can change this, and its name, in Settings → Display.</p>
-  </div>`;
-  document.body.appendChild(roleEl);
-  roleEl.querySelector('.sheet-card').focus(); // (the sheet, not a choice: neither looks picked already)
-  roleEl.onclick = (e) => {
-    const b = e.target.closest('[data-role]'); if (!b) return;
-    setScreenRole(b.dataset.role);
-    roleEl.remove(); roleEl = null;
-    if (b.dataset.role === 'rear') location.reload(); // (it connects again as a following screen and asks to follow)
-    else toast('This is the main screen');
-  };
+// ---- Watch it here too? ----------------------------------------------------------------------
+// Asked once, when this screen comes on while a main screen of the same account is already on (lib/remote.js): the picture of
+// what it plays, and whether to follow it or to use this screen on its own. More than one on: which, by their pictures. To
+// follow, the page loads again (it connects as a following screen) with the same sheet, waiting, and asks (offerFront).
+const FOLLOW_PIC = 'tesflix.followPic';
+let chosenMain = null, roleAsked = false;
+/** `show`: opened with the top bar's Join button (public/join.js), so ✕ is enough and there is no Not now; `joined`: the main
+ *  screen this one has joined, with Leave (it is a main screen again). `first`: before Select User; `pick(id)`: a user has a
+ *  PIN, so what plays isn't named or shown, and Join asks for the user first (join.js askFirst). */
+export async function askScreenRole(show, joined, { first = false, pick = null } = {}) {
+  if ((roleAsked && !show) || sheetEl || document.querySelector('.rear-ask')) return;
+  roleAsked = true;
+  let list = [];
+  try { list = await mainsNow(); } catch {}
+  if (!list.length || sheetEl || (!show && ((!first && $('bar').hidden) || !list.some(m => m.playing)))) { roleAsked = false; if (show && !sheetEl) toast('No other main screen is on'); return; } // (only following screens are on: nothing to follow, so nothing to ask)
+  const quiet = joined ? '<button class="btn quiet fs-leave" type="button" data-a="own">Leave</button>' : show ? '' : '<button class="btn quiet" type="button" data-a="own">Not now</button>';
+  mainsSheet('role', list, (l) => {
+    if (l.length > 1) return `${words('Join which screen?')}${rowsOf(l, joined)}${acts(quiet)}`;
+    const m = l[0];
+    if (m.id === joined) return `${live({ ...m, pct: null })}${words(`Joined to ${esc(m.name)}`, m.playing ? '' : 'It shows here when it plays.')}${acts(quiet)}`;
+    if (m.hush) return `${live(m)}${words(`Join ${esc(m.name)}?`, 'Select a user first.')}${acts(`${quiet}<button class="btn" type="button" data-a="go">Join</button>`)}`;
+    return `${m.playing ? `${live({ ...m, pct: null })}${nowWords(m)}` : `${live(m)}${words('Your other screen is on', 'This one can show whatever it plays next.')}`}${acts(`${quiet}<button class="btn" type="button" data-a="go">Join</button>`)}`;
+  }, (a, m) => {
+    if (a === 'x') return closeFollowSheet(); // (nothing chosen, nothing changed: a screen not asked before is asked the next time it opens)
+    if (a === 'own') { setScreenRole('front'); closeFollowSheet(); if (isRear) location.reload(); return; }
+    if (m.id === joined) return closeFollowSheet();
+    if (pick) { closeFollowSheet(); return pick(m.id); }
+    joinIt(m);
+  }, closeFollowSheet, pick ? (l) => l.map(m => ({ ...m, hush: m.playing, playing: false, title: '', sub: '', art: '', thumb: '', pct: null, left: null, live: false })) : undefined);
+}
+// (True: the page loads again, as a joined screen.)
+function joinIt(m) {
+  if (isRear) { closeFollowSheet(); chooseMain(m); return false; }
+  keepPicture(m);
+  setScreenRole('rear');
+  location.reload();
+  return true;
+}
+/** Joins that main screen, with no sheet to choose it in (Select User). True: the page is loading again. */
+export async function joinScreen(id) {
+  let m = null;
+  for (let i = 0; i < 6 && !m; i++) { // (this page may only just have connected)
+    if (i) await new Promise(r => setTimeout(r, 400));
+    m = await mainsNow().then(l => l.find(x => x.id === id) || null, () => null);
+  }
+  if (!m) { toast('That screen is off'); return false; }
+  return joinIt(m);
+}
+// The choice, and its picture, over the reload.
+function keepPicture(m) {
+  let pic = '';
+  try {
+    const img = sheetEl.querySelector(`[data-live="${CSS.escape(m.id)}"] img`), c = document.createElement('canvas');
+    if (img && img.naturalWidth) { const k = Math.min(1, 960 / img.naturalWidth); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); pic = c.toDataURL('image/jpeg', .8); }
+  } catch {}
+  try { sessionStorage.setItem(FOLLOW_PIC, JSON.stringify({ at: Date.now(), pic, m: { id: m.id, name: m.name, asks: m.asks, playing: m.playing, title: m.title, thumb: m.thumb, art: m.art } })); } catch {}
+}
+/** After that reload (phones.js connectCar): the sheet is up again at once, waiting. */
+export function resumeFollow() {
+  let kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem(FOLLOW_PIC) || 'null'); sessionStorage.removeItem(FOLLOW_PIC); } catch {}
+  if (!isRear || !kept || !kept.m || Date.now() - kept.at > 30e3) return;
+  chosenMain = kept.m;
+  if (kept.pic) stills.set(kept.m.id, kept.pic);
+  if (!kept.m.asks) return;
+  waitSheet(kept.m, kept.m.name, () => { chosenMain = null; autoAsked = true; notAskFollow(); closeFollowSheet(); }, true);
+  setTimeout(() => { if (chosenMain) { chosenMain = null; closeFollowSheet(); toast(`${kept.m.name} is off`); } }, 12e3); // (it went off meanwhile)
 }
 
 // ---- On a main screen: a screen asks to follow ------------------------------------------------------------------------
@@ -971,7 +1091,7 @@ export function askScreenRole() {
 // (2 min: 'followasked'). Allow is held, as the app's other holds; ✕ is "Not now" (the asking screen then waits).
 // Several at once: the newest shows, the others after it. Also answered in Settings → Devices.
 const asksHere = new Map(); // id -> {name}
-let askNoteEl = null;
+let askNoteEl = null, askNoteTimer = null;
 export function followAsk(d) {
   if (!d || !d.id) return;
   asksHere.delete(d.id);
@@ -985,20 +1105,42 @@ export async function answerFollow(id, allow) {
   catch (err) { toast(err.message); }
   if (asksHere.delete(id)) drawAskNote();
 }
-function drawAskNote() {
+function askNote(role, label, html, no) {
+  clearTimeout(askNoteTimer);
   if (askNoteEl) { askNoteEl.remove(); askNoteEl = null; }
-  const last = [...asksHere].pop();
-  if (!last) return;
-  const [id, a] = last;
+  if (!html) return null;
   askNoteEl = document.createElement('div');
   askNoteEl.className = 'f-ask glass';
-  askNoteEl.setAttribute('role', 'alertdialog');
-  askNoteEl.setAttribute('aria-label', `${a.name} wants to follow`);
-  askNoteEl.innerHTML = `<span class="fa-i" aria-hidden="true">${SCREEN_SVG}</span><span class="fa-t"><b><em>${esc(a.name)}</em> wants to follow</b><span>${a.near ? 'This network' : 'Another network'}</span></span><button class="btn hold allow" type="button"><span class="fill"></span><span class="lbl">Hold to allow</span></button><button class="news-x" type="button" aria-label="Not now">✕</button>`;
-  holdButton(askNoteEl.querySelector('.hold'), () => answerFollow(id, true));
-  askNoteEl.querySelector('.news-x').onclick = (e) => { e.stopPropagation(); answerFollow(id, false); };
+  askNoteEl.setAttribute('role', role);
+  askNoteEl.setAttribute('aria-label', label);
+  askNoteEl.innerHTML = `<span class="fa-i" aria-hidden="true">${SCREEN_SVG}</span>${html}<button class="news-x" type="button" aria-label="${role === 'alertdialog' ? 'Not now' : 'Close'}">✕</button>`;
+  askNoteEl.querySelector('.news-x').onclick = no;
   askNoteEl.addEventListener('click', (e) => e.stopPropagation()); // (a tap on it isn't a tap on the picture under it)
   document.body.appendChild(askNoteEl);
+  return askNoteEl;
+}
+function drawAskNote() {
+  const last = [...asksHere].pop();
+  if (!last) return askNote();
+  const [id, a] = last;
+  const el = askNote('alertdialog', `${a.name} wants to join`, `<span class="fa-t"><b>${esc(a.name)} wants to join</b><span>${a.near ? 'On this network' : 'On another network'}</span></span><button class="btn hold allow" type="button"><span class="fill"></span><span class="lbl">Hold to allow</span></button>`, () => answerFollow(id, false));
+  holdButton(el.querySelector('.hold'), async () => { await answerFollow(id, true); if (!asksHere.size) levelNote(id, a.name); });
+}
+// Allowed: what it may do, asked in the same place, and gone 6 s after the last touch (Settings → Devices changes it too).
+const LEVEL_MAY = { watch: 'It can only watch', control: 'It can play, pause and skip', choose: 'It can pick what plays' };
+async function levelNote(id, name) {
+  let now;
+  try { now = ((await api(`/api/car/followers?car=${enc(carId)}`)).screens || []).find(s => s.id === id); } catch {}
+  if (!now || asksHere.size) return;
+  const el = askNote('dialog', `${name} joined`, `<span class="fa-t"><b>${esc(name)} joined</b><span class="fa-may">${LEVEL_MAY[now.level] || ''}</span></span><div class="seg" role="radiogroup" aria-label="What it may do">${REAR_LEVELS.map(([v, l]) => `<button type="button" role="radio" data-l="${v}" aria-checked="${v === now.level}" class="${v === now.level ? 'on' : ''}">${l}</button>`).join('')}</div>`, () => askNote());
+  const go = () => { clearTimeout(askNoteTimer); askNoteTimer = setTimeout(() => { if (askNoteEl === el) askNote(); }, 6e3); };
+  const draw = (l) => { for (const b of el.querySelectorAll('[data-l]')) { b.classList.toggle('on', b.dataset.l === l); b.setAttribute('aria-checked', String(b.dataset.l === l)); } el.querySelector('.fa-may').textContent = LEVEL_MAY[l] || ''; };
+  el.querySelector('.seg').onclick = async (e) => {
+    const b = e.target.closest('[data-l]'); if (!b) return;
+    const was = now.level; now.level = b.dataset.l; draw(now.level); go();
+    try { await setFollowerLevel(id, now.level); } catch (err) { now.level = was; draw(was); toast(err.message); }
+  };
+  go();
 }
 
 // ---- On the main screen: what each following screen may do -------------------------------------------

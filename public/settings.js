@@ -3,13 +3,13 @@ import { $, esc, enc } from './util.js';
 import { openNews, openTour, releasesFor, tourFor } from './news.js';
 import { LEVEL_SAY, followerRows, goTo, levelChip, levelSaid, levelSeg, ringedInitial, rowLevel, rowSay } from './util.js';
 import { runDiagnostics, checkSpeed, checkLocation, setup as diagSetup } from './diagnostics.js';
-import { MAX_PINS, backdrop, chrome, dockApps, goFullscreen, isTesla, lastArt, pins, renderFs, togglePin } from './app.js';
-import { GAME_QUALITY, allSections, api, forgetHome, myBuild, pref, prefs, reloadSession, session, sized, sourceName, sources, toast, undoable, view } from './core.js';
+import { HELD, MAX_PINS, backdrop, chrome, dockApps, goFullscreen, isTesla, pins, renderFs, togglePin } from './app.js';
+import { GAME_QUALITY, SUB_LANGS, allSections, api, forgetHome, myBuild, pref, prefs, reloadSession, session, signedOutBy, sized, sourceName, sources, toast, undoable, view } from './core.js';
 import { BRAND, ICONS } from './icons.js';
 import { nameLogo } from './mark.js'; // (each imports the other: neither uses the other's until a page is drawn)
 import { BACK_SVG, showLogin } from './setup.js';
 import { isFriend, whoRow } from './profiles.js';
-import { carId, closeSheet, disconnectRemotes, pointFollower, renameFollower, renderPhones, renderRemoteCount, screenRole, setScreenRole, setWatcherLevel, showRemotePair } from './phones.js';
+import { carId, closeSheet, disconnectRemotes, pointFollower, remoteCount, renameFollower, renderPhones, renderRemoteCount, screenRole, setScreenRole, setWatcherLevel, showRemotePair } from './phones.js';
 import { SERVICES, TYPES, inType, serviceOf, serviceOfKind } from './services.js';
 import { answerFollow, asksWaiting, setFollowerLevel, showPicker } from './follow.js';
 import { PAD_SVG, PC_SVG, pcStatus, psStatus, setStatus } from './games.js';
@@ -21,6 +21,8 @@ import { scoresChanged } from './scores.js';
 const SET_SECTIONS = [
   ['sources', 'Sources', '#30D158', '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"></path></svg>'],
   ['playback', 'Playback', '#0A84FF', '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2c0-.8.9-1.3 1.6-.9l10 6.4c.6.4.6 1.3 0 1.7l-10 6.4c-.7.4-1.6-.1-1.6-.9z"></path></svg>'],
+  ['scores', 'Scores', '#FF453A', '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"></rect><path d="M12 5v14M7 10v4M17 10v4"></path></svg>'],
+  ['browser', 'Browser', '#64D2FF', '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"></path></svg>'],
   ['people', 'People', '#BF5AF2', '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c1-3 3.6-4.6 6.5-4.6s5.5 1.6 6.5 4.6M16 4.3a3.5 3.5 0 0 1 0 6.4M18 15.6c1.7.6 2.9 2 3.5 4.4"></path></svg>'],
   ['devices', 'Devices', '#FF9F0A', '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="14" height="10" rx="2"></rect><path d="M6 18h6"></path><rect x="15.5" y="9" width="6.5" height="11.5" rx="1.8"></rect></svg>'],
   ['display', 'Display', '#BF5AF2', '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>'],
@@ -28,14 +30,24 @@ const SET_SECTIONS = [
   ['about', 'About', '#636366', '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6M12 7.5v.5"></path></svg>'],
 ];
 // A friend's car has their own sources (YouTube sign-in), playback, phones, display and about.
-const FRIEND_SECTIONS = ['sources', 'playback', 'devices', 'display', 'about'];
-const setSections = () => SET_SECTIONS.filter(s => !isFriend() || FRIEND_SECTIONS.includes(s[0]));
+const FRIEND_SECTIONS = ['sources', 'playback', 'scores', 'browser', 'devices', 'display', 'about'];
+// (Scores: a section of its own where the server offers it, SCORES.)
+const setSections = () => SET_SECTIONS.filter(s => (!isFriend() || FRIEND_SECTIONS.includes(s[0])) && (s[0] !== 'scores' || session.scoresOk) && (s[0] !== 'browser' || session.browser));
 const setNav = (active) => whoRow() + setSections().map(([k, label, color, icon]) => `<a href="#/settings/${k}" class="${k === active ? 'on' : ''}"><span class="set-ico" data-bg="${color}">${icon}</span>${label}${k === 'people' && session.friendRequests ? `<span class="nav-badge" aria-label="${session.friendRequests} waiting">${session.friendRequests}</span>` : ''}</a>`).join('');
 
 function seg(name, value, options) {
   return `<div class="seg" role="radiogroup" data-pref="${name}">${options.map(([v, label]) =>
     `<button type="button" role="radio" aria-checked="${v === value}" class="${v === value ? 'on' : ''}" data-v="${esc(JSON.stringify(v))}">${esc(label)}</button>`).join('')}</div>`;
 }
+// A language by its code: its English name, and its own where that differs ("German · Deutsch").
+function langSay(c) {
+  const of = (inn) => { try { return new Intl.DisplayNames([inn], { type: 'language' }).of(c) || ''; } catch { return ''; } };
+  const en = of('en') || c, own = of(c);
+  return own && own.toLowerCase() !== en.toLowerCase() ? `${en} · ${own}` : en;
+}
+const CHECK = '<svg class="chk" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
+// What the picked game quality is: only the one that is on is told.
+const GAME_SAY = { auto: 'Follows your connection speed.', high: '1080p at 60, about 15 Mb/s.', balanced: '720p at 60, about 8 Mb/s.', data: '720p at 30, about 4 Mb/s. Xbox stays at 60.' };
 function toggle(name, on, label, hint = '') {
   return `<label class="set-row"><span><span class="set-label">${esc(label)}</span>${hint ? `<span class="hint">${esc(hint)}</span>` : ''}</span>
     <input type="checkbox" class="switch" data-pref="${name}" ${on ? 'checked' : ''}></label>`;
@@ -88,14 +100,16 @@ function addSheet() {
   }; });
 }
 
-// A service signed in to whose account name the server hasn't read yet (Netflix and Apple TV read it off their own page,
+// A service signed in to whose account name the server hasn't read yet (Netflix, Apple TV and X read it off their own page,
 // only while its tab is up; Xbox and YouTube TV ask again): the server is asked (once a visit: not again for two minutes)
 // and the row filled in where it stands. A quiet placeholder holds the name's place only where the server said a read can
-// be made now (session.nameNow); elsewhere the answer comes at once, and "Signed in" stands unless it brings a name.
-const NAMED = new Set(['netflix', 'appletv', 'xbox', 'ytv']);
+// be made now (session.nameNow); elsewhere the answer comes at once, and the row says nothing unless it brings a name.
+const NAMED = new Set(['netflix', 'appletv', 'xbox', 'ytv', 'xcom']);
 const NAME_SK = '<span class="sk sk-line sk-name" aria-hidden="true"></span>';
 const naming = new Map(); // service id -> {p: the ask under way, at: when it was last answered}
 const nameDue = (v) => { const n = naming.get(v.id); return NAMED.has(v.id) && !!session[v.flag] && !session[`${v.flag}As`] && (!n || !!n.p || Date.now() - n.at > 120e3); };
+// (Sources: a row says whose account it is. That it is signed in goes without saying: only a row that isn't says so.)
+const told = (detail) => String(detail || '').replace(/^Signed in( as )?|^Linked$/, '');
 const nameSoon = (v) => (session.nameNow || []).includes(v.id);
 function fillNames() {
   view.querySelectorAll('[data-name-of]').forEach(el => {
@@ -109,11 +123,17 @@ function fillNames() {
     }
     n.p.then(as => {
       if (!el.isConnected) return; // (left, or drawn again: the new row asks the same question)
-      if (el.dataset.nameRow !== undefined) el.textContent = as ? `Signed in as ${as}` : 'Signed in';
-      else if (as) el.textContent = as; else el.remove();
+      if (as) el.textContent = as; else el.remove();
     });
   });
 }
+
+// A row with one thing to do does it wherever it is pressed (the button in it stays the one a keyboard reaches).
+// Not a row whose button forgets or resets something: that takes the button itself.
+view.addEventListener('click', (e) => {
+  const row = e.target.closest('.set-row.tap');
+  if (row && !e.target.closest('button, a, input')) row.querySelector('.btn-s').click();
+});
 
 let needsAt = 0; // when Sources last asked whether more can be added
 export async function showSettings(section = 'sources', arg) {
@@ -130,11 +150,11 @@ export async function showSettings(section = 'sources', arg) {
   }
   await allSections().catch(() => {});
   chrome(true, 'settings');
-  backdrop(lastArt);
+  backdrop(HELD);
   if (section === 'car') section = 'about'; // old link
   if (section === 'source' && (!sources().some(x => x.id === arg) || sources().find(x => x.id === arg).shared || sources().find(x => x.id === arg).lent || (isFriend() && !['youtube', 'ytmusic', 'spotify', 'twitch', 'stremio'].includes(arg) && !sources().find(x => x.id === arg).live))) section = 'sources'; // (a friend opens what is their own: their sign-ins, and the Live TV they added)
-  if (section === 'service' && !SERVICES.some(v => v.id === arg && v.signout && session[v.flag])) section = 'sources'; // (a service signed in to, with a page here: Netflix, YouTube TV)
-  if (section !== 'source' && section !== 'device' && section !== 'service' && !(section === 'scores' && session.scoresOk) && !setSections().some(s => s[0] === section)) section = 'sources'; // (Scores: a page of Playback's, only where the server has it, SCORES)
+  if (section === 'service' && !SERVICES.some(v => v.id === arg && ((v.signout && session[v.flag]) || (signedOutBy(v.id) && !(isFriend() && v.owner))))) section = 'sources'; // (a service signed in to, with a page here: Netflix, YouTube TV; or one that signed the person out, to sign in again or remove)
+  if (section !== 'source' && section !== 'device' && section !== 'service' && !(section === 'scores' && session.scoresOk) && section !== 'sublang' && !setSections().some(s => s[0] === section)) section = 'sources'; // (Scores: a page of Playback's, only where the server has it, SCORES)
   // Your gaming PCs and PlayStations, listed with the sources (owner only).
   const games = !isFriend() && (section === 'sources' || section === 'device') ? await api('/api/games').catch(() => null) : null;
   const realGames = (pc) => pc.games.filter(g => g.source !== 'desktop' && g.source !== 'bigpicture').length;
@@ -157,8 +177,8 @@ export async function showSettings(section = 'sources', arg) {
     const srcRow = (s) => {
       const out = noticed.has(s.id) || noticed.has((serviceOfKind(s.kind) || {}).id); // (the service ended this person's sign-in, or refused this source's own: lib/notices.js on the server)
       const l = nameLogo(s.kind, 19), plain = own.includes(s.kind) || s.name === s.kindLabel; // (plain: called what its service is, "Plex" once, not "Plex · Plex")
-      const say = out ? 'Signed out. Sign in again.' : plain ? (s.detail || s.kindLabel) : [l ? s.name : s.kindLabel, s.detail].filter(Boolean).join(' · '); // (beside a logo, a server's own name is in the line under it)
-      const inner = `${l ? '' : kindTile(s)}<span class="grow">${l || `<span class="set-label">${esc(s.name)}</span>`}<span class="hint${out ? ' warn' : ''}">${esc(say)}</span></span>`;
+      const say = out ? 'Signed out. Sign in again.' : plain ? told(s.detail) : [l ? s.name : s.kindLabel, told(s.detail)].filter(Boolean).join(' · '); // (beside a logo, a server's own name is in the line under it)
+      const inner = `${l ? '' : kindTile(s)}<span class="grow">${l || `<span class="set-label">${esc(s.name)}</span>`}${say ? `<span class="hint${out ? ' warn' : ''}">${esc(say)}</span>` : ''}</span>`;
       // A Plex server someone shares (a Plex friend's with the owner; for a friend, the owner's and any other shared with them)
       // opens its list of libraries, each turned on or off. A friend's own server and their Live TV open their page.
       if (s.lent) return `<div class="set-row src-row">${inner}</div>`; // (Live TV the owner shares with everyone: nothing of it is set here)
@@ -169,8 +189,8 @@ export async function showSettings(section = 'sources', arg) {
     const rowsOf = (type) => [
       ...sources().filter(s => inType(serviceOfKind(s.kind), type)).map(srcRow),
       ...(type === 'games' ? devs.map(d => `<a class="set-row src-row" href="#/settings/device/${d.kind}/${enc(d.id)}">${devTile(d)}<span class="grow"><span class="set-label">${esc(d.name)}</span><span class="hint">${esc(d.hint)}</span></span>${CHEVRON}</a>`) : []),
-      ...SERVICES.filter(v => noticed.has(v.id) && inType(v, type) && !has(v) && !(isFriend() && v.owner)).map(v => `<button class="set-row src-row" type="button" data-renew="${esc(v.id)}">${svcName(v)}<span class="hint warn">Signed out. Sign in again.</span></span>${CHEVRON}</button>`),
-      ...SERVICES.filter(v => v.flag && inType(v, type) && has(v)).map(v => `<a class="set-row src-row" href="${v.signout ? `#/settings/service/${esc(v.id)}` : esc(v.manage)}">${svcName(v)}${nameDue(v) ? `<span class="hint" data-name-of="${esc(v.id)}" data-name-row>${nameSoon(v) ? NAME_SK : 'Signed in'}</span>` : `<span class="hint">${session[`${v.flag}As`] ? `Signed in as ${esc(session[`${v.flag}As`])}` : 'Signed in'}</span>`}</span>${CHEVRON}</a>`),
+      ...SERVICES.filter(v => noticed.has(v.id) && inType(v, type) && !has(v) && !(isFriend() && v.owner)).map(v => `<a class="set-row src-row" href="#/settings/service/${esc(v.id)}">${svcName(v)}<span class="hint warn">Signed out</span></span>${CHEVRON}</a>`),
+      ...SERVICES.filter(v => v.flag && inType(v, type) && has(v)).map(v => `<a class="set-row src-row" href="${v.signout ? `#/settings/service/${esc(v.id)}` : esc(v.manage)}">${svcName(v)}${nameDue(v) ? `<span class="hint" data-name-of="${esc(v.id)}">${nameSoon(v) ? NAME_SK : ''}</span>` : v.plain || session[`${v.flag}As`] ? `<span class="hint">${esc(v.plain ? v.what : session[`${v.flag}As`])}</span>` : ''}</span>${CHEVRON}</a>`),
     ];
     // What the chooser offers: not yet connected (or one more can be), this person's to add, and its conditions met.
     const addable = (type) => SERVICES.filter(v => inType(v, type) && !(isFriend() && v.owner) && (!v.needs || session[v.needs]) && (!v.after || has(SERVICES.find(x => x.id === v.after))) && (!has(v) || v.many));
@@ -191,9 +211,11 @@ export async function showSettings(section = 'sources', arg) {
       ? `${s.signedIn ? '' : '<a class="set-row act" href="#/yt-signin">Sign in to YouTube</a>'}
          <button class="set-row hold" data-act="ytm-off"><span class="fill"></span><span class="lbl">Hold to turn off YouTube Music</span></button>`
       : s.kind === 'stremio'
-      ? `${s.server !== undefined ? `<button class="set-row" data-act="st-server"><span class="set-label grow">Streaming server</span><span class="hint" id="st-server">${esc(s.server ? s.server.replace(/^https?:\/\//, '') : 'Not set')}</span>${CHEVRON}</button>
+      ? `${(s.addons || []).map(a => `<div class="set-row"><span class="grow"><span class="set-label">${esc(a.name)}</span><span class="hint">${esc(a.host)}</span></span><button class="btn-s hold" data-addon="${esc(a.id)}" aria-label="Hold to remove ${esc(a.name)}"><span class="fill"></span><span class="lbl">Hold to remove</span></button></div>`).join('')}
+         <a class="set-row act" href="#/add/stremio">Add an add-on by link</a>
+         ${s.server !== undefined ? `<button class="set-row" data-act="st-server"><span class="set-label grow">Streaming server</span><span class="hint" id="st-server">${esc(s.server ? s.server.replace(/^https?:\/\//, '') : 'Not set')}</span>${CHEVRON}</button>
            <label class="set-row"><span class="grow"><span class="set-label">Friends’ torrents</span><span class="hint">Play through your streaming server</span></span><input type="checkbox" class="switch" id="st-friends" ${s.friendTorrents ? 'checked' : ''}></label>` : ''}
-         <button class="set-row hold" data-act="st-signout"><span class="fill"></span><span class="lbl">Hold to sign out of Stremio</span></button>`
+         ${s.signedIn ? '<button class="set-row hold" data-act="st-signout"><span class="fill"></span><span class="lbl">Hold to sign out of Stremio</span></button>' : '<a class="set-row act" href="#/stremio-signin">Sign in to Stremio</a>'}`
       : s.kind === 'twitch'
       ? `${s.signedIn ? '<button class="set-row act" data-act="tw-signout">Sign out of Twitch</button>' : '<a class="set-row act" href="#/twitch-signin">Sign in to Twitch</a>'}
          <button class="set-row hold" data-act="tw-remove"><span class="fill"></span><span class="lbl">Hold to turn off Twitch</span></button>`
@@ -214,9 +236,16 @@ export async function showSettings(section = 'sources', arg) {
       <div class="src-title">${srcHead(s.kind, kindTile(s), s.name, s.kindLabel)}</div>
       <div class="group" data-sk="${esc(s.id)}">${rows}</div>`;
   } else if (section === 'service') {
-    // A service that is a sign-in only (it has no source of its own): whose account, a way in, and signing out.
+    // A service that is a sign-in only (it has no source of its own): whose account, a way in, and signing out. One that
+    // signed the person out: signing in again, or removing it (its notice goes, and the settings button's tip with it).
     const v = SERVICES.find(x => x.id === arg), as = session[`${v.flag}As`];
-    body = `<a class="set-back" href="#/settings/sources">${BACK_SVG}Sources</a>
+    body = !(v.flag && session[v.flag]) ? `<a class="set-back" href="#/settings/sources">${BACK_SVG}Sources</a>
+      <div class="src-title">${srcHead(v.id, svcTile(v), v.name, v.name)}</div>
+      <div class="group">
+        <div class="set-row"><span class="set-label grow">Signed out</span></div>
+        <button class="set-row act" type="button" data-renew="${esc(v.id)}">Sign in to ${esc(v.name)}</button>
+        <button class="set-row hold" id="svc-remove"><span class="fill"></span><span class="lbl">Hold to remove ${esc(v.name)}</span></button>
+      </div>` : `<a class="set-back" href="#/settings/sources">${BACK_SVG}Sources</a>
       <div class="src-title">${srcHead(v.id, svcTile(v), v.name, v.name)}</div>
       <div class="group">
         <div class="set-row"><span class="set-label grow">Signed in</span>${as ? `<span class="hint">${esc(as)}</span>` : nameDue(v) ? `<span class="hint" data-name-of="${esc(v.id)}">${nameSoon(v) ? NAME_SK : ''}</span>` : ''}</div>
@@ -237,36 +266,44 @@ export async function showSettings(section = 'sources', arg) {
     body = `<h1>Playback</h1>
       <p class="group-h">Starting quality</p>
       <div class="group"><div class="set-row col">${seg('quality', p.quality, [['auto', 'Auto'], ['1080', '1080p'], ['720', '720p'], ['480', '480p'], ['360', '360p']])}
-        <span class="hint">Auto adjusts the quality to your connection speed.</span></div></div>
+        <span class="hint">Auto follows your connection speed.</span></div></div>
       ${isFriend() && !session.xbox && !session.gfn && !session.psn ? '' : `<p class="group-h">Games</p>
       <div class="group"><div class="set-row col">${seg('gameQuality', GAME_QUALITY[p.gameQuality] ? p.gameQuality : 'auto', [['auto', 'Auto'], ['high', 'Best'], ['balanced', 'Balanced'], ['data', 'Data saver']])}
-        <span class="hint">Auto adjusts the quality to your connection speed. Best: 1080p at 60, about 15 Mb/s. Balanced: 720p at 60, about 8. Data saver: 720p at 30, about 4 (Xbox stays at 60). Change it during a game from its menu.</span></div></div>`}
+        <span class="hint" id="gq-say">${GAME_SAY[p.gameQuality] || GAME_SAY.auto}</span></div></div>`}
       <p class="group-h">Player</p>
       <div class="group">
         ${toggle('resume', p.resume, 'Resume where you left off')}
         ${toggle('autoNext', p.autoNext, 'Play the next episode')}
         ${toggle('skipIntro', p.skipIntro, 'Skip intros automatically', 'Where your server has found them')}
-        ${toggle('skipCredits', p.skipCredits, 'Skip credits automatically', 'Goes on to the next episode sooner')}
-        ${session.scoresOk ? `<a class="set-row" href="#/settings/scores"><span class="set-label grow">Scores</span><span class="hint">${session.scores ? 'On' : 'Off'}</span>${CHEVRON}</a>` : ''}</div>
+        ${toggle('skipCredits', p.skipCredits, 'Skip credits automatically')}
+</div>
       <p class="group-h">Subtitles</p>
-      <div class="group">${toggle('captions', p.captions, 'Show subtitles')}
+      <div class="group"><div class="set-row col"><span class="set-label">Show</span>${seg('subMode', p.subMode, [['off', 'Off'], ['other', 'Other languages'], ['always', 'Always']])}
+        <span class="hint">Other languages: only for speech that isn’t in yours.</span></div>
+        <a class="set-row" href="#/settings/sublang"><span class="set-label grow">Language</span><span class="hint">${esc(langSay(p.subLang))}</span>${CHEVRON}</a>
         <div class="set-row col"><span class="set-label">Size</span>${seg('capSize', p.capSize, [['s', 'Small'], ['m', 'Standard'], ['l', 'Large']])}
         <div class="cap-preview cap-${esc(p.capSize)}"><span>Subtitles look like this.</span></div></div></div>`;
-  } else if (section === 'scores') {
+  } else if (section === 'sublang') {
+    // The subtitles' language (playback.js autoSub): each named in English, and in itself where that differs.
+    const langs = SUB_LANGS.includes(p.subLang) ? SUB_LANGS : [p.subLang, ...SUB_LANGS];
     body = `<a class="set-back" href="#/settings/playback">${BACK_SVG}Playback</a>
-      <h1>Scores</h1><div id="sc-set"><div class="group">${'<div class="set-row"><span class="grow"><span class="sk sk-line"></span></span></div>'.repeat(3)}</div></div>`;
+      <h1>Subtitle language</h1><div class="group" role="radiogroup" aria-label="Subtitle language">${langs.map(c => `<button type="button" class="set-row lang-row" role="radio" aria-checked="${c === p.subLang}" data-lang="${esc(c)}"><span class="set-label grow">${esc(langSay(c))}</span>${c === p.subLang ? CHECK : ''}</button>`).join('')}</div>`;
+  } else if (section === 'scores') {
+    body = `<h1>Scores</h1><div id="sc-set"><div class="group">${'<div class="set-row"><span class="grow"><span class="sk sk-line"></span></span></div>'.repeat(3)}</div></div>`;
+  } else if (section === 'browser') {
+    body = `<h1>Browser</h1><div id="br-set"><div class="group">${'<div class="set-row"><span class="grow"><span class="sk sk-line"></span></span></div>'.repeat(2)}</div></div>`;
   } else if (section === 'people') {
     body = `<h1>People</h1><div id="people"><div class="group">${'<div class="set-row who"><span class="sk sk-av"></span><span class="grow"><span class="sk sk-line"></span></span></div>'.repeat(3)}</div></div>`;
   } else if (section === 'devices') {
     // The other devices: everyone following this screen, however it joined (signed in as a following screen, or a tablet
     // or phone watching along with a code), in one list with each one's level; then phone remotes.
     body = `<h1>Devices</h1>
-      <p class="group-h">Following this screen</p>
+      <p class="group-h">Joined to this screen</p>
       <div class="group" id="scr-list">${SCREEN_ROW_SK.repeat(2)}</div>
       <p class="group-h">Phone remotes</p>
       <div class="group" id="rm-list">
-        <div class="set-row"><span class="grow"><span class="set-label">Phones</span><span class="hint">Queue or Control, with a code</span></span><button class="btn-s" id="pair-remote">Join</button></div>
-        <div class="set-row"><span class="grow"><span class="set-label">Connected</span><span class="hint live-count"></span></span><button class="btn-s hold" id="kick-remotes"><span class="fill"></span><span class="lbl">Hold to disconnect all</span></button></div>
+        <div class="set-row tap"><span class="grow"><span class="set-label">Phones</span><span class="hint">Queue or Control, with a code</span></span><button class="btn-s" id="pair-remote">Join</button></div>
+        <div class="set-row" id="rm-on"${remoteCount ? '' : ' hidden'}><span class="grow"><span class="set-label">Connected</span><span class="hint live-count"></span></span><button class="btn-s hold" id="kick-remotes"><span class="fill"></span><span class="lbl">Hold to disconnect all</span></button></div>
       </div>
       <p class="group-h">Keep phones</p>
       <div class="group"><div class="set-row col"><div class="seg" role="radiogroup" data-keep>${[['day', 'For the day'], ['idle', 'Until idle 30 minutes']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${v === (session.phoneKeep || 'day')}" class="${v === (session.phoneKeep || 'day') ? 'on' : ''}" data-v="${v}">${label}</button>`).join('')}</div>
@@ -276,12 +313,16 @@ export async function showSettings(section = 'sources', arg) {
     body = `<h1>Display</h1>
       <p class="group-h">This screen</p>
       <div class="group" id="this-screen"><button class="set-row" type="button" id="scr-name"><span class="set-label grow">Name</span><span class="hint" id="scr-name-v">${esc(myScreen.name || '')}</span>${CHEVRON}</button>
-        <div class="set-row col"><div class="seg" role="radiogroup" aria-label="This screen" data-screen>${[['front', 'Main'], ['rear', 'Following']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${v === role}" class="${v === role ? 'on' : ''}" data-v="${v}">${label}</button>`).join('')}</div>
-        <span class="hint">${role === 'rear' ? 'Shows what a main screen plays, or plays its own with headphones.' : 'Other screens can follow this one.'}</span></div>
-        ${role === 'rear' ? `<button class="set-row" type="button" id="scr-follows"><span class="grow"><span class="set-label">Follows</span><span class="hint" id="scr-follows-net"></span></span><span class="hint" id="scr-follows-v"></span>${CHEVRON}</button>` : ''}</div>
+        <div class="set-row col"><div class="seg" role="radiogroup" aria-label="This screen" data-screen>${[['front', 'Main'], ['rear', 'Joined']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${v === role}" class="${v === role ? 'on' : ''}" data-v="${v}">${label}</button>`).join('')}</div>
+        <span class="hint">${role === 'rear' ? 'Shows what a main screen plays, or plays its own with headphones.' : 'Other screens can join this one.'}</span></div>
+        ${role === 'rear' ? `<button class="set-row" type="button" id="scr-follows"><span class="grow"><span class="set-label">Joined to</span><span class="hint" id="scr-follows-net"></span></span><span class="hint" id="scr-follows-v"></span>${CHEVRON}</button>` : ''}
+        </div>
+      <p class="group-h">Controller</p>
+      <div class="group"><div class="set-row col">${seg('pad', p.pad, [['all', 'Everywhere'], ['pages', 'Not in videos'], ['off', 'Only games']])}
+        <span class="hint wrap">What a paired controller moves on this screen. A game always gets it.</span></div></div>
       <div class="group">${toggle('flat', p.flat, 'Reduce glass effects', 'For older vehicles')}
       ${toggle('details', p.details, 'Show playback details')}
-      <div class="set-row" id="fs-row"><span class="grow"><span class="set-label">Full screen</span><span class="hint">${isTesla ? 'Hides the vehicle’s browser bar.' : 'Fills the screen.'}</span></span><button class="btn-s" id="fs-set">Go full screen</button></div></div>
+      <div class="set-row tap" id="fs-row"><span class="grow"><span class="set-label">Full screen</span>${isTesla ? '<span class="hint">Hides the vehicle’s browser bar.</span>' : ''}</span><button class="btn-s" id="fs-set">Go full screen</button></div></div>
       ${dockApps().length ? `<p class="group-h">Dock</p>
       <div class="group">${dockApps().map(x => `<label class="set-row pin-row"><span class="app-g">${x.icon}</span><span><span class="set-label">${esc(x.name)}</span>${x.small ? `<span class="hint">${esc(x.small)}</span>` : ''}</span><input type="checkbox" class="switch" data-pin="${esc(x.id)}" ${pins().includes(x.id) ? 'checked' : ''}></label>`).join('')}</div>
       <p class="hint diag-note">Pin up to ${MAX_PINS} to the dock. They follow you to any vehicle. In the dock, holding a tile does the same.</p>` : ''}`;
@@ -291,29 +332,36 @@ export async function showSettings(section = 'sources', arg) {
       <p class="group-h">Your services and devices</p>
       <div class="group" id="diag-src"><div class="set-row muted">Asking each one…</div></div>`}
       <p class="group-h">This screen</p>
-      <div class="group"><div id="diag-screen"></div><div class="set-row"><span class="grow"><span class="set-label">Speed from the server to this screen</span><span class="hint" id="speed-out">A 6-second test. It uses up to 60 MB of data.</span></span><button class="btn-s" id="speed-check">Check</button></div>
-      <div class="set-row"><span class="grow"><span class="set-label">Vehicle’s position</span><span class="hint" id="loc-out">Whether this browser gets the vehicle’s GPS position, speed and heading. Nothing leaves the screen.</span></span><button class="btn-s" id="loc-check">Check</button></div></div>
+      <div class="group"><div id="diag-screen"></div><div class="set-row tap"><span class="grow"><span class="set-label">Speed from the server to this screen</span><span class="hint" id="speed-out">A 6-second test. It uses up to 60 MB of data.</span></span><button class="btn-s" id="speed-check">Check</button></div>
+      <div class="set-row tap"><span class="grow"><span class="set-label">Vehicle’s position</span><span class="hint" id="loc-out">Checks for GPS position, speed and heading. Nothing leaves the screen.</span></span><button class="btn-s" id="loc-check">Check</button></div></div>
       <div class="group diag-admin" id="diag-admin" hidden><a class="set-row" href="/admin" target="_blank" rel="noopener"><span class="grow"><span class="set-label">Admin page</span><span class="hint">Problems, sessions, speed and people</span></span>${CHEVRON}</a></div>`; // (the owner's alone: Diagnostics shows it when the server says this sign-in may open it)
   } else {
     body = `<h1>About</h1>
       <div class="group">
         <div class="set-row"><span class="set-label grow">Version</span><span class="hint">${versionLinks(session.version || '', session.repo)}</span></div>
         ${session.custom ? `<div class="set-row"><span class="grow"><span class="set-label">${esc(session.custom)}</span><span class="hint">${/^https:\/\//.test(String(session.repo || '')) ? `<a class="link" href="${esc(session.repo)}" target="_blank" rel="noopener">${esc(String(session.repo).replace(/^https:\/\//, ''))}</a>` : ''}${/^https:\/\//.test(String(session.upstream || '')) ? ` · built on <a class="link" href="${esc(session.upstream)}" target="_blank" rel="noopener">TesFlix</a>` : ''}</span></span></div>` : ''}
-        ${myBuild() && session.version && !String(session.version).includes(`(${myBuild()})`) ? `<div class="set-row"><span class="grow"><span class="set-label">This screen is behind</span><span class="hint">It is still running build ${esc(myBuild())}.</span></span><button class="btn-s" id="reload-now">Reload</button></div>` : ''}
+        ${myBuild() && session.version && !String(session.version).includes(`(${myBuild()})`) ? `<div class="set-row tap"><span class="grow"><span class="set-label">This screen is behind</span><span class="hint">It is still running build ${esc(myBuild())}.</span></span><button class="btn-s" id="reload-now">Reload</button></div>` : ''}
         ${session.update && session.update.available ? `<div class="set-row"><span class="grow"><span class="set-label">Update available</span><span class="hint">Build ${esc(session.update.latest)} is out. On Unraid: Docker → Check for Updates → Apply Update.</span></span><span class="dot ok"></span></div>` : ''}
         <div class="set-row"><span class="grow"><span class="set-label">Sign out of this screen</span><span class="hint">Other vehicles stay signed in.</span></span><button class="btn-s hold" id="logout"><span class="fill"></span><span class="lbl">Hold to sign out</span></button></div>
       </div>
-      ${releasesFor().length || tourFor().length ? `<p class="group-h">What’s new</p><div class="group">${tourFor().length ? `<button class="set-row" type="button" id="tour-row"><span class="grow"><span class="set-label">Welcome tour</span><span class="hint">What TesFlix can do</span></span>${CHEVRON}</button>` : ''}${releasesFor().map(r => `<button class="set-row" type="button" data-news="${esc(r.id)}"><span class="grow"><span class="set-label">${esc(r.when)}</span><span class="hint">${esc(r.names.join(' · '))}</span></span>${CHEVRON}</button>`).join('')}</div>` : ''}`;
+      ${releasesFor().length || tourFor().length ? `<p class="group-h">What’s new</p><div class="group">${tourFor().length ? `<button class="set-row" type="button" id="tour-row"><span class="grow"><span class="set-label">Welcome tour</span></span>${CHEVRON}</button>` : ''}${releasesFor().map(r => `<button class="set-row" type="button" data-news="${esc(r.id)}"><span class="grow"><span class="set-label">${esc(r.when)}</span><span class="hint">${esc(r.names.join(' · '))}</span></span>${CHEVRON}</button>`).join('')}</div>` : ''}`;
   }
-  view.innerHTML = `<div class="settings"><nav class="set-nav glass" aria-label="Settings">${setNav(section === 'source' || section === 'device' || section === 'service' ? 'sources' : section === 'scores' ? 'playback' : section)}</nav><div class="set-main fade-in">${body}</div></div>`;
+  view.innerHTML = `<div class="settings"><nav class="set-nav glass" aria-label="Settings">${setNav(section === 'source' || section === 'device' || section === 'service' ? 'sources' : section === 'sublang' ? 'playback' : section)}</nav><div class="set-main fade-in">${body}</div></div>`;
   wireSettings();
   fillNames();
   if (section === 'diagnostics') { runDiagnostics(); $('loc-check').onclick = checkLocation; if ($('speed-check')) $('speed-check').onclick = checkSpeed; }
   if (section === 'service') {
     const v = SERVICES.find(x => x.id === arg);
-    holdButton($('svc-signout'), async () => {
+    if ($('svc-signout')) holdButton($('svc-signout'), async () => {
       forgetHome();
       try { await api(v.signout, { body: {} }); toast(`Signed out of ${v.name}`); } catch (err) { toast(err.message); }
+      await reloadSession().catch(() => {});
+      goTo('#/settings/sources');
+    });
+    if ($('svc-remove')) holdButton($('svc-remove'), async () => {
+      forgetHome();
+      if (v.signout) await api(v.signout, { body: {} }).catch(() => {}); // (anything of it still kept on the server goes too)
+      try { await api('/api/notices/clear', { body: { ids: [v.id] } }); toast(`${v.name} removed`); } catch (err) { toast(err.message); }
       await reloadSession().catch(() => {});
       goTo('#/settings/sources');
     });
@@ -330,6 +378,8 @@ export async function showSettings(section = 'sources', arg) {
   }
   if (section === 'people') renderPeople();
   if (section === 'scores') renderScores();
+  if (section === 'browser') renderBrowserSet();
+  if (section === 'sublang') view.querySelectorAll('.lang-row').forEach(b => b.addEventListener('click', () => { pref.set('subLang', b.dataset.lang); if (history.length > 1) history.back(); else goTo('#/settings/playback', true); })); // (back to Playback, not a second Playback on top of it)
   if ($('fs-set')) { $('fs-set').onclick = goFullscreen; renderFs(); }
   if (section === 'display') wireThisScreen();
   if (section === 'devices') {
@@ -347,7 +397,7 @@ export async function showSettings(section = 'sources', arg) {
 }
 
 // ---- Settings → Playback → Scores: each person's own (lib/scores.js), saved as each control changes ----------------------------
-// The switch; the leagues as chips; favourite teams found by name in the chosen leagues' team lists (each asked for once,
+// The switch; the leagues as chips; favorite teams found by name in the chosen leagues' team lists (each asked for once,
 // when the search is first used) and kept as chips, a tap on one taking it off; how the strip moves; spoilers.
 let scSet = null, scLeagues = [];
 const scTeams = new Map(); // league id -> its teams (a promise), for the search and the chosen teams' logos
@@ -357,6 +407,66 @@ const scName = (id) => (scLeagues.find(l => l.id === id) || {}).name || '';
 function scRow(key, on, label, hint) {
   return `<label class="set-row"><span><span class="set-label">${esc(label)}</span><span class="hint">${esc(hint)}</span></span><input type="checkbox" class="switch" data-sc="${key}" aria-label="${esc(label)}" ${on ? 'checked' : ''}></label>`;
 }
+// Browser's start page (lib/devbrowse.js): where it opens fresh and where its Home goes; Google until one is set.
+async function renderBrowserSet() {
+  const box = $('br-set');
+  if (!box) return;
+  let r; try { r = await api('/api/browse/start'); }
+  catch (err) { if (box.isConnected) box.innerHTML = `<div class="group"><div class="set-row"><span class="hint">${esc(err.message)}</span></div></div>`; return; }
+  if (!box.isConnected) return;
+  const shown = (u) => String(u || '').replace(/^https:\/\//, '').replace(/\/$/, '');
+  box.innerHTML = `<p class="group-h">Start page</p>
+    <div class="group"><form class="set-row br-start" id="br-form"><input class="field-s grow" id="br-start" type="text" inputmode="url" enterkeyhint="done" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Start page" value="${esc(shown(r.start))}"><button class="btn-s" type="submit">Save</button></form>
+      <div class="set-row"><span class="hint wrap grow">Where Browser opens fresh, and where its Home goes. Words typed in its address box are searched on Google.</span>${r.set ? '<button class="btn-s" type="button" id="br-google">Use Google</button>' : ''}</div></div>
+    <p class="group-h">Favorites</p>
+    <div class="group" id="br-favs">${(r.favs || []).length ? r.favs.map(f => `<div class="set-row"><span class="grow"><span class="set-label">${esc(f.name)}</span><span class="hint">${esc(shown(f.url))}</span></span><button class="btn-s" type="button" data-br-mv="${esc(f.url)}">Rename</button><button class="btn-s" type="button" data-br-rm="${esc(f.url)}">Remove</button></div>`).join('')
+      : '<div class="set-row"><span class="hint wrap">Pin a site with the star in Browser’s address box. Order them in Browser: hold one, or Edit.</span></div>'}</div>
+    <p class="group-h">Suggestions</p>
+    <div class="group"><div class="set-row"><span class="grow"><span class="set-label">Sites you’ve been to</span><span class="hint wrap">Browser fills in the address box from them. Clear cookies forgets them too.</span></span>${r.sites ? `<button class="btn-s" type="button" id="br-forget">Forget ${r.sites === 1 ? 'one site' : `${r.sites} sites`}</button>` : '<span class="hint">None yet</span>'}</div></div>
+    <p class="group-h">Sign-ins</p>
+    <div class="group"><label class="set-row"><span><span class="set-label">Share my TesFlix sign-ins</span><span class="hint">Your services open signed in.</span></span><input type="checkbox" class="switch" id="br-share" aria-label="Share my TesFlix sign-ins" ${r.share ? 'checked' : ''}></label></div>
+    <p class="group-h">Remove</p>
+    <div class="group"><button class="set-row hold" type="button" id="br-remove"><span class="fill"></span><span class="lbl">Hold to remove Browser</span></button>
+      <button class="set-row hold" type="button" id="br-wipe"><span class="fill"></span><span class="lbl">Hold to remove it with its cookies and favorites</span></button></div>`;
+  const remove = (clear) => async () => {
+    try { await api('/api/browse/remove', { body: { clear } }); toast('Browser removed'); } catch (err) { toast(err.message); }
+    await reloadSession().catch(() => {});
+    goTo('#/settings/sources');
+  };
+  holdButton($('br-remove'), remove(false)); holdButton($('br-wipe'), remove(true));
+  $('br-share').onchange = async (e) => { const on = e.target.checked; try { await api('/api/browse/share', { body: { on } }); } catch (err) { e.target.checked = !on; toast(err.message); } };
+  const save = async (start) => {
+    try { await api('/api/browse/start', { body: { start } }); toast(start ? 'Start page saved' : 'Start page is Google'); renderBrowserSet(); }
+    catch (err) { toast(err.message); }
+  };
+  $('br-form').onsubmit = (e) => { e.preventDefault(); $('br-start').blur(); save($('br-start').value.trim()); };
+  if ($('br-google')) $('br-google').onclick = () => save('');
+  if ($('br-forget')) $('br-forget').onclick = async () => { try { await api('/api/browse/sites/forget', { body: {} }); toast('Sites forgotten'); renderBrowserSet(); } catch (err) { toast(err.message); } };
+  $('br-favs').onclick = async (e) => {
+    const mv = e.target.closest('[data-br-mv]');
+    if (mv) { // (its name becomes a box in its place: Enter or leaving it saves, Escape doesn't)
+      const row = mv.closest('.set-row'), label = row.querySelector('.set-label'), f = (r.favs || []).find(x => x.url === mv.dataset.brMv);
+      if (!f || !label) return;
+      const box = document.createElement('input');
+      box.className = 'field-s'; box.maxLength = 20; box.value = f.name; box.enterKeyHint = 'done'; box.setAttribute('aria-label', `New name for ${f.name}`);
+      label.replaceWith(box); mv.hidden = true; box.focus(); box.select();
+      let done = false;
+      const save = async () => {
+        if (done) return; done = true;
+        const name = box.value.trim();
+        if (!name || name === f.name) { renderBrowserSet(); return; }
+        try { await api('/api/browse/favs/rename', { body: { url: f.url, name } }); toast('Favorite renamed'); } catch (err) { toast(err.message); }
+        renderBrowserSet();
+      };
+      box.addEventListener('keydown', (k) => { if (k.key === 'Enter') { k.preventDefault(); save(); } if (k.key === 'Escape') { done = true; renderBrowserSet(); } });
+      box.addEventListener('blur', save);
+      return;
+    }
+    const b = e.target.closest('[data-br-rm]');
+    if (!b) return;
+    try { await api('/api/browse/favs/remove', { body: { url: b.dataset.brRm } }); toast('Favorite removed'); renderBrowserSet(); } catch (err) { toast(err.message); }
+  };
+}
 async function renderScores() {
   const box = $('sc-set');
   if (!box) return;
@@ -364,18 +474,24 @@ async function renderScores() {
   catch (err) { if (box.isConnected) box.innerHTML = `<div class="group"><div class="set-row"><span class="hint">${esc(err.message)}</span></div></div>`; return; }
   if (!box.isConnected) return;
   const s = scSet;
-  box.innerHTML = `<div class="group">${scRow('on', s.on, 'Scores in the player', 'Adds a scoreboard button to the player; it shows a strip under the picture.')}</div>
+  box.innerHTML = `<div class="group">${scRow('on', s.on, 'Scores', 'A strip of live scores under the player’s picture, and on pages if you choose below.')}</div>
     <div class="sc-needs${s.on ? '' : ' off'}" id="sc-needs"${s.on ? '' : ' inert'}>
     <p class="group-h">Leagues</p>
     <div class="group"><div class="set-row"><div class="chips sc-chips" role="group" aria-label="Leagues">${scLeagues.map(l => `<button type="button" class="chip${s.leagues.includes(l.id) ? ' on' : ''}" data-lg="${esc(l.id)}" aria-pressed="${s.leagues.includes(l.id)}">${scLogo(l.logo)}${esc(l.name)}</button>`).join('')}</div></div></div>
-    <p class="group-h">Favourite teams</p>
+    <p class="group-h">Favorite teams</p>
     <div class="group"><div class="set-row col"><input class="field-s sc-find" id="sc-find" type="search" placeholder="Find a team" aria-label="Find a team" autocomplete="off" spellcheck="false" enterkeyhint="search">
-      <div class="chips sc-chips" id="sc-found" role="group" aria-label="Teams found" hidden></div><div class="chips sc-chips" id="sc-favs" role="group" aria-label="Favourite teams"></div></div>
-      ${scRow('favFirst', s.favFirst, 'Favourites first', 'Their games lead each league.')}</div>
+      <div class="chips sc-chips" id="sc-found" role="group" aria-label="Teams found" hidden></div><div class="chips sc-chips" id="sc-favs" role="group" aria-label="Favorite teams"></div></div>
+      <div class="set-row col" id="sc-pinrow" hidden><span><span class="set-label">Pinned in the strip</span><span class="hint">On a day they play, they stay at the strip’s left in their own colour, and a score shows the moment it lands. Two show at a time; more take turns.</span></span>
+        <div class="chips sc-chips" id="sc-pinsel" role="group" aria-label="Pinned teams"></div></div>
+      ${scRow('favFirst', s.favFirst, 'Favorites first', 'Their games lead each league.')}</div>
     <p class="group-h">The strip</p>
     <div class="group"><div class="set-row"><span><span class="set-label">Movement</span><span class="hint">Scrolling can be dragged; it waits a few seconds after you let go.</span></span>
       <div class="seg sc-seg" role="radiogroup" aria-label="Movement" data-sc="move">${[['scroll', 'Scrolling'], ['page', 'A page at a time']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${v === s.move}" class="${v === s.move ? 'on' : ''}" data-v="${v}">${label}</button>`).join('')}</div></div>
-      ${scRow('spoilers', s.spoilers, 'Show spoilers', 'Off blurs the scores of games still being played.')}</div>
+      ${scRow('spoilers', s.spoilers, 'Show spoilers', 'Off blurs the scores of games still being played.')}
+      ${scRow('gameDays', s.gameDays, 'Only on game days', 'Shows on a day one of your favorite teams plays.')}
+      ${scRow('pinsOnly', s.pinsOnly, 'Pinned teams only', 'Hides the other games: your pinned teams fill the strip.')}
+      <div class="set-row"><span><span class="set-label">On pages too</span><span class="hint">At the foot of every page, not only in the player.</span></span>
+        <div class="seg sc-seg" role="radiogroup" aria-label="On pages too" data-sc="pages">${[['off', 'Off'], ['playing', 'While a favorite plays'], ['always', 'Always']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${v === s.pages}" class="${v === s.pages ? 'on' : ''}" data-v="${v}">${label}</button>`).join('')}</div></div></div>
     </div>`;
   drawFavs();
   for (const id of new Set(s.teams.map(t => t.league))) teamsOf(id).then(() => drawFavs()); // (their logos)
@@ -386,7 +502,7 @@ async function renderScores() {
   const redraw = () => {
     box.querySelectorAll('input.switch[data-sc]').forEach(i => { i.checked = !!scSet[i.dataset.sc]; });
     box.querySelectorAll('[data-lg]').forEach(b => { const on = scSet.leagues.includes(b.dataset.lg); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-    box.querySelectorAll('.seg[data-sc="move"] button').forEach(x => { const on = x.dataset.v === scSet.move; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
+    for (const k of ['move', 'pages']) box.querySelectorAll(`.seg[data-sc="${k}"] button`).forEach(x => { const on = x.dataset.v === scSet[k]; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
     needs(); drawFavs();
   };
   const save = (patch) => {
@@ -400,10 +516,10 @@ async function renderScores() {
     return line;
   };
   box.querySelectorAll('input.switch[data-sc]').forEach(i => { i.onchange = () => save({ [i.dataset.sc]: i.checked }); });
-  box.querySelector('.seg[data-sc="move"]').addEventListener('click', (e) => {
+  for (const k of ['move', 'pages']) box.querySelector(`.seg[data-sc="${k}"]`).addEventListener('click', (e) => {
     const b = e.target.closest('button[data-v]'); if (!b) return;
     b.parentElement.querySelectorAll('button').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
-    save({ move: b.dataset.v });
+    save({ [k]: b.dataset.v });
   });
   box.querySelectorAll('[data-lg]').forEach(b => { b.onclick = () => {
     const on = !b.classList.contains('on');
@@ -433,6 +549,12 @@ async function renderScores() {
     save({ teams: [...scSet.teams, { league: t.league, id: t.id, abbr: t.abbr, name: t.name }] });
     drawFavs();
   });
+  $('sc-pinsel').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pin]'); if (!b) return;
+    const k = b.dataset.pin, t = scSet.teams.find(x => `${x.league}|${x.id}` === k); if (!t) return;
+    save({ teams: scSet.teams.map(x => (`${x.league}|${x.id}` === k ? { ...x, pin: !x.pin } : x)) });
+    drawFavs();
+  });
   $('sc-favs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-rm]'); if (!b) return;
     save({ teams: scSet.teams.filter(t => `${t.league}|${t.id}` !== b.dataset.rm) });
@@ -448,6 +570,13 @@ async function drawFavs() {
   box.innerHTML = scSet.teams.map(t => { const full = (lists.get(t.league) || []).find(x => x.id === t.id);
     return `<button type="button" class="chip on" data-rm="${esc(`${t.league}|${t.id}`)}" aria-label="Remove ${esc(t.name)}">${scLogo(full && full.logo)}${esc(t.abbr)} · ${esc(scName(t.league))}<span class="sc-x" aria-hidden="true">✕</span></button>`; }).join('');
   box.hidden = !scSet.teams.length;
+  // Which of them are pinned in the strip: a chip each, on when pinned.
+  const row = $('sc-pinrow'), sel = $('sc-pinsel');
+  if (row && sel) {
+    row.hidden = !scSet.teams.length;
+    sel.innerHTML = scSet.teams.map(t => { const full = (lists.get(t.league) || []).find(x => x.id === t.id);
+      return `<button type="button" class="chip${t.pin ? ' on' : ''}" data-pin="${esc(`${t.league}|${t.id}`)}" aria-pressed="${!!t.pin}">${scLogo(full && full.logo)}${esc(t.abbr)}</button>`; }).join('');
+  }
 }
 
 // ---- Settings → Display: this screen's name, and which main screen it follows -------------------------------------
@@ -470,7 +599,7 @@ async function wireThisScreen() {
     };
   };
   if (!$('scr-follows')) return;
-  $('scr-follows').onclick = () => showPicker();
+  $('scr-follows').onclick = () => showPicker(true);
   try {
     const m = ((await api(`/api/car/mains?car=${enc(carId)}`)).mains || []).find(x => x.following || x.picked) || null;
     if ($('scr-follows-v')) { $('scr-follows-v').textContent = m ? m.name : 'Choose'; $('scr-follows-net').textContent = m ? (m.near ? 'This network' : 'Another network') : ''; }
@@ -507,7 +636,7 @@ async function renderScreens() {
   const row = (x) => {
     const sc = x.screen, d = x.device, seen = Math.max((sc && sc.seen) || 0, (d && d.seen) || 0);
     const live = (sc && sc.following) || (d && d.online);
-    const state = sc && sc.following ? 'Following' : d && d.online ? (d.car === carId ? 'Following' : `With ${esc(d.carName || 'another screen')}`) : sc && sc.on ? 'On its own' : `Off${seen ? ` · last on ${esc(dayOf(seen))}` : ''}`;
+    const state = sc && sc.following ? 'Joined' : d && d.online ? (d.car === carId ? 'Joined' : `With ${esc(d.carName || 'another screen')}`) : sc && sc.on ? 'On its own' : `Off${seen ? ` · last on ${esc(dayOf(seen))}` : ''}`;
     const how = [sc ? 'signed in' : '', d ? 'watch along' : ''].filter(Boolean).join(' · ');
     const net = (sc && sc.on ? (sc.near ? ' · this network' : ' · another network') : '') + (sc && !sc.allowed ? ' · asks first' : '');
     // (A device's level is the screen it joined from's to set (server.js myDevice): one of another screen's shows its level
@@ -521,10 +650,10 @@ async function renderScreens() {
     const ids = `data-pf="${esc(sc ? sc.id : '')}" data-pw="${esc(d ? d.id : '')}"`;
     return `<div class="set-row scr"><button type="button" class="scr-who" ${ids} aria-label="Show which one is ${esc(x.name)}">${ringedInitial(x.name, rowLevel(x), !live)}</button><span class="grow"><button type="button" class="set-label scr-name" ${ids} aria-label="Rename ${esc(x.name)}">${esc(x.name)}${PEN_ICON}</button><span class="hint"><span class="dot ${live ? 'ok' : 'na'}"></span>${state} · ${how}${net}</span></span>${seg}<div class="scr-acts">${stop}${rm}</div></div>${say}`;
   };
-  box.innerHTML = `<div class="set-row scr"><span class="app-g">${SCR_ICON}</span><span class="grow"><span class="set-label">${esc(myScreen.name || 'This screen')}</span><span class="hint">${isMain ? 'Main screen' : 'Following screen'}</span></span><span class="tag ok">This screen</span></div>
-    ${asks.map(a => `<div class="set-row scr ask"><span class="app-g">${SCR_ICON}</span><span class="grow"><span class="set-label">${esc(a.name)} wants to follow</span><span class="hint">${a.near ? 'This network' : 'Another network'}</span></span><div class="row-btns"><button class="btn-s" type="button" data-no="${esc(a.id)}">Not now</button><button class="btn-s hold allow" type="button" data-yes="${esc(a.id)}"><span class="fill"></span><span class="lbl">Hold to allow</span></button></div></div>`).join('')}
+  box.innerHTML = `<div class="set-row scr"><span class="app-g">${SCR_ICON}</span><span class="grow"><span class="set-label">${esc(myScreen.name || 'This screen')}</span><span class="hint">${isMain ? 'Main screen' : 'Joined screen'}</span></span><span class="tag ok">This screen</span></div>
+    ${asks.map(a => `<div class="set-row scr ask"><span class="app-g">${SCR_ICON}</span><span class="grow"><span class="set-label">${esc(a.name)} wants to join</span><span class="hint">${a.near ? 'This network' : 'Another network'}</span></span><div class="row-btns"><button class="btn-s" type="button" data-no="${esc(a.id)}">Not now</button><button class="btn-s hold allow" type="button" data-yes="${esc(a.id)}"><span class="fill"></span><span class="lbl">Hold to allow</span></button></div></div>`).join('')}
     ${rows.map(row).join('')}
-    ${session.watchAlong ? '<div class="set-row"><span class="grow"><span class="set-label">Tablets and phones</span><span class="hint">Watch along, with a code</span></span><button class="btn-s" type="button" data-join="1">Join</button></div>' : ''}`;
+    ${session.watchAlong ? '<div class="set-row tap"><span class="grow"><span class="set-label">Tablets and phones</span><span class="hint">Watch along, with a code</span></span><button class="btn-s" type="button" data-join="1">Join</button></div>' : ''}`;
   box.querySelectorAll('[data-yes]').forEach(b => holdButton(b, async () => { await answerFollow(b.dataset.yes, true); renderScreens(); }));
   box.onclick = async (e) => {
     const b = e.target.closest('button'); if (!b || b.disabled || b.closest('form.rename')) return;
@@ -543,7 +672,7 @@ async function renderScreens() {
         b.disabled = true;
         if (b.dataset.rm) await api('/api/car/followers/remove', { body: { car: carId, id: b.dataset.rm } });
         if (b.dataset.wrm) await api('/api/car/watchers/remove', { body: { car: carId, id: b.dataset.wrm } });
-        toast(b.dataset.rm ? 'Removed. It must ask to follow again.' : 'Removed. It needs a new code to watch again.'); renderScreens();
+        toast(b.dataset.rm ? 'Removed. It must ask to join again.' : 'Removed. It needs a new code to watch again.'); renderScreens();
       }
     } catch (err) { toast(err.message); renderScreens(); }
   };
@@ -575,6 +704,7 @@ function wireSettings() {
     const v = JSON.parse(b.dataset.v);
     pref.set(g.dataset.pref, v);
     g.querySelectorAll('button').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
+    if (g.dataset.pref === 'gameQuality') $('gq-say').textContent = GAME_SAY[v];
     if (g.dataset.pref === 'capSize') view.querySelector('.cap-preview').className = `cap-preview cap-${v}`;
   }));
   // Main or following: the page starts again in its new part (a following screen connects as one and follows).
@@ -595,7 +725,7 @@ function wireSettings() {
     const v = serviceOf(b.dataset.renew);
     if (v.add.go) return goTo(v.add.go);
     await api(v.add.post, { body: v.add.body || {} }).catch(err => toast(err.message));
-    forgetHome(); await reloadSession(); showSettings('sources');
+    forgetHome(); await reloadSession(); goTo(v.signin || '#/settings/sources'); // (YouTube, Twitch: added again, then its own sign-in)
   }; });
   view.querySelectorAll('[data-news]').forEach(b => { b.onclick = () => openNews(b.dataset.news); });
   if ($('tour-row')) $('tour-row').onclick = () => openTour();
@@ -603,7 +733,9 @@ function wireSettings() {
   if (!group) return;
   const sk = group.dataset.sk;
   const act = (name) => group.querySelector(`[data-act="${name}"]`);
-  const gone = (msg) => async () => { toast(msg); await reloadSession(); goTo('#/settings/sources'); };
+  // Removed, turned off or signed out here: a notice of the service's having signed the person out goes with it.
+  const ids = [sk, (serviceOfKind((sources().find(x => x.id === sk) || {}).kind) || {}).id].filter(Boolean);
+  const gone = (msg) => async () => { await api('/api/notices/clear', { body: { ids } }).catch(() => {}); toast(msg); await reloadSession(); goTo('#/settings/sources'); };
   if (sk === 'spotify') {
     holdButton(act('sp-signout'), async () => { forgetHome(); await api('/api/spotify/signout', { body: {} }).catch(err => toast(err.message)); await gone('Signed out of Spotify')(); });
     return;
@@ -635,7 +767,13 @@ function wireSettings() {
     if ($('st-friends')) $('st-friends').onchange = async (e) => {
       try { await api('/api/stremio/friend-torrents', { body: { on: e.target.checked } }); await reloadSession(); } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
     };
-    holdButton(act('st-signout'), async () => { forgetHome(); await api('/api/stremio/signout', { body: {} }).catch(err => toast(err.message)); await gone('Signed out of Stremio')(); });
+    group.querySelectorAll('[data-addon]').forEach(b => holdButton(b, async () => {
+      forgetHome();
+      try { await api('/api/stremio/addons/remove', { body: { id: b.dataset.addon } }); toast('Add-on removed'); } catch (err) { toast(err.message); }
+      await reloadSession();
+      if (sources().some(x => x.id === 'stremio')) showSettings('source', 'stremio'); else goTo('#/settings/sources');
+    }));
+    if (act('st-signout')) holdButton(act('st-signout'), async () => { forgetHome(); await api('/api/stremio/signout', { body: {} }).catch(err => toast(err.message)); await gone('Signed out of Stremio')(); });
     return;
   }
   if (sk === 'twitch') {
@@ -712,7 +850,7 @@ export function holdButton(btn, action) {
 export async function showGroups(sk) {
   await allSections().catch(() => {});
   chrome(true, 'settings');
-  backdrop(lastArt);
+  backdrop(HELD);
   const g = await api(`/api/src/${sk}/live/groups`);
   view.innerHTML = `<div class="settings"><nav class="set-nav glass" aria-label="Settings">${setNav('sources')}</nav>
     <div class="set-main fade-in"><a class="set-back" href="#/settings/source/${esc(sk)}">${BACK_SVG}${esc(sourceName(sk))}</a><h1>Channel groups</h1>

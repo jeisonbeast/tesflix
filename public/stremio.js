@@ -3,8 +3,8 @@
 // first stream that can play here plays (lib/stremio.js).
 import { $, esc, enc } from './util.js';
 import { goTo, routeNow } from './util.js';
-import { backdrop, chrome, codeTiles, lastArt } from './app.js';
-import { allSections, api, reloadSession, signedOutBy, toast, view } from './core.js';
+import { HELD, backdrop, chrome, codeTiles } from './app.js';
+import { allSections, api, reloadSession, signedOutBy, sources, toast, view } from './core.js';
 import { BRAND } from './icons.js';
 import { setupPage, waitLine } from './setup.js';
 import { card, skeletonRows } from './cards.js';
@@ -12,7 +12,7 @@ import { card, skeletonRows } from './cards.js';
 export async function showStremio() {
   await allSections();
   chrome(true, 'stremio');
-  backdrop(lastArt);
+  backdrop(HELD);
   const here = routeNow();
   view.innerHTML = `<div class="lib-head"><h1>Stremio</h1></div><div id="st-body">${skeletonRows(3)}</div>`;
   try {
@@ -21,7 +21,7 @@ export async function showStremio() {
     const rows = h.browse || [];
     $('st-body').innerHTML = `${h.continue && h.continue.length ? `<h2>Continue</h2><div class="row">${h.continue.map(i => card(i, true, true)).join('')}</div>` : ''}
       ${rows.map(r => `<h2><a href="#/lib/stremio/${enc(r.section)}">${esc(r.title)}</a></h2><div class="row">${r.items.map(i => card(i)).join('')}</div>`).join('')}
-      ${rows.length ? '' : '<p class="muted">Your add-ons have no catalogs to show. Add some in Stremio.</p>'}`;
+      ${rows.length ? '' : '<p class="muted">Your add-ons have no catalogs to show.</p>'}`;
   } catch (err) {
     if (routeNow() === here && $('st-body')) $('st-body').innerHTML = `<p class="err">${esc(err.message)}</p>`;
   }
@@ -47,6 +47,7 @@ export async function showStremioSignin() {
         <li><span>3</span>Sign in and tap <b>Confirm</b></li>
       </ol>
       ${waitLine('Waiting for Stremio…', 'st-state')}
+      ${sources().some(x => x.kind === 'stremio') ? '' : '<a class="btn ghost" href="#/add/stremio">Add an add-on by link instead</a>'}
     </div>`, opts);
   const poll = async () => {
     if (routeNow() !== '#/stremio-signin') return;

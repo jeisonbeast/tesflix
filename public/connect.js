@@ -32,7 +32,7 @@ async function post(path, body = {}) {
 function done(name, where) {
   $('app').innerHTML = `<header class="ph-head"><span class="ph-brand"><img src="favicon.svg" alt="">TesFlix</span></header>
     <div class="ph-done fade-in" role="status"><span class="tick" aria-hidden="true"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
-    <h1>${esc(name || 'Your media')} added</h1><p>${where === 'tv' ? 'It’s in Live TV on the vehicle.' : 'Pick libraries on the vehicle.'}</p></div>`;
+    <h1>${esc(name || 'Your media')} added</h1><p>${where === 'tv' ? 'It’s in Live TV on the vehicle.' : where === 'stremio' ? 'It’s in Stremio on the vehicle.' : 'Pick libraries on the vehicle.'}</p></div>`;
 }
 
 // Tabs
@@ -138,6 +138,19 @@ $('f-iptv').onsubmit = (e) => {
     done(r.name, r.where);
   });
 };
+
+$('f-stremio').onsubmit = (e) => {
+  e.preventDefault();
+  busy(e.target, async () => { const r = await post('stremio', { url: $('sr-url').value.trim() }); done(r.name, r.where); });
+};
+
+// A Stremio add-on asked for on the vehicle: this page is its form alone. (/stremio: the address printed under the code)
+if (hash.get('t') === 'stremio' || location.pathname === '/stremio') {
+  showTab('stremio');
+  $('tabs').hidden = true;
+  $('title').textContent = 'Add a Stremio add-on';
+  document.title = 'Add a Stremio add-on · TesFlix';
+}
 
 // Asked for from Live TV on the vehicle: this page is its form alone, and the three ways in take the tabs' place.
 if (hash.get('t') === 'iptv' || location.pathname === '/tv') { // (/tv: the address printed under the vehicle's Live TV code)

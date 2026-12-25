@@ -48,6 +48,11 @@ let nextUser = null;
 // A playlist of channels, for the friends test's Live TV checks (it has no other provider to hand), and an
 // address that sends whoever asks on to this machine's port 9, which stands for the owner's home network there.
 app.get('/iptv/list.m3u', (req, res) => res.type('audio/x-mpegurl').send('#EXTM3U\n#EXTINF:-1 tvg-id="one.mock" group-title="News",Friend News\nhttp://tv.invalid/live/1.ts\n#EXTINF:-1 group-title="Sports",Friend Sports\nhttp://tv.invalid/live/2.ts\n'));
+// A Stremio add-on, with one that sends the server on to the home network.
+app.get('/addon/s3cret/manifest.json', (req, res) => res.json({ id: 'mock.addon', name: 'Mock add-on', version: '1.0.0', description: '', resources: ['stream', 'catalog', 'meta'], types: ['movie'], catalogs: [{ type: 'movie', id: 'all', name: 'All' }] }));
+app.get('/addon/s3cret/catalog/movie/all.json', (req, res) => res.json({ metas: [{ id: 'mk1', type: 'movie', name: 'Mock film', poster: `http://${req.get('host')}/addon/s3cret/p.png` }] }));
+app.get('/addon/s3cret/stream/movie/:id', (req, res) => res.json({ streams: [{ name: 'Mock 1080p', url: 'http://10.0.0.5/film.mkv' }] }));
+app.get('/addon/away/manifest.json', (req, res) => res.redirect(302, 'http://127.0.0.1:9/manifest.json'));
 app.get('/iptv/away', (req, res) => res.redirect(302, 'http://127.0.0.1:9/router'));
 app.post('/_nextUser',(req, res) => { nextUser = String(req.query.u || '') || null; res.json({ ok: true }); });
 app.post('/tv/api/v2/pins', (req, res) => {
@@ -280,7 +285,9 @@ const meta = (id) => {
     viewOffset: id === 101 ? 45000 : undefined,
     Media: [{ videoCodec: f.codec, height: f.height, bitrate: f.bitrate, duration: f.dur * 1000,
       Part: [{ key: `/library/parts/${id}/1/file`, duration: f.dur * 1000,
-        Stream: [{ streamType: 1, index: 0 }, { streamType: 2, index: 1, selected: true }] }] }],
+        // (The film: a text subtitle, the same as pictures (left out: it has a text twin), and a forced one only as pictures.)
+        Stream: [{ streamType: 1, index: 0 }, { streamType: 2, index: 1, selected: true }, ...(id === 101 ? [{ streamType: 3, id: 701, index: 2, codec: 'srt', key: '/library/streams/701', languageCode: 'eng', title: 'English' },
+          { streamType: 3, id: 702, index: 3, codec: 'pgs', languageCode: 'eng', title: 'English' }, { streamType: 3, id: 703, index: 4, codec: 'pgs', languageCode: 'eng', forced: true, title: 'Forced' }] : [])] }] }],
   };
 };
 app.get('/identity', (req, res) => res.json({ MediaContainer: { machineIdentifier: 'mock' } }));
@@ -326,9 +333,19 @@ app.get(['/library/sections/1/firstCharacter', '/library/sections/7/firstCharact
 app.get('/library/sections/1/genre', (req, res) => res.json({ MediaContainer: { Directory: [{ key: '/library/sections/1/all?genre=11', title: 'Action' }, { key: '12', title: 'Comedy' }] } }));
 app.get('/library/sections/1/collections', (req, res) => res.json({ MediaContainer: { Metadata: [{ ratingKey: '900', type: 'collection', title: 'Mock Collection', thumb: '/library/metadata/900/thumb/1' }] } }));
 app.get('/library/collections/900/children', (req, res) => res.json({ MediaContainer: { title1: 'Mock Collection', Metadata: [meta(101)] } }));
+// A film with two versions (lib/plex.js chosenVersion): first a "4K HDR" HEVC one (the episode's file, said to be 4K HDR),
+// then a 1080p H.264 one (the movie's file) whose sound track isn't the one marked chosen, so a pick of it is kept (a PUT).
+const TWO = { ratingKey: '105', type: 'movie', title: 'Mock Film (two versions)', year: 2026, duration: 60000, thumb: '/library/metadata/105/thumb/1',
+  Media: [
+    { videoCodec: 'hevc', height: 2160, videoResolution: '4k', bitrate: 40000, duration: 60000, Part: [{ id: 1051, key: '/library/parts/102/1/file', duration: 60000,
+      Stream: [{ streamType: 1, index: 0, bitDepth: 10, colorTrc: 'smpte2084' }, { streamType: 2, index: 1, id: 501, selected: true, languageCode: 'eng' }] }] },
+    { videoCodec: 'h264', height: 1080, videoResolution: '1080', bitrate: 4000, duration: 60000, Part: [{ id: 1052, key: '/library/parts/101/1/file', duration: 60000,
+      Stream: [{ streamType: 1, index: 0, bitDepth: 8 }, { streamType: 2, index: 1, id: 511, languageCode: 'fra' }, { streamType: 3, id: 601, codec: 'srt', key: '/library/streams/601', languageCode: 'eng' }] }] },
+  ] };
 app.get('/library/metadata/:id', (req, res) => {
   // Several ids at once, as Plex takes them ("101,102"): each that is here, in the order asked.
   if (req.params.id.includes(',')) return res.json({ MediaContainer: { Metadata: req.params.id.split(',').filter(id => files[id]).map(id => meta(Number(id))) } });
+  if (req.params.id === '105') return res.json({ MediaContainer: { Metadata: [TWO] } });
   if (musicMeta[req.params.id]) return res.json({ MediaContainer: { Metadata: [musicMeta[req.params.id]] } });
   if (!files[req.params.id]) return res.status(404).end();
   const m = meta(Number(req.params.id));
@@ -371,7 +388,8 @@ app.get(/^\/video\/:\/transcode\/universal\/decision$/, (req, res) => {
   res.json({ MediaContainer: { generalDecisionCode: 1000, directPlayDecisionCode: direct ? 1000 : 3000, transcodeDecisionCode: 1001 } });
 });
 app.get(/^\/video\/:\/transcode\/universal\/start\.m3u8$/, async (req, res) => {
-  const id = String(req.query.path || '').split('/').pop();
+  let id = String(req.query.path || '').split('/').pop();
+  if (id === '105') id = ['102', '101'][Number(req.query.mediaIndex)] || id; // (the two-version film: the file of the version asked for)
   const f = files[id];
   if (!f) return res.status(404).end();
   const session = String(req.query.session || 'x');

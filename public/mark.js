@@ -2,7 +2,7 @@
 // wears its own. The full logo, as on the shelves (icons.js LOGOS), each sized so all look as big as one another: squeezed
 // into a small tile, the long ones (Crunchyroll, Disney+, HBO Max, Hulu) couldn't be read in the vehicle (2026-12-16). A Live
 // TV provider has no logo: its tile from Settings. '' where there is nothing to show.
-import { LOGOS } from './icons.js';
+import { ICONS, LOGOS } from './icons.js';
 import { esc } from './util.js';
 import { sources } from './core.js';
 import { SERVICES } from './services.js';
@@ -18,6 +18,7 @@ export function logoAt(id, size) {
 }
 export function markOf(sk, size = 17) {
   if (!sk || sk === 'multi' || sk === 'test') return '';
+  if (sk === 'xfile') sk = 'xcom'; // (an X video played from its own file: X's mark, lib/xfiles.js)
   const l = logoAt(kindOf(sk), size); if (l) return l;
   const s = sources().find(x => x.id === sk); if (s) return kindTile(s);
   const v = SERVICES.find(x => x.id === sk);
@@ -26,6 +27,7 @@ export function markOf(sk, size = 17) {
 /** A service's full logo standing for its name (Settings), its lettering `size` px; '' where it has none (a Live TV provider, a
  *  device). Plex Channels wears Plex's logo, so "Channels" is written after it. */
 export function nameLogo(id, size) {
+  if (id === 'browser') { const px = Math.round(size * 1.45); return `<span class="svc-lg own">${ICONS.globe.replace('width="22" height="22"', `width="${px}" height="${px}"`)}<b>Browser</b></span>`; } // (TesFlix's own, drawn as the logos beside it are: a mark, then its name)
   const l = logoAt(id, size), v = l && SERVICES.find(x => x.id === id);
   return v ? `<span class="svc-lg" role="img" aria-label="${esc(v.name)}">${l}${id === 'plexlive' ? '<b aria-hidden="true">Channels</b>' : ''}</span>` : '';
 }

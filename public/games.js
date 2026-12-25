@@ -4,16 +4,17 @@ import { gfnSocket } from './gfn-stream.js';
 import { askWhere } from './follow.js';
 import { $, autoGameLevel, enc, esc, GAME_STEPS } from './util.js';
 import { nameCard, endCard, onQuiet, quietNow, setQuiet, soundBtn } from './gamesound.js';
-import { goTo, routeNow } from './util.js';
+import { goTo, isTesla, routeNow } from './util.js';
+import { gameCount, gameWall, spread } from './wall.js';
 import { touchController } from './touchpad.js';
 import { hevcSupported, playGame } from './game.js';
 import { pcInput } from './pcinput.js';
-import { backdrop, chrome, lastArt, route } from './app.js';
+import { HELD, backdrop, chrome, forgetPage, route } from './app.js';
 import { GAME_QUALITY, PLAY_DARK, api, pref, session, smooth, toast, view } from './core.js';
 import { BRAND, ICONS } from './icons.js';
 import { SERVICES } from './services.js';
 import { skeletonGrid, skeletonRows } from './cards.js';
-import { swipeable, turns } from './billboard.js';
+import { swipeable, tickAt, ticksHtml, turns } from './billboard.js';
 import { CLOSE_SVG, pairInto, setupPage, waitLine } from './setup.js';
 import { carId, publishState } from './phones.js';
 
@@ -23,6 +24,7 @@ import { carId, publishState } from './phones.js';
 
 // One set of words for every PC and console: Ready · Playing · Resting · Off.
 const STATUS = { ready: 'Ready', playing: 'Playing', resting: 'Resting', off: 'Off' };
+const READY_PILL = '<span class="g-status ready"><span class="dot"></span>Ready</span>';
 const OFF_PILL = '<span class="g-status off"><span class="dot"></span>Off</span>';
 export function setStatus(el, s) {
   if (!el) return;
@@ -66,8 +68,57 @@ function orderGames(pc, list, by = 'recent') {
   const rank = new Map(recentPc().filter(k => k.startsWith(pc.id + ':')).map((k, i) => [k.slice(pc.id.length + 1), i]));
   return [...list].sort((a, b) => (rank.has(a.key) ? rank.get(a.key) : 1e9) - (rank.has(b.key) ? rank.get(b.key) : 1e9) || az(a, b));
 }
-// The game a PC's panel offers: the last one played here (with art), else none (Big Picture leads).
+// The game a PC's panel offers: the last one played here (with art), else none (its button then opens the list, to choose one).
 const featuredGame = (pc) => { for (const k of recentPc()) { if (!k.startsWith(pc.id + ':')) continue; const g = pc.games.find(x => x.key === k.slice(pc.id.length + 1)); if (g && withArt(g)) return g; } return null; };
+// Behind the panel of a PC or a cloud service: its games' covers, in another order each time, and the game played last
+// straight and large in front of them. `covers`: small pictures; `lead`: that game's {small, big}, or null (none played yet).
+// '' with only a few games (the same covers over and over look worse than one picture, or the panel's own drawing).
+const WALL_MIN = 8, WALL_COLS = 10, WALL_ROWS = 7;
+const TRADE_CELL = 34; // the place in the wall a new game comes out of and the one before it goes back to: in sight, beside the big cover
+const shownLead = new Map(); // what each panel had in front when last seen ("pc:<id>", "xbox:cloud": {small, big}, or null for none)
+const trades = new Map(); // panels whose game has changed since, until that has been seen: {was, now, then}
+function coverWall(dev, covers, lead, cls = '') {
+  const all = [...new Set(covers.filter(Boolean))], was = shownLead.get(dev);
+  if (all.length < WALL_MIN) return '';
+  const changed = lead && was !== undefined && (was || {}).big !== lead.big && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const rest = all.filter(u => !lead || (u !== lead.small && !(changed && was && u === was.small))).map(u => [Math.random(), u]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const cells = spread(rest, WALL_COLS, WALL_ROWS);
+  trades.delete(dev);
+  if (changed) { trades.set(dev, { was, now: lead, then: was ? was.small : cells[TRADE_CELL] }); cells[TRADE_CELL] = lead.small; } else shownLead.set(dev, lead);
+  const front = changed ? was : lead;
+  return `<div class="g-dev-art walled${front ? ' led' : ''}"><div class="g-covers${cls}" aria-hidden="true">${cells.map(u => `<img src="${esc(u)}" alt="" decoding="async">`).join('')}</div>${front ? `<img class="g-lead${cls}" src="${esc(front.big)}" alt="">` : ''}</div>`;
+}
+// The game in front has changed (you're back from playing another): once its panel is out, the new one comes out of the wall
+// and the one before goes back into it. The button names the new game from the start.
+async function tradeLead(sec) {
+  const dev = sec.dataset.dev, t = trades.get(dev), art = sec.querySelector('.g-dev-art.walled');
+  if (!t || !art || t.on) return;
+  t.on = true;
+  const cls = art.querySelector('.g-covers').classList.contains('wide') ? ' wide' : '', now = new Image(), then = new Image();
+  now.src = t.now.big; then.src = t.then;
+  await Promise.all([now.decode().catch(() => {}), then.decode().catch(() => {}), new Promise(done => setTimeout(done, 550))]); // (the panel has finished opening)
+  t.on = false;
+  if (!sec.isConnected || !sec.classList.contains('open') || trades.get(dev) !== t) return; // (it is seen the next time the panel is out)
+  trades.delete(dev);
+  shownLead.set(dev, t.now);
+  const old = art.querySelector('.g-lead'), cell = art.querySelector('.g-covers').children[TRADE_CELL];
+  now.className = 'g-lead' + cls; now.alt = '';
+  now.onerror = () => { now.remove(); art.classList.remove('led'); };
+  art.append(now);
+  art.classList.add('led');
+  if (!cell || !now.naturalWidth) { if (old) old.remove(); return; }
+  const mid = (el) => { const b = el.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; };
+  const [cx, cy] = mid(cell), [x, y] = mid(now);
+  const inWall = `translate(${cx - x}px, ${cy - y}px) rotate(-8deg) scale(${cell.offsetWidth / now.offsetWidth})`, move = { duration: 640, easing: 'cubic-bezier(.3,.8,.3,1)' };
+  cell.src = t.then;
+  now.animate({ transform: [inWall, 'none'] }, move);
+  now.animate({ opacity: [.5, 1] }, { duration: 260, easing: 'ease' });
+  if (!old) return;
+  cell.animate({ opacity: [0, 0, 1], offset: [0, .6, 1] }, move.duration);
+  old.style.zIndex = 1; // (under the one coming out)
+  old.animate({ transform: ['none', inWall] }, { ...move, fill: 'forwards' });
+  old.animate({ opacity: [1, 1, 0], offset: [0, .6, 1] }, { duration: move.duration, fill: 'forwards' }).onfinish = () => old.remove();
+}
 const ROW_MAX = 12;
 // Called PS5 / PS4 (Sony's "PS5-408" adds nothing); numbered only if there are two.
 // A name you gave it on the console wins.
@@ -76,13 +127,25 @@ export const pcStatus = (st) => st.online ? (st.busy ? 'playing' : 'ready') : 'o
 // Where a PlayStation is asked about: one linked at home by its id, a person's own through PSN by Sony's id for it.
 const psAt = (id, what) => id.startsWith('psn:') ? `/api/ps/psn/${enc(id.slice(4))}/${what}` : `/api/games/ps/${enc(id)}/${what}`;
 export const psStatus = (st) => st.app ? 'playing' : st.state === 'ready' ? 'ready' : st.state === 'standby' ? 'resting' : 'off';
+let newLead = false; // a game was started from a row on the Games page: its panel has it in front once the game closes (closeGame)
 function bindGameCards(pcs) {
   for (const b of view.querySelectorAll('[data-pc][data-key]')) {
     const pc = pcs.find(p => p.id === b.dataset.pc);
     const g = pc && pc.games.find(x => x.key === b.dataset.key);
-    if (g) b.onclick = () => { if (withArt(g)) notePlayed(pc.id, g.key); openGame('pc', `${pc.id}:${g.key}`, g.name, pc.name); };
+    if (g) b.onclick = () => { if (withArt(g)) { notePlayed(pc.id, g.key); newLead = !b.closest('.g-dev'); } openGame('pc', `${pc.id}:${g.key}`, g.name, pc.name); };
   }
 }
+function bindXbox() {
+  for (const b of view.querySelectorAll('[data-xbox]')) b.onclick = () => { newLead = !b.closest('.g-dev'); pref.set('lastXboxGame', b.dataset.xbox); pref.set('lastXboxGameAt', Date.now()); openGame('xbox', b.dataset.xbox, b.dataset.name, 'Xbox Cloud Gaming'); };
+}
+// The cloud services' games: an Xbox one opens at once; a GeForce NOW one is asked for on a page of its own (gfn.js).
+const gfPlayable = (g) => g.available && g.playable === 'PLAYABLE';
+const gfHref = (g) => `#/games/gfn/play/${enc(g.id)}/${enc(g.name)}`;
+const cloudCard = (g, pic, sub) => `<div class="art g-art">${pic ? `<img src="${esc(pic)}" alt="" loading="lazy" data-onerr="remove">` : ''}<span class="g-name" aria-hidden="true">${esc(g.name)}</span></div>
+        <span class="t">${esc(g.name)}</span><span class="s">${esc(sub)}</span>`;
+const xbCard = (g) => `<button class="card g-card" data-xbox="${esc(g.id)}" data-name="${esc(g.name)}" type="button">${cloudCard(g, xbSized(g, 480), 'Xbox')}</button>`;
+const gfSmall = (g, w) => (g.art ? `${g.art};f=webp;w=${w}` : ''); // (as NVIDIA keeps it, a cover is 3840 across)
+const gfCard = (g) => `<a class="card g-card" href="${gfHref(g)}">${cloudCard(g, gfSmall(g, 480), g.store)}</a>`;
 function focusCard(el) {
   el.scrollIntoView({ block: 'center', inline: 'center', behavior: smooth() });
   el.classList.add('g-focus');
@@ -103,22 +166,34 @@ export async function warmGameArt() {
     for (const [key, g] of Object.entries(now || {})) { keepArt(key, g); fetchPicture(g); }
   } catch { /* the panels fall back to what was kept, or to their drawing */ }
   // The cloud services' panels: the picture of the game each will offer.
-  if (session.xbox) api('/api/xbox/games').then(r => { const p = xbPicture(lastOfCloud(r.games || [], 'lastXboxGame')); if (p) fetchPicture(p); }).catch(() => {});
-  if (session.gfn) api('/api/gfn/games').then(r => { const p = gfPicture(lastOfCloud((r.games || []).filter(g => g.available && g.playable === 'PLAYABLE'), 'lastGfnGame')); if (p) fetchPicture(p); }).catch(() => {});
+  const warm = (games, key, svc) => { const l = lastOfCloud(games, key), p = l.at && games.length >= WALL_MIN ? { art: svc.lead(l.game).big } : svc.picture(l.game); if (p) fetchPicture(p); };
+  if (session.xbox) api('/api/xbox/games').then(r => warm(r.games || [], 'lastXboxGame', XB)).catch(() => {});
+  if (session.gfn) api('/api/gfn/games').then(r => warm((r.games || []).filter(gfPlayable), 'lastGfnGame', GF)).catch(() => {});
 }
 // A cloud service's panel offers the game played last: the later of what the account's own record says (a game played
 // in the service's own app counts) and what was started on this screen (which the record takes a while to catch up
-// with). With neither, the first of the list.
+// with), as {game, at}. With neither, the first of the list, at 0.
 const lastOfCloud = (games, key) => {
   const mine = pref.get(key, ''), mineAt = pref.get(key + 'At', 0) || 1;
   let best = null, at = 0;
   for (const g of games) { const t = Math.max(g.played || 0, g.id === mine ? mineAt : 0); if (t > at) { best = g; at = t; } }
-  return best || games[0];
+  return { game: best || games[0], at };
 };
+// All of a cloud service's games: played last first (by the same two records), then A–Z; or plain A–Z.
+function orderCloud(games, key, by) {
+  const mine = pref.get(key, ''), mineAt = pref.get(key + 'At', 0) || 1;
+  const at = (g) => (by === 'recent' ? Math.max(g.played || 0, g.id === mine ? mineAt : 0) : 0);
+  return [...games].sort((a, b) => at(b) - at(a) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+}
 // Its backdrop: the game's wide picture with no title on it and the logo in the corner, else the one it has.
 const xbPicture = (g) => (g && g.art ? { art: `${g.art}?w=1280`, logo: g.logo || '' } : null);
 const gfPicture = (g) => (g && (g.hero || g.art) ? { art: g.hero || g.art, logo: g.hero ? g.logo || '' : '' } : null);
-const cloudArt = (p) => (p ? `<div class="g-dev-art"><img src="${esc(p.art)}" alt="">${p.logo ? `<img class="g-dev-logo" src="${esc(p.logo)}" alt="">` : ''}</div>` : '<div class="g-dev-art g-art"></div>');
+// Each service's pictures: `picture` fills a panel (few games), `lead` is the cover in front of the wall and in it.
+const xbSized = (g, w) => (g.titled || g.art ? `${g.titled || g.art}?w=${w}` : '');
+const XB = { picture: xbPicture, lead: (g) => ({ small: xbSized(g, 320), big: xbSized(g, 640) }) };
+const GF = { picture: gfPicture, lead: (g) => ({ small: gfSmall(g, 320), big: gfSmall(g, 640) }) };
+const cloudArt = (dev, games, last, svc) => { const lead = last.at ? svc.lead(last.game) : null; return coverWall(dev, games.map(g => svc.lead(g).small), lead && lead.big ? lead : null, ' wide') || cloudPicture(svc.picture(last.game)); };
+const cloudPicture = (p) => (p ? `<div class="g-dev-art"><img src="${esc(p.art)}" alt="">${p.logo ? `<img class="g-dev-logo" src="${esc(p.logo)}" alt="">` : ''}</div>` : '<div class="g-dev-art g-art"></div>');
 // A console panel's backdrop: the kept picture where there is one, else its drawing.
 const devArt = (key, cls, drawn) => {
   const g = artKept()[key];
@@ -127,10 +202,10 @@ const devArt = (key, cls, drawn) => {
 const keptLine = (key) => { const g = artKept()[key]; return g && g.name ? `Last played ${esc(g.name)}` : ''; };
 let shelfTurn = null;
 const SHELF_SECS = 5; // each source's turn (Home's billboard: the same)
-export async function showGames(focus) {
+export async function showGames(focus, again = false) { // again: drawn afresh over itself, with nothing in between
+  const at = routeNow();
   chrome(true, 'games');
-  backdrop(lastArt);
-  view.innerHTML = skeletonRows(1);
+  if (!again) { backdrop(HELD); view.innerHTML = skeletonRows(1); }
   const friend = session.role === 'friend'; // (a friend has cloud services only: PCs and consoles are the owner's)
   const none = { signedIn: false, games: [] };
   // A cloud service this person signed in to keeps its panel when it can't be reached or its sign-in has ended: it shows Off (failed).
@@ -138,7 +213,7 @@ export async function showGames(focus) {
   const [{ pcs, ps }, xb, gf, xh, pn] = await Promise.all([friend ? { pcs: [], ps: null } : api('/api/games'), api('/api/xbox/games').then(cloud(session.xbox), () => cloud(session.xbox)(null)),
     api('/api/gfn/games').then(cloud(session.gfn), () => cloud(session.gfn)(null)), session.xbox ? api('/api/xbox/consoles').catch(() => null) : null, session.psn ? api('/api/ps/psn').catch(() => null) : null]); // (each cloud service is the person's own sign-in; GeForce NOW not answering still leaves its panel)
   const xboxes = session.xbox ? ((await xh) || {}).consoles || [] : []; // (the person's own Xbox consoles with remote features on; an account with none has no such panel)
-  if (!routeNow().startsWith('#/games')) return;
+  if (routeNow() !== at) return; // (gone on to another page meanwhile)
   // PlayStations: the owner's linked at home, then this person's own from their PlayStation account, played through PSN
   // (id "psn:…"). One that is linked at home already is played that way, and one with Remote Play off has no panel.
   const consoles = [...((ps && ps.consoles) || []), ...((pn && pn.consoles) || []).filter(c => c.remotePlay && !c.home).map(c => ({ id: 'psn:' + c.id, name: c.name, ps5: true, psn: true }))];
@@ -162,22 +237,27 @@ export async function showGames(focus) {
     const pc = pcs.find(p => p.id === pcId);
     const g = pc && pc.games.find(x => x.key === key);
     const onPage = g && (featuredGame(pc) === g || !isGame(g) || orderGames(pc, pc.games.filter(isGame).filter(x => x !== featuredGame(pc))).slice(0, ROW_MAX).includes(g));
-    if (pc && !onPage) return showGameLib(pcId, key);
+    if (pc && !onPage) { forgetPage(routeNow()); goTo(`#/games/lib/${enc(pcId)}/${enc(key)}`, true); return; } // (Back from there is Search)
   }
   const psName = psNameOf(consoles);
   // One panel per device: a PC offers the game you played last on it (Big Picture and
   // Desktop beside it); a PlayStation offers to play, or to turn on and play.
+  // A panel's title is the way to all of its games, where it has a list of them (a console gives none).
+  const devTitle = (name, id, status) => `<h2>${id ? `<a href="#/games/lib/${enc(id)}">${name} ${status}</a>` : `${name} ${status}`}</h2>`;
+  const chooseBtn = (id, el = '') => `<a class="btn"${el ? ` id="${el}"` : ''} href="#/games/lib/${enc(id)}">Choose a game</a>`;
+  const playName = (g) => `<span class="g-play-name">Play ${esc(g.name)}</span>`;
   const pcPanel = (pc) => {
     const feat = featuredGame(pc);
     const bp = pc.games.find(x => x.source === 'bigpicture');
     const desk = pc.games.find(x => x.source === 'desktop');
-    const main = feat || bp || desk;
-    const art = feat ? `<div class="g-dev-art"><img src="${esc(steamHero(feat))}" alt="" data-fallback="${esc(feat.art)}"></div>`
-      : `<div class="g-dev-art g-art g-bigpicture"><span class="g-dev-mark">${BIGPIC_ART}</span></div>`;
-    const btn = (g, primary) => `<button class="btn${primary ? '' : ' ghost'}" type="button" data-pc="${esc(pc.id)}" data-key="${esc(g.key)}">${primary ? PLAY_DARK : ''}${primary && feat ? `Play ${esc(g.name)}` : g.source === 'bigpicture' ? 'Big Picture' : g.source === 'desktop' ? 'Desktop' : esc(g.name)}</button>`;
+    const choose = !feat && pc.games.some(isGame), main = feat || (choose ? null : bp || desk);
+    const wall = coverWall('pc:' + pc.id, pc.games.filter(withArt).map(g => g.art), feat && { small: feat.art, big: feat.art });
+    const art = wall || (feat ? `<div class="g-dev-art"><img src="${esc(steamHero(feat))}" alt="" data-fallback="${esc(feat.art)}"></div>`
+      : `<div class="g-dev-art g-art g-bigpicture"><span class="g-dev-mark">${BIGPIC_ART}</span></div>`);
+    const btn = (g, primary) => `<button class="btn${primary ? '' : ' ghost'}" type="button" data-pc="${esc(pc.id)}" data-key="${esc(g.key)}">${primary ? PLAY_DARK : ''}${primary && feat ? playName(g) : g.source === 'bigpicture' ? 'Big Picture' : g.source === 'desktop' ? 'Desktop' : esc(g.name)}</button>`;
     return `<section class="g-dev pc" data-dev="pc:${esc(pc.id)}">${art}
-      <h2>${esc(pc.name)} <span class="g-status" id="gs-${esc(pc.id)}"><span class="dot"></span>Checking…</span></h2>
-      ${main ? `<div class="g-dev-btns rows">${btn(main, true)}${[bp, desk].some(x => x && x !== main) ? `<div class="g-dev-alt">${[bp, desk].filter(x => x && x !== main).map(x => btn(x, false)).join('')}</div>` : ''}</div>` : '<p class="g-dev-sub">No games yet. Open TesFlix for PC and choose Refresh.</p>'}
+      ${devTitle(esc(pc.name), pc.games.length ? pc.id : '', `<span class="g-status" id="gs-${esc(pc.id)}"><span class="dot"></span>Checking…</span>`)}
+      ${main || choose ? `<div class="g-dev-btns rows">${choose ? chooseBtn(pc.id) : btn(main, true)}${[bp, desk].some(x => x && x !== main) ? `<div class="g-dev-alt">${[bp, desk].filter(x => x && x !== main).map(x => btn(x, false)).join('')}</div>` : ''}</div>` : '<p class="g-dev-sub">No games yet. Open TesFlix for PC and choose Refresh.</p>'}
     </section>`;
   };
   // A console's panel is named for what it is, Remote Play, as the cloud services beside it are; the console's
@@ -193,29 +273,24 @@ export async function showGames(focus) {
       <p class="g-dev-sub" id="xh-sub-${esc(c.id)}" data-name="${xboxes.length > 1 ? esc(c.type) : `${esc(c.name)}${/^Xbox ./.test(c.type) ? ` · ${esc(c.type.slice(5))}` : ''}`}">${[xboxes.length > 1 ? esc(c.type) : `${esc(c.name)}${/^Xbox ./.test(c.type) ? ` · ${esc(c.type.slice(5))}` : ''}`, keptLine('xhome:' + c.id)].filter(Boolean).join(' · ')}</p>
       <div class="g-dev-btns"><button class="btn" type="button" data-xhome="${esc(c.id)}" data-name="${esc(c.name)}" id="xh-play-${esc(c.id)}">${PLAY_DARK}Play</button></div>
     </section>`;
-  // Xbox Cloud Gaming: a panel that plays the game the account played last (else the first), and a row of the games the account can play.
-  const xbLast = lastOfCloud(xb.games, 'lastXboxGame');
-  const xbPanel = !xb.signedIn ? '' : `<section class="g-dev xbox" data-dev="xbox:cloud" data-st="${xb.failed ? 'off' : 'ready'}">${cloudArt(xbPicture(xbLast))}
-      <h2>Xbox Cloud ${xb.failed ? OFF_PILL : '<span class="g-status ready"><span class="dot"></span>Ready</span>'}</h2>
-      ${xb.failed ? '<p class="g-dev-sub">Not connected</p><div class="g-dev-btns"><a class="btn" href="#/games/xbox">Check sign-in</a></div>' : xbLast ? `<div class="g-dev-btns"><button class="btn" type="button" data-xbox="${esc(xbLast.id)}" data-name="${esc(xbLast.name)}">${PLAY_DARK}Play ${esc(xbLast.name)}</button></div>` : '<p class="g-dev-sub">This account has no games it can play from the cloud yet.</p>'}
+  // Xbox Cloud Gaming: a panel that plays the game the account played last (none yet: its list, to choose one), and a row of the games the account can play.
+  const xbAt = lastOfCloud(xb.games, 'lastXboxGame'), xbLast = xbAt.game;
+  const xbPanel = !xb.signedIn ? '' : `<section class="g-dev xbox" data-dev="xbox:cloud" data-st="${xb.failed ? 'off' : 'ready'}">${cloudArt('xbox:cloud', xb.games, xbAt, XB)}
+      ${devTitle('Xbox Cloud', xb.games.length ? 'xbox' : '', xb.failed ? OFF_PILL : READY_PILL)}
+      ${xb.failed ? '<p class="g-dev-sub">Not connected</p><div class="g-dev-btns"><a class="btn" href="#/games/xbox">Check sign-in</a></div>' : xbLast && !xbAt.at ? `<div class="g-dev-btns">${chooseBtn('xbox')}</div>` : xbLast ? `<div class="g-dev-btns"><button class="btn" type="button" data-xbox="${esc(xbLast.id)}" data-name="${esc(xbLast.name)}">${PLAY_DARK}${playName(xbLast)}</button></div>` : '<p class="g-dev-sub">This account has no games it can play from the cloud yet.</p>'}
     </section>`;
-  const xbRow = !xb.games.length ? '' : `<section class="g-pc" data-row="xbox:cloud"><h2 class="row-title">Games on Xbox Cloud</h2>
-      <div class="row g-row">${xb.games.map(g => `<button class="card g-card" data-xbox="${esc(g.id)}" data-name="${esc(g.name)}" type="button">
-        <div class="art g-art">${(g.titled || g.art) ? `<img src="${esc(g.titled || g.art)}?w=480" alt="" loading="lazy" data-onerr="remove">` : ''}<span class="g-name" aria-hidden="true">${esc(g.name)}</span></div>
-        <span class="t">${esc(g.name)}</span><span class="s">Xbox</span></button>`).join('')}</div></section>`;
+  const xbRow = !xb.games.length ? '' : `<section class="g-pc" data-row="xbox:cloud"><h2 class="row-title"><a href="#/games/lib/xbox">Games on Xbox Cloud</a></h2>
+      <div class="row g-row">${xb.games.map(xbCard).join('')}</div></section>`;
   // GeForce NOW: the same, with the games in the account's library there that can be played now.
   // A game is asked for on a page of its own (the queue, the free membership's advertisements: gfn.js).
-  const gfGames = gf.games.filter(g => g.available && g.playable === 'PLAYABLE');
-  const gfHref = (g) => `#/games/gfn/play/${enc(g.id)}/${enc(g.name)}`;
-  const gfLast = lastOfCloud(gfGames, 'lastGfnGame');
-  const gfPanel = !gf.signedIn ? '' : `<section class="g-dev gfn" data-dev="gfn:cloud" data-st="${gf.failed ? 'off' : 'ready'}">${cloudArt(gfPicture(gfLast))}
-      <h2>GeForce NOW ${gf.failed ? OFF_PILL : '<span class="g-status ready"><span class="dot"></span>Ready</span>'}</h2>
-      ${gf.failed ? '<p class="g-dev-sub">Not connected</p><div class="g-dev-btns"><a class="btn" href="#/games/gfn">Check sign-in</a></div>' : gfLast ? `<div class="g-dev-btns"><a class="btn" id="gfn-go" href="${gfHref(gfLast)}">${PLAY_DARK}Play ${esc(gfLast.name)}</a></div>` : '<p class="g-dev-sub">No game in this account’s GeForce NOW library can be played yet.</p>'}
+  const gfGames = gf.games.filter(gfPlayable);
+  const gfAt = lastOfCloud(gfGames, 'lastGfnGame'), gfLast = gfAt.game;
+  const gfPanel = !gf.signedIn ? '' : `<section class="g-dev gfn" data-dev="gfn:cloud" data-st="${gf.failed ? 'off' : 'ready'}">${cloudArt('gfn:cloud', gfGames, gfAt, GF)}
+      ${devTitle('GeForce NOW', gfGames.length ? 'gfn' : '', gf.failed ? OFF_PILL : READY_PILL)}
+      ${gf.failed ? '<p class="g-dev-sub">Not connected</p><div class="g-dev-btns"><a class="btn" href="#/games/gfn">Check sign-in</a></div>' : gfLast && !gfAt.at ? `<div class="g-dev-btns">${chooseBtn('gfn', 'gfn-go')}</div>` : gfLast ? `<div class="g-dev-btns"><a class="btn" id="gfn-go" href="${gfHref(gfLast)}">${PLAY_DARK}${playName(gfLast)}</a></div>` : '<p class="g-dev-sub">No game in this account’s GeForce NOW library can be played yet.</p>'}
     </section>`;
-  const gfRow = !gfGames.length ? '' : `<section class="g-pc" data-row="gfn:cloud"><h2 class="row-title">Games on GeForce NOW</h2>
-      <div class="row g-row">${gfGames.map(g => `<a class="card g-card" href="${gfHref(g)}">
-        <div class="art g-art">${g.art ? `<img src="${esc(g.art)}" alt="" loading="lazy" data-onerr="remove">` : ''}<span class="g-name" aria-hidden="true">${esc(g.name)}</span></div>
-        <span class="t">${esc(g.name)}</span><span class="s">${esc(g.store)}</span></a>`).join('')}</div></section>`;
+  const gfRow = !gfGames.length ? '' : `<section class="g-pc" data-row="gfn:cloud"><h2 class="row-title"><a href="#/games/lib/gfn">Games on GeForce NOW</a></h2>
+      <div class="row g-row">${gfGames.map(gfCard).join('')}</div></section>`;
   // Each PC's games: the ones you're likely to want next, and a page with all of them.
   const pcRow = (pc) => {
     const feat = featuredGame(pc);
@@ -238,20 +313,18 @@ export async function showGames(focus) {
     if (img.dataset.fallback && img.src !== img.dataset.fallback) { img.src = img.dataset.fallback; return; }
     const art = img.parentElement, logo = img.classList.contains('g-dev-logo');
     img.remove();
+    if (img.classList.contains('g-lead') && art) art.classList.remove('led'); // (no picture of it: the wall alone)
     // A kept picture that no longer loads: the panel's own colors again (the fresh one replaces it when the console answers).
     if (!logo && art && art.dataset.drawn) { art.className = `g-dev-art g-art ${art.dataset.drawn}`; art.replaceChildren(); delete art.dataset.art; }
   };
   const lead = pcs.map(featuredGame).find(Boolean) || pcs.flatMap(pc => pc.games).find(withArt);
-  backdrop(lead ? lead.art : lastArt);
+  backdrop(lead ? lead.art : HELD);
   // Pulled out to begin with: the source you played last (else the first). One found playing
   // is pulled out when its status comes in, unless you have picked one yourself by then.
   const devs = view.querySelector('.g-devs');
   const secOf = (key) => [...devs.children].find(x => x.dataset.dev === key);
   let picked = false;
-  const ticks = document.createElement('div'); // (Home's ticks: one per source, the one in front filling as its turn runs down)
-  ticks.className = 'g-ticks';
-  ticks.setAttribute('role', 'group');
-  ticks.setAttribute('aria-label', 'Choose a source');
+  let pager = null; // Home's bars and count, under the shelf: one a source, the one in front filling until the next takes its turn
   const pull = (sec, byHand) => {
     if (!sec) return;
     if (byHand) picked = true;
@@ -260,16 +333,19 @@ export async function showGames(focus) {
       x.classList.toggle('open', on);
       if (on) { x.removeAttribute('tabindex'); x.removeAttribute('role'); } else { x.tabIndex = 0; x.setAttribute('role', 'button'); }
     }
-    const at = [...devs.children].indexOf(sec);
-    [...ticks.children].forEach((t, j) => { t.classList.toggle('done', j < at); t.querySelector('i').style.width = ''; });
-    sec.append(ticks);
+    if (pager) {
+      const at = [...devs.children].indexOf(sec);
+      pager.querySelectorAll('.bb-tick').forEach((t, j) => { t.classList.toggle('done', j < at); t.classList.toggle('cur', j === at); });
+      pager.querySelector('.bb-count').textContent = `${at + 1} of ${devs.children.length}`;
+    }
     if (shelfTurn) shelfTurn.restart();
+    tradeLead(sec);
   };
   const toTop = (key) => { if (!picked) pull(secOf(key)); };
   for (const sec of devs.children) {
     const sid = sec.dataset.dev.split(':')[0];
     const svc = SERVICES.find(v => v.id === (sid === 'xhome' ? 'xbox' : sid)) || {}, t = svc.tile || {}, h2 = sec.querySelector('h2'); // (a person's console is part of their Xbox)
-    const name = h2 ? h2.firstChild.textContent.trim() : svc.name || '';
+    const name = h2 ? (h2.querySelector('a') || h2).firstChild.textContent.trim() : svc.name || '';
     sec.setAttribute('aria-label', name);
     sec.insertAdjacentHTML('beforeend', `<div class="g-spine" aria-hidden="true"><i class="g-lamp"></i><b>${esc(name)}</b><span class="kind ${esc(t.cls || '')}">${BRAND[t.icon] || (t.icon === 'pc' ? PC_SVG : PAD_SVG)}</span></div>`);
     // A tap pulls it out. With a controller or keys, landing on a spine pulls it out and goes on to its button.
@@ -279,27 +355,34 @@ export async function showGames(focus) {
   }
   // In order of name, whatever kind of source each is.
   [...devs.children].sort((a, b) => a.getAttribute('aria-label').localeCompare(b.getAttribute('aria-label'), undefined, { sensitivity: 'base', numeric: true })).forEach(x => devs.append(x));
-  if (devs.children.length > 1) ticks.innerHTML = [...devs.children].map((x, j) => `<button class="bb-tick" type="button" data-tick="${j}" aria-label="Show ${esc(x.getAttribute('aria-label'))}"><span><i></i></span></button>`).join('');
-  ticks.onclick = (e) => { const t = e.target.closest('[data-tick]'); if (!t) return; e.stopPropagation(); pull(devs.children[Number(t.dataset.tick)], true); }; // (not on to the case the ticks were in, which would pull itself out again)
   // A swipe across the shelf pulls out the next source (to the left) or the one before, as on Home's billboard.
   const step = (k) => { const list = [...devs.children], at = list.findIndex(x => x.classList.contains('open')); pull(list[(at + k + list.length) % list.length], true); };
   swipeable(devs, { next: () => step(1), prev: () => step(-1), many: () => devs.children.length > 1 });
   // The rows of games under the shelf stand in the same order as the cases, and stay there
   // whichever source is pulled out.
   [...devs.children].reverse().forEach(x => { const row = view.querySelector(`[data-row="${CSS.escape(x.dataset.dev)}"]`); if (row) devs.after(row); });
+  devs.insertAdjacentHTML('afterend', ticksHtml([...devs.children], (x) => x.getAttribute('aria-label')));
+  if (devs.children.length > 1) {
+    pager = devs.nextElementSibling;
+    pager.classList.add('g-pager');
+    pager.onclick = (e) => { const i = tickAt(pager, e); if (i >= 0 && !e.target.closest('.bb-count')) pull(devs.children[i], true); };
+  }
+  // A mouse resting on the shelf or its bars holds it too. (Only a mouse: after a tap, a touch screen leaves its pointer where the finger was.)
+  let over = false;
+  for (const el of [devs, pager]) if (el) { el.onpointermove = (e) => { over = e.pointerType === 'mouse' && !isTesla; }; el.onpointerleave = () => { over = false; }; }
   pull(secOf(pref.get('lastGame', '')) || devs.firstElementChild);
   // Like Home's billboard, each source takes a turn pulled out (billboard.js turns), held as every billboard is, and while
   // a controller's ring is on the shelf or a game or sheet is in front. A tap holds nothing.
   if (shelfTurn) shelfTurn.stop();
   const openAt = () => [...devs.children].findIndex(x => x.classList.contains('open'));
   shelfTurn = turns({ secs: SHELF_SECS, alive: () => devs.isConnected,
-    hold: () => devs.children.length < 2 || !!$('game') || !$('sheet').hidden || (document.body.classList.contains('nav-on') && devs.contains(document.activeElement)),
-    bar: () => { const t = ticks.children[openAt()]; return t && t.querySelector('i'); },
+    hold: () => devs.children.length < 2 || over || !!$('game') || !$('sheet').hidden || (document.body.classList.contains('nav-on') && devs.contains(document.activeElement)),
+    bar: () => pager && pager.querySelectorAll('.bb-tick i')[openAt()],
     next: () => pull(devs.children[(openAt() + 1) % devs.children.length]) });
   bindGameCards(pcs);
   for (const b of view.querySelectorAll('[data-play]')) b.onclick = () => openGame('ps', b.dataset.play, b.dataset.name);
   for (const b of view.querySelectorAll('[data-xhome]')) b.onclick = () => openGame('xhome', b.dataset.xhome, b.dataset.name);
-  for (const b of view.querySelectorAll('[data-xbox]')) b.onclick = () => { pref.set('lastXboxGame', b.dataset.xbox); pref.set('lastXboxGameAt', Date.now()); openGame('xbox', b.dataset.xbox, b.dataset.name, 'Xbox Cloud Gaming'); };
+  bindXbox();
   if (focus) { // from Search: show that game or console and give it a moment of attention
     const el = focus.kind === 'ps' ? view.querySelector(`[data-dev="ps:${CSS.escape(focus.key)}"]`)
       : [...view.querySelectorAll('[data-pc][data-key]')].find(b => `${b.dataset.pc}:${b.dataset.key}` === focus.key);
@@ -354,31 +437,40 @@ export async function showGames(focus) {
   }
 }
 
-// All the games on one PC: Recently played or A–Z, with the A–Z bar on a long list.
-export async function showGameLib(pcId, focusKey) {
+// All the games on one PC, or of a cloud service (`id`: xbox, gfn): Recently played or A–Z, with the A–Z bar on a long list.
+async function gamesOf(id, by) {
+  if (id === 'xbox' || id === 'gfn') {
+    const xb = id === 'xbox', key = xb ? 'lastXboxGame' : 'lastGfnGame', r = await api(`/api/${id}/games`), games = (r.games || []).filter(g => xb || gfPlayable(g));
+    if (!games.length) return null;
+    const pic = (xb ? xbPicture : gfPicture)(lastOfCloud(games, key).game);
+    return { name: xb ? 'Xbox Cloud' : 'GeForce NOW', games: orderCloud(games, key, by), extras: [], card: xb ? xbCard : gfCard, bind: bindXbox, art: pic && pic.art };
+  }
+  const { pcs } = await api('/api/games'), pc = pcs.find(p => p.id === id);
+  if (!pc) return null;
+  const games = orderGames(pc, pc.games.filter(isGame), by), lead = featuredGame(pc) || games.find(withArt);
+  return { name: pc.name, games, extras: pc.games.filter(g => !isGame(g)), card: (g) => gameCard(pc.id, g), bind: () => bindGameCards(pcs), art: lead && lead.art };
+}
+export async function showGameLib(id, focusKey) {
   chrome(true, 'games');
   view.innerHTML = skeletonGrid();
-  const { pcs } = await api('/api/games');
-  if (!routeNow().startsWith('#/games')) return;
-  const pc = pcs.find(p => p.id === pcId);
-  if (!pc) { goTo('#/games'); return; }
-  const by = pref.get('gameSort', 'recent');
-  const extras = pc.games.filter(g => !isGame(g));
-  const games = orderGames(pc, pc.games.filter(isGame), by);
-  const lead = featuredGame(pc) || games.find(withArt);
-  backdrop(lead ? lead.art : lastArt);
-  view.innerHTML = `<h1>Games on ${esc(pc.name)} <span class="count">${games.length}</span></h1>
+  const here = routeNow(), by = pref.get('gameSort', 'recent');
+  const lib = await gamesOf(id, by);
+  if (routeNow() !== here) return;
+  if (!lib) { forgetPage(here); goTo('#/games', true); return; }
+  const { games, extras } = lib;
+  backdrop(lib.art || HELD);
+  view.innerHTML = `<h1>Games on ${esc(lib.name)} <span class="count">${games.length}</span></h1>
     <div class="lib-tools"><div class="chips" role="radiogroup" aria-label="Sort">${[['recent', 'Recently played'], ['title', 'A–Z']].map(([v, l]) => `<button class="chip${by === v ? ' on' : ''}" role="radio" aria-checked="${by === v}" data-gsort="${v}">${l}</button>`).join('')}</div></div>
-    <div class="vgrid g-grid fade-in" id="grid">${[...extras, ...games].map(g => gameCard(pc.id, g)).join('')}</div>
+    <div class="vgrid g-grid fade-in" id="grid">${[...extras, ...games].map(lib.card).join('')}</div>
     <nav class="az" id="az" aria-label="Jump to letter" hidden></nav>`;
-  view.querySelectorAll('[data-gsort]').forEach(b => { b.onclick = () => { pref.set('gameSort', b.dataset.gsort); showGameLib(pcId); }; });
-  bindGameCards(pcs);
+  view.querySelectorAll('[data-gsort]').forEach(b => { b.onclick = () => { pref.set('gameSort', b.dataset.gsort); showGameLib(id); }; });
+  lib.bind();
   if (focusKey) { const el = [...view.querySelectorAll('.g-card[data-key]')].find(b => b.dataset.key === focusKey); if (el) focusCard(el); }
   // A–Z bar: only in A–Z order and on a long list. Tap a letter, or slide along it and lift.
   if (by !== 'title' || games.length < 30) return;
   const letterOf = (n) => { const c = (n || '').trim().charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
   const firsts = new Map();
-  for (const b of view.querySelectorAll('#grid .g-card[data-key]')) { const g = pc.games.find(x => x.key === b.dataset.key); if (g && isGame(g) && !firsts.has(letterOf(g.name))) firsts.set(letterOf(g.name), b); }
+  [...view.querySelectorAll('#grid .g-card')].slice(extras.length).forEach((b, i) => { const l = letterOf(games[i].name); if (!firsts.has(l)) firsts.set(l, b); });
   const az = $('az');
   az.innerHTML = [...firsts.keys()].map(l => `<button data-l="${esc(l)}" aria-label="Jump to ${esc(l)}">${esc(l)}</button>`).join('');
   az.hidden = false;
@@ -721,7 +813,7 @@ export async function openGame(kind, id, name, where, here = false) {
     const connect = () => {
       game = playGame($('game-screen'), {
         kind, id, hevc, auto: fitted, car: carId, quiet: quietNow(), ...GAME_QUALITY[level],
-        ...(pc ? { openText: startText, startingText: `Connecting to ${where || 'your PC'}…` } : kind === 'xbox' ? { openText: `Starting ${name || 'the game'} on Xbox…`, startingText: 'Waiting for an Xbox server…' } : kind === 'xhome' ? { openText: `Connecting to ${name || 'your Xbox'}…`, startingText: `Connecting to ${name || 'your Xbox'}…` } : kind === 'gfn' ? { openText: 'Connecting to GeForce NOW…', socket: () => gfnSocket({ kbps: GAME_QUALITY[level].kbps }) } : {}),
+        ...(pc ? { openText: startText, startingText: `Connecting to ${where || 'your PC'}…` } : kind === 'xbox' ? { openText: `Starting ${name || 'the game'} on Xbox…`, startingText: 'Waiting for an Xbox server…' } : kind === 'xhome' ? { openText: `Connecting to ${name || 'your Xbox'}…`, startingText: `Connecting to ${name || 'your Xbox'}…` } : kind === 'gfn' ? { openText: 'Connecting to GeForce NOW…', socket: () => gfnSocket({ kbps: GAME_QUALITY[level].kbps, car: carId, name }) } : {}),
         onState: msg,
         onMenu: () => { if (inPip()) gamePip(false); menu(true); },
         // The connection can't keep up: on Auto, connect again one step lower (the game itself keeps running).
@@ -791,7 +883,9 @@ export function closeGame() {
   if (gameInput) { try { gameInput.destroy(); } catch {} gameInput = null; }
   const el = $('game');
   if (el) setTimeout(() => publishState(true));
-  if (el) { const wasPip = el.classList.contains('pip'); el.remove(); if (!wasPip && routeNow().startsWith('#/games')) chrome(true, 'games'); }
+  if (el) { const wasPip = el.classList.contains('pip'); el.remove(); if (!wasPip && routeNow().startsWith('#/games')) chrome(true, 'games');
+    if (!wasPip && newLead && routeNow() === '#/games' && view.querySelector('.g-devs')) showGames(null, true).then(() => { if (routeNow() === '#/games') window.scrollTo(0, 0); }, () => {}); // (back at the top, where the game you played comes to the front)
+    newLead = false; }
 }
 
 // ---- Shared pieces of the game linking and account pages (styles: .gl in style.css) ----
@@ -809,6 +903,8 @@ export const glAccount = ({ tile, title, who = '', left, right, open = true, out
     ${note ? `<p class="gl-as muted">${esc(note)}</p>` : ''}
   </div>`;
 
+const OK_SVG = '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const COPY_SVG = '<svg class="cp" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></g><path class="y" d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 export function showPcAdd() {
   chrome(true, 'games');
   setupPage(`<div class="gl">
@@ -816,7 +912,7 @@ export function showPcAdd() {
       <div class="gl-steps">
         <section class="gl-step"><h2><span class="gl-n">1</span>Get TesFlix for PC</h2>
           <p class="gl-how">On the PC, open this address:</p>
-          <div class="gl-addr">${esc(location.host)}/pc</div>
+          ${isTesla ? `<div class="gl-addr">${esc(location.host)}/pc</div>` : `<button type="button" class="gl-addr" id="pc-addr" aria-label="Copy ${esc(location.host)}/pc"><span>${esc(location.host)}/pc</span>${COPY_SVG}</button>`}
           <p class="gl-how">Then run <b>TesFlix for PC</b>. It shows a code.</p>
         </section>
         <form class="gl-step" id="pc-form" autocomplete="off">
@@ -828,10 +924,25 @@ export function showPcAdd() {
         </form>
       </div>
     </div>`, { close: '#/games' });
+  // Behind the card, drawings; once the PC is linked, its games turn up in their places, the ones around the card first.
+  const setup = document.querySelector('.setup');
+  setup.classList.add('has-games');
+  setup.insertAdjacentHTML('afterbegin', '<div class="gw-box" aria-hidden="true"><div class="g-wall"></div></div>');
+  const show = gameWall(setup.querySelector('.g-wall'), (x, y) => (x < 0.06 || x > 0.94 || y < 0.12 || y > 0.88 ? -1 : 0) - Math.abs(Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)) - 0.36));
   // A new PC can only register while this page is open (and for 10 minutes after).
   const keepOpen = () => { if (!$('pc-form')) return clearInterval(openTimer); api('/api/games/pc/window', { body: {} }).catch(() => {}); };
   const openTimer = setInterval(keepOpen, 4 * 60e3);
   keepOpen();
+  // The address, copied on a press (in the vehicle it is only read: it is for the PC).
+  let copied = 0;
+  if ($('pc-addr')) $('pc-addr').onclick = async (e) => {
+    const b = e.currentTarget;
+    try { await navigator.clipboard.writeText(`${location.origin}/pc`); } catch { return toast('Couldn’t copy. Type the address on the PC.'); }
+    b.classList.add('ok');
+    toast('Copied');
+    clearTimeout(copied);
+    copied = setTimeout(() => b.classList.remove('ok'), 1600);
+  };
   const input = $('pc-code');
   input.oninput = () => {
     const raw = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
@@ -844,8 +955,10 @@ export function showPcAdd() {
     $('pc-link').disabled = true;
     try {
       const { pc } = await api('/api/games/link', { body: { code: input.value } });
-      toast(`${pc.name} added`);
-      goTo('#/games');
+      if (!$('pc-form')) return; // (left the page meanwhile)
+      document.querySelector('.setup-card .gl').outerHTML = `<div class="gl gl-linked" role="status"><span class="gl-ok">${OK_SVG}</span><h1>${esc(pc.name)}</h1><p>${gameCount(pc)} in your vehicle</p><a class="btn" id="pc-go" href="#/games">See your games</a></div>`;
+      $('pc-go').focus({ preventScroll: true });
+      show(pc.games.map(x => x.art));
     } catch (err) {
       $('pc-err').textContent = err.message;
       $('pc-link').disabled = false;

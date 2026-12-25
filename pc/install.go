@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -136,7 +137,7 @@ func runSync() error {
 	if s.SunUser == "" {
 		return nil // not set up yet
 	}
-	c := sunClient{s.SunUser, s.SunPass}
+	c := sunClient{user: s.SunUser, pass: s.SunPass}
 	if err := c.waitReady(2 * time.Minute); err != nil {
 		return err
 	}
@@ -170,11 +171,22 @@ func runUninstall() {
 		return
 	}
 	s := loadState()
-	if s.PCID != "" && s.Server != "" {
-		_ = srvCall(s, "POST", "/api/pc/remove", map[string]any{}, nil)
-	}
 	if s.SunUser != "" { // take our games back out of Sunshine
-		c := sunClient{s.SunUser, s.SunPass}
+		c := sunClient{user: s.SunUser, pass: s.SunPass}
+		if s.MonitorWas != nil { // and its display settings as they were (monitors.go)
+			was := s.MonitorWas
+			err := chooseMonitor(liveSetup(c), &s, Monitor{})
+			if errors.Is(err, errBusy) {
+				messageBox(errBusy.Error(), "TesFlix for PC", windows.MB_OK|windows.MB_ICONWARNING)
+				return
+			}
+			if err != nil { // it isn't answering, or is gone: in its file, for when it next starts
+				logf("uninstall: %v", err)
+				if err := restoreConfFile(was); err != nil {
+					logf("uninstall: %v", err)
+				}
+			}
+		}
 		if apps, err := c.apps(); err == nil {
 			for i := len(apps) - 1; i >= 0; i-- {
 				if keyOf(apps[i]) != "" {
@@ -186,6 +198,9 @@ func runUninstall() {
 				}
 			}
 		}
+	}
+	if s.PCID != "" && s.Server != "" {
+		_ = srvCall(s, "POST", "/api/pc/remove", map[string]any{}, nil)
 	}
 	_, _ = run("schtasks", "/Delete", "/F", "/TN", taskName)
 	_, _ = run("netsh", "advfirewall", "firewall", "delete", "rule", "name="+firewallRule)

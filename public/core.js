@@ -2,7 +2,7 @@
 // the session, calls to the server, messages (with Undo), and the Home that's kept.
 import { copyOldKeys } from './rename.js'; // (first: it runs before anything reads this vehicle's storage)
 import { $ } from './util.js';
-import { routeNow } from './util.js';
+import { CHOOSE, chooseUrl, routeNow } from './util.js';
 import './pics.js'; // (pictures that fail, and Live TV logos' tiles, everywhere)
 
 // This file loads before every other part of the app, so it imports none of them. What it
@@ -12,6 +12,7 @@ export const hooks = {
   signedOut() {},         // show the sign-in screen (setup.js)
   friendWaiting() {},     // show a friend's waiting screen (profiles.js)
   homeChanged() {},       // redraw Home (home.js)
+  chooseEnded() {},       // a guest may no longer choose (guest.js)
 };
 
 export const view = $('view');
@@ -40,10 +41,29 @@ for (const box of ['localStorage', 'sessionStorage']) { try { copyOldKeys(window
 // fall back to defaults each visit.
 export const pref = {
   get(k, d) { try { const v = localStorage.getItem('tesflix.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('tesflix.' + k, JSON.stringify(v)); } catch {} },
+  set(k, v) { if (CHOOSE) return; try { localStorage.setItem('tesflix.' + k, JSON.stringify(v)); } catch {} }, // (a guest's pages leave nothing: this browser may be signed in to TesFlix itself)
 };
+// A title's version chosen on this screen (Plex and Jellyfin titles with more than one file), kept for the next time it
+// plays: its index, or null for the one the server picks (lib/ffmpeg-args.js pickVersion). The newest 300 are kept.
+export const versionChoice = {
+  get(sk, id) { const v = (pref.get('versions', {}) || {})[`${sk}/${id}`]; return Number.isInteger(v) ? v : null; },
+  set(sk, id, v) {
+    const all = pref.get('versions', {}) || {}, k = `${sk}/${id}`;
+    delete all[k];
+    if (Number.isInteger(v)) all[k] = v;
+    const keys = Object.keys(all);
+    for (const old of keys.slice(0, Math.max(0, keys.length - 300))) delete all[old];
+    pref.set('versions', all);
+  },
+};
+// The languages Settings → Playback → Subtitles offers (each named in English and in itself there).
+export const SUB_LANGS = ['en', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'sv', 'no', 'da', 'fi', 'pl', 'cs', 'hu', 'ro', 'el', 'tr', 'ru', 'uk', 'ar', 'he', 'hi', 'th', 'vi', 'id', 'ja', 'ko', 'zh'];
 export const prefs = () => ({
-  quality: pref.get('quality', 'auto'), captions: pref.get('captions', false), capSize: pref.get('capSize', 'm'),
+  quality: pref.get('quality', 'auto'), capSize: pref.get('capSize', 'm'),
+  // Subtitles (playback.js autoSub): off, other languages, or always; and in which language. (Before them, one switch:
+  // on is Always.)
+  pad: pref.get('pad', 'pages'), // (the controller: app.js initNav)
+  subMode: pref.get('subMode', pref.get('captions', false) ? 'always' : 'other'), subLang: pref.get('subLang', ((navigator.language || 'en').split('-')[0] || 'en').toLowerCase()),
   resume: pref.get('resume', true), autoNext: pref.get('autoNext', true), skipIntro: pref.get('skipIntro', false), skipCredits: pref.get('skipCredits', false), details: pref.get('details', false), gameQuality: pref.get('gameQuality', 'auto'), flat: pref.get('flat', matchMedia('(prefers-reduced-transparency: reduce)').matches),
 });
 
@@ -61,19 +81,35 @@ addEventListener('hashchange', () => {
   const quiet = (id) => { const e = document.getElementById(id); return !e || e.hidden; };
   if (stale && quiet('player') && quiet('mini')) location.reload();
 });
+// A page pulled down to refresh (public/pullrefresh.js): what it asks for while it draws again carries X-TC-Fresh, so
+// the server passes over what it keeps of each service's pages (lib/who.js fresh). `fetching` counts those still out.
+let freshOn = false, fetching = 0;
+const freshWaits = new Set();
+/** Is a page being refreshed just now? (A page's own copy of what it showed is passed over too.) */
+export const refreshing = () => freshOn;
+export function setRefreshing(on) { freshOn = on; }
+/** Resolves once the requests a refresh started have all come back. */
+export const freshSettled = () => (fetching ? new Promise(r => freshWaits.add(r)) : Promise.resolve());
 export async function api(path, opts = {}) {
   const init = { credentials: 'same-origin', headers: {} };
+  const fresh = freshOn && !opts.body;
+  if (fresh) { init.headers['X-TC-Fresh'] = '1'; fetching++; }
+  try { return await ask(path, opts, init); }
+  finally { if (fresh && --fetching === 0) { for (const r of freshWaits) r(); freshWaits.clear(); } }
+}
+async function ask(path, opts, init) {
   if (opts.body) { init.method = 'POST'; init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); init.headers['X-TC-Car'] = hooks.carId(); } // a change this screen makes doesn't refresh this screen
   // Nothing waits forever: a minute covers the slow answers (a cold Plex, a YouTube lookup).
   if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) init.signal = AbortSignal.timeout(opts.timeout || 60000);
   let r;
-  try { r = await fetch(path, init); }
+  try { r = await fetch(chooseUrl(path), init); }
   catch (err) { throw err && err.name === 'TimeoutError' ? new Error('TesFlix took too long to answer. Try again.') : err; }
   { const b = r.headers.get('X-Build'); if (b && MY_BUILD && b !== 'dev' && b !== MY_BUILD) stale = true; }
   // Said once, with a way to do it now: a screen that goes on playing goes on running the old copy, and a change being tried in the vehicle isn't there (2026-12-05).
   if (stale && !staleTold) { staleTold = true; try { toast('TesFlix was updated. This screen reloads when nothing is playing.', { label: 'Reload now', run: () => location.reload() }); } catch {} }
   if (r.status === 204) return null;
   const j = await r.json().catch(() => ({}));
+  if (CHOOSE && (r.status === 401 || j.code === 'REAR_LOCKED' || j.code === 'NO_FRONT')) { hooks.chooseEnded(); throw new Error('signed out'); }
   if (r.status === 401 && j.code === 'AUTH') { hooks.signedOut(); throw new Error('signed out'); }
   if (r.status === 403 && /^FRIEND_(WAITING|ENDED|DECLINED|EXPIRED)$/.test(j.code || '')) { reloadSession().then(() => session.authed ? hooks.friendWaiting() : hooks.signedOut()).catch(() => {}); throw new Error('signed out'); }
   // A failure of the server's or a service's comes with a reference: it is said with the message wherever that is shown,
@@ -96,12 +132,12 @@ export function toast(text, action) {
   const t = $('toast');
   t.textContent = text;
   t.classList.toggle('has-act', !!action);
-  if (action) {
+  for (const a of [action].flat().filter(Boolean)) { // (one, or two: the second is the main one)
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'toast-act';
-    b.textContent = action.label;
-    b.onclick = () => { t.hidden = true; action.run(); };
+    b.className = a.quiet ? 'toast-act quiet' : 'toast-act';
+    b.textContent = a.label;
+    b.onclick = () => { t.hidden = true; a.run(); };
     t.append(b);
   }
   t.hidden = false;
@@ -145,8 +181,10 @@ export let homeCache = null;    // [{s, h}]
 // server (Plex busy after a restart) can't hold up the rest.
 // Kept per person and Plex profile, so switching profiles never shows someone else's Home.
 export const homeKeepKey = () => `tesflix.home.${(session && session.role) || 'owner'}:${(session && session.profile && session.profile.id) || ''}`;
-export const keptHome = () => { try { const k = JSON.parse(localStorage.getItem(homeKeepKey()) || 'null'); return k && Date.now() - k.at < 7 * 864e5 ? k.list : null; } catch { return null; } };
+export const keptHome = () => { if (CHOOSE) return null; try { // (a guest's pages neither keep the vehicle's Home on their device nor show the device's own)
+  const k = JSON.parse(localStorage.getItem(homeKeepKey()) || 'null'); return k && Date.now() - k.at < 7 * 864e5 ? k.list : null; } catch { return null; } };
 function keepHome() {
+  if (CHOOSE) return;
   try { localStorage.setItem(homeKeepKey(), JSON.stringify({ at: Date.now(), list: (homeCache || []).filter(x => x.h).map(x => ({ sid: x.s.id, h: x.h })) })); } catch {}
 }
 export function buildSections() {
@@ -198,11 +236,12 @@ export function dropHome() { homeCache = null; sectionCache = null; homeSig = ''
 /** Did this service end the person's sign-in (lib/notices.js on the server)? Its sign-in page says so. */
 export const signedOutBy = (id) => !!session && (session.notices || []).some(n => n.id === id);
 export async function reloadSession() {
-  session = await (await fetch('/api/session', { credentials: 'same-origin' })).json();
+  session = await (await fetch(chooseUrl('/api/session'), { credentials: 'same-origin' })).json();
   sectionCache = null;
 }
 // Libraries or sources changed: drop the kept Home so nothing hidden can flash back.
 export function forgetHome() {
   homeCache = null; sectionCache = null; homeSig = '';
+  if (CHOOSE) return;
   try { for (const k of Object.keys(localStorage)) if (k.startsWith('tesflix.home')) localStorage.removeItem(k); } catch {}
 }

@@ -16,8 +16,8 @@ The owners' guide is [`docs/settings.md`](settings.md). Keep it in step with thi
 | `TRUSTED_PROXIES` | this machine and private networks | addresses or ranges of your reverse proxy, comma separated. Only these are believed about who a visitor is. Set it if your proxy has a public address. |
 | `PUID` / `PGID` | `99` / `100` | the user and group TesFlix runs as inside the container (it doesn't run as root). `/config` is handed to them at start. |
 | `VIDEO_ENCODER` | `libx264` | for TesFlix's own conversions (Plex converts its own titles): `h264_vaapi` / `h264_qsv` (Intel/AMD, add `/dev/dri`), `h264_nvenc`. The admin page (`/admin` → Server) shows which of them work on your server. |
-| `MAX_HEIGHT` | `1080` | cap for converted video |
-| `MAX_VIDEO_KBPS` | `6000` | keep under your home upload (each vehicle uses 2–6 Mb/s) |
+| `MAX_HEIGHT` | not set | cap for converted video (not set: each quality's own, up to 4K) |
+| `MAX_VIDEO_KBPS` | not set | cap for one stream (not set: 1080p 8 Mb/s, 4K 25) |
 | `MAX_STREAMS` | no limit | streams at once (`FRIEND_STREAMS`, default 2, for one friend) |
 | `MAX_MULTIVIEWS` | `4` | multi-views at once, across everyone (each also counts as one stream); `0` turns multi-view off |
 | `PLEX_URL` | auto | Plex's LAN address, if discovery fails |
@@ -33,9 +33,11 @@ The owners' guide is [`docs/settings.md`](settings.md). Keep it in step with thi
 | `PARAMOUNTPLUS` | on | `0` removes Paramount+ (each person signs in to their own account; see [docs/settings.md](settings.md#disney-hbo-max-paramount-hulu-and-crunchyroll)) |
 | `HULU` | on | `0` removes Hulu (each person signs in to their own account; see [docs/settings.md](settings.md#disney-hbo-max-paramount-hulu-and-crunchyroll)) |
 | `CRUNCHYROLL` | on | `0` removes Crunchyroll (each person signs in to their own account; see [docs/settings.md](settings.md#disney-hbo-max-paramount-hulu-and-crunchyroll)) |
+| `XCOM` | on | `0` removes X (each person signs in to their own account) |
+| `BROWSER` | on | `0` removes Browser (each person adds it for themselves; see [docs/settings.md](settings.md#browser)); `BROWSER_UDP_PORT` and `BROWSER_PUBLIC_IP` give its picture a port of its own |
 | `SCORES` | on | `0` removes Scores (each person turns it on and picks leagues and teams; ESPN's public scoreboard, read by the server; see [docs/settings.md](settings.md#files-and-updates)). `SCORES_URL` points it at a stand-in, for tests only |
 | `BROWSER_MEMORY_GB` | `8` | memory the hidden browsers may use at most: one for each person and each service of theirs that plays on its own web page, about 0.75 GB each while it runs |
-| `BROWSERS_PER_PERSON` | `3` | how many of those services one person plays at once, across their screens |
+| `BROWSERS_PER_PERSON` | `4` | how many of those services one person plays at once, across their screens |
 
 `/config/tesflix.json` holds every sign-in and token, with a copy for each of the last 7 days it changed in `/config/backups`. Treat the folder as secret.
 
@@ -58,14 +60,14 @@ proxy_send_timeout 1h;
 | `lib/limits.js`, `lib/brand.js` | What each person may use (videos at once, picture size, data a month), and the server’s own name, colour and logo (`public/brand.js` puts them on the pages) |
 | `lib/watchstate.js` | Each guest’s own Plex watch history, for the people who watch through the account set for guests (`lib/plex.js`, “Plex for guests”) |
 | `lib/requests.js`, `lib/backup.js` | Titles people ask for and Overseerr (`public/requests.js` is the search page’s part); the whole server as one file, and putting one back |
-| `public/` | The vehicle app (`index.html`, `style.css`, and `app.js`, which loads one file per part: `core.js`, `home.js`, `library.js`, `cards.js`, `music.js`, `youtube.js`, `livetv.js`, `games.js`, `playback.js`, `playlist.js`, `mark.js`, `gamesound.js`, `phones.js`, `watched.js`, `profiles.js`, `setup.js`, `settings.js`, `diagnostics.js`, `icons.js`; `nav.js` for arrow keys and controllers, `util.js` shared by every page, which also keeps which page is open: the address bar never shows it), `twitch.js`, `xbox.js`, the player (`player.js`, `fmp4.js`, `captions.js`), the game player (`game.js`, `game-audio.js`, `pcinput.js` for the PC's keyboard and touch mouse), phone pages (`signin.*`, `connect.*`, `remote.*`, `pc.html`, `psn.html`) |
+| `public/` | The vehicle app (`index.html`, `style.css`, and `app.js`, which loads one file per part: `core.js`, `home.js`, `library.js`, `cards.js`, `music.js`, `youtube.js`, `livetv.js`, `games.js`, `playback.js`, `playlist.js`, `morelike.js`, `dtap.js`, `pullrefresh.js`, `mark.js`, `gamesound.js`, `phones.js`, `watched.js`, `profiles.js`, `setup.js`, `settings.js`, `diagnostics.js`, `icons.js`; `nav.js` for arrow keys and controllers, `util.js` shared by every page, which also keeps which page is open: the address bar never shows it), `twitch.js`, `xbox.js`, the player (`player.js`, `fmp4.js`, `captions.js`), the game player (`game.js`, `game-audio.js`, `pcinput.js` for the PC's keyboard and touch mouse), phone pages (`signin.*`, `connect.*`, `remote.*`, `pc.html`, `psn.html`) |
 | `test/` | Unit tests and stand-ins for Plex, plex.tv, Jellyfin, Xtream, M3U and a live stream |
 | `pc/` | TesFlix for PC (Go, Windows) |
 | `pc-stream/` | `tc-moonlight`, the PC game stream helper (C, moonlight-common-c) |
 | `ps/` | `tc-chiaki`, the PlayStation Remote Play helper (C, chiaki-ng) |
 | `tools/touchpad/` | Bakes the touch controller's drawing from a 3D model |
 | `THIRD-PARTY.md` | Everything that is not TesFlix's own code, where it ends up and under what terms. Keep it in step with the `Dockerfile`, `package.json` and `pc/go.mod` |
-| `docs/` | Guides for owners (`settings.md`, `playstation.md`, `xbox.md`, `pc-gaming.md`) and the rules the project follows (`principles.md`: read it before adding a source or a page; `adding-a-service.md`: the path for a new service, from its entry in `public/services.js` to the pull request; `now-playing-card.md`: what the vehicle's Now Playing card needs from a page) |
+| `docs/` | Guides for owners (`settings.md`, `playstation.md`, `xbox.md`, `pc-gaming.md`) and the rules the project follows (`principles.md`: read it before adding a source or a page; `adding-a-service.md`: the path for a new service, from its entry in `public/services.js` to the pull request; `design.md`: spacing, text sizes, touch areas and contrast; `now-playing-card.md`: what the vehicle's Now Playing card needs from a page) |
 | `unraid/tesflix.xml` | Unraid template |
 | `Dockerfile` | Builds the helpers, runs the tests (`test` target) and makes the app image (`app` target) |
 

@@ -1,0 +1,110 @@
+/* The browser's page (public/browse.js): the app's own look (style.css): its glass round buttons and lines, the
+   search box's pill for the address, and the server's tab under them. */
+:root { --fg: #F5F5F7; --fg-2: #9A9AA1; --line: rgba(255,255,255,.10); --glass-line: rgba(255,255,255,.14); --font: -apple-system, "SF Pro Display", Inter, system-ui, "Segoe UI", sans-serif; }
+html, body { margin: 0; height: 100%; background: #050506; color: var(--fg); overflow: hidden; font: 16px/1.3 var(--font); -webkit-font-smoothing: antialiased; overscroll-behavior: none; }
+#bar { position: fixed; inset: 0 0 auto 0; height: 72px; display: flex; align-items: center; gap: 10px; padding: 0 16px; box-sizing: border-box; background: linear-gradient(180deg, #1c1c1f, #121214); border-bottom: 1px solid var(--line); }
+#bar button { flex: 0 0 52px; width: 52px; height: 52px; padding: 0; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line); background: rgba(255,255,255,.08); color: var(--fg); touch-action: manipulation; cursor: pointer; transition: background .2s, transform .12s; }
+#bar button:active { transform: scale(.94); background: rgba(255,255,255,.16); }
+#bar button:disabled { color: rgba(255,255,255,.3); }
+#bar button svg { display: block; }
+#bar #via { flex: 0 0 auto; width: auto; border-radius: 26px; padding: 0 16px; font: 600 14px var(--font); white-space: nowrap; }
+#bar #close { margin-right: 12px; }
+/* Play in TesFlix: grows out of the bar while the page plays a video our player can take (lib/pagevideo.js), 380 ms, and
+   back the same way. (Its -10px: the bar's gap, not left behind while it isn't there.) */
+#bar #play-in { flex: 0 0 auto; width: auto; max-width: 0; margin-left: -10px; padding: 0; border: 0; border-radius: 26px; display: flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; background: var(--fg); color: #050506; font: 700 17px var(--font); opacity: 0; pointer-events: none; transition: max-width .38s cubic-bezier(.2,.8,.2,1), padding .38s cubic-bezier(.2,.8,.2,1), margin .38s cubic-bezier(.2,.8,.2,1), opacity .2s, transform .12s; }
+#bar #play-in.on { max-width: 220px; margin-left: 0; padding: 0 22px 0 18px; opacity: 1; pointer-events: auto; }
+#bar #play-in svg { flex: none; }
+#bar #play-in:active { background: #d8d8dc; }
+@media (max-width: 760px) { #bar #play-in span { display: none; } #bar #play-in.on { padding: 0 16px; } }
+@media (prefers-reduced-motion: reduce) { #bar #play-in { transition: none; } }
+#go { flex: 1 1 auto; min-width: 120px; margin: 0; position: relative; display: flex; align-items: center; }
+#go .go-ico { position: absolute; left: 18px; color: var(--fg-2); display: grid; pointer-events: none; }
+#addr { width: 100%; height: 52px; box-sizing: border-box; border: 1px solid var(--glass-line); border-radius: 26px; padding: 0 20px 0 46px; background: rgba(255,255,255,.1); color: var(--fg); font: 500 18px var(--font); outline: none; }
+#addr::placeholder { color: var(--fg-2); }
+#addr:focus { border-color: rgba(255,255,255,.4); background: rgba(255,255,255,.14); }
+#stage { position: fixed; inset: 72px 0 0 0; }
+#note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; pointer-events: none; }
+#note p { margin: 0; max-width: 560px; padding: 14px 20px; border-radius: 18px; background: rgba(36,36,40,.86); border: 1px solid var(--glass-line); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); text-align: center; font-weight: 600; }
+#note button { pointer-events: auto; min-width: 140px; height: 52px; padding: 0 24px; border: 0; border-radius: 26px; background: var(--fg); color: #050506; font: 600 17px var(--font); }
+.note-row { display: flex; gap: 10px; }
+/* Favorites: the star at the address box's end pins the page showing; the panel under the box, as it is tapped, holds
+   them (public/browse.js). Motion as the app's approved values: the star's bloom 200 ms and grow 380 ms, the panel
+   growing down out of the box, a new tile growing in; the way back the same reversed. */
+#addr { padding-right: 56px; }
+#bar #star { position: absolute; right: 5px; top: 5px; flex: none; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--fg-2); display: grid; place-items: center; touch-action: manipulation; cursor: pointer; }
+#bar #star:disabled, #bar #star.typing { opacity: 0; pointer-events: none; }
+#bar #star:active { transform: none; background: rgba(255,255,255,.1); }
+#bar #star svg { transition: color .2s; }
+#bar #star.on { color: #FFD60A; }
+#bar #star.on svg path { fill: currentColor; }
+#bar #star .bloom { position: absolute; inset: 6px; border-radius: 50%; background: #FFD60A; opacity: 0; pointer-events: none; }
+#bar #star.pop svg { animation: fv-pop 380ms cubic-bezier(.2,.9,.3,1.2); }
+#bar #star.pop .bloom { animation: fv-bloom 200ms ease-out; }
+@keyframes fv-pop { 0% { transform: scale(.55); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+@keyframes fv-bloom { 0% { opacity: .35; transform: scale(.4); } 100% { opacity: 0; transform: scale(1.5); } }
+#favs { position: fixed; top: 72px; left: 88px; right: 88px; z-index: 4; max-height: calc(100% - 96px); overflow: auto; padding: 18px; border-radius: 0 0 22px 22px; background: rgba(30,30,34,.92); border: 1px solid var(--glass-line); border-top: 0; -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: 0 24px 60px rgba(0,0,0,.55); transform-origin: 50% 0; animation: fv-open 380ms cubic-bezier(.2,.8,.2,1); }
+#favs.closing { animation: fv-close 240ms ease forwards; }
+@keyframes fv-open { from { transform: scaleY(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fv-close { to { transform: scaleY(.6); opacity: 0; } }
+.fv-h { display: flex; align-items: center; justify-content: space-between; margin: 0 0 14px; font-size: 18px; }
+.fv-h button { height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--glass-line); background: rgba(255,255,255,.1); color: var(--fg); font: 600 15px var(--font); touch-action: manipulation; }
+.fv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 14px; }
+.fv-grid p { grid-column: 1 / -1; margin: 0; color: var(--fg-2); }
+.fv { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 6px; border-radius: 18px; border: 0; background: none; color: var(--fg); font: 600 14px var(--font); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.fv:active { background: rgba(255,255,255,.08); }
+.fv .ic { width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; overflow: hidden; background: #2c2c30; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); font: 800 28px var(--font); color: #fff; }
+.fv .ic img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.fv .nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv input { width: 100%; height: 30px; box-sizing: border-box; border: 1px solid var(--glass-line); border-radius: 10px; background: rgba(0,0,0,.35); color: var(--fg); font: 600 14px var(--font); text-align: center; outline: none; }
+.fv.new { animation: fv-grow 380ms cubic-bezier(.2,.9,.3,1.2); }
+@keyframes fv-grow { from { transform: scale(.3); opacity: 0; } to { transform: none; opacity: 1; } }
+.fv .x { position: absolute; top: 2px; right: 14px; width: 30px; height: 30px; border-radius: 50%; background: #3a3a3e; border: 1px solid var(--glass-line); display: grid; place-items: center; transform: scale(0); transition: transform 200ms ease; }
+.editing .fv .x { transform: scale(1); }
+.editing .fv .ic { animation: fv-jig 1.2s ease-in-out infinite; }
+.fv.drag { opacity: .6; }
+@keyframes fv-jig { 0%, 100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg); } }
+/* What is typed: the panel's suggestions in place of its tiles (the person's own, each with a ✕ to take it out; then Google's). */
+.fv-list { display: flex; flex-direction: column; margin: -6px -6px 0; }
+.sg { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 6px 8px 6px 14px; border-radius: 14px; cursor: pointer; touch-action: manipulation; }
+.sg:active, .sg.on { background: rgba(255,255,255,.08); }
+.sg > svg { flex: none; color: var(--fg-2); }
+.sg.fav > svg { color: #FFD60A; }
+.sg .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 600; }
+.sg .tx small { margin-left: 10px; color: var(--fg-2); font-weight: 500; font-size: 15px; }
+.sg button { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--fg-2); display: grid; place-items: center; touch-action: manipulation; }
+.sg button:active { background: rgba(255,255,255,.1); }
+@media (max-width: 700px) { #favs { left: 8px; right: 8px; } }
+@media (prefers-reduced-motion: reduce) { #favs, #favs.closing, .fv.new, #bar #star.pop svg, #bar #star.pop .bloom, .editing .fv .ic { animation: none; } #favs.closing { opacity: 0; } }
+/* The bar's More: a small menu under it, the app's glass (Make this my start page, Clear cookies). */
+#menu { position: fixed; top: 76px; right: 16px; z-index: 5; width: min(340px, calc(100vw - 32px)); padding: 6px; border-radius: 18px; background: rgba(36,36,40,.92); border: 1px solid var(--glass-line); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 20px 50px rgba(0,0,0,.55); }
+#menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 14px; border: 0; border-radius: 12px; background: none; color: var(--fg); font: 600 17px var(--font); text-align: left; touch-action: manipulation; }
+#menu button + button { border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; }
+#menu button:active { background: rgba(255,255,255,.1); }
+#menu button:disabled { color: rgba(255,255,255,.35); }
+#menu button:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+#menu svg { flex: none; }
+#menu small { display: block; color: var(--fg-2); font-weight: 500; font-size: 14px; }
+#note button.ghost { background: rgba(255,255,255,.14); color: var(--fg); border: 1px solid var(--glass-line); }
+#bar button:focus-visible, #note button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+#stats { flex: 0 1 auto; max-width: 46%; font: 12px/1.25 ui-monospace, Menlo, Consolas, monospace; color: #9fb3c8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view { display: block; width: 100%; height: 100%; touch-action: none; background: #000; }
+#type { position: absolute; top: 0; left: 0; width: 100%; height: 44px; box-sizing: border-box; margin: 0; padding: 0; border: 0; background: transparent; color: transparent; caret-color: transparent; font: 16px var(--font); opacity: 0; pointer-events: none; outline: none; } /* (never seen: public/browse.js placeType) */
+[hidden] { display: none !important; }
+.probe { position: fixed; left: 0; bottom: 0; width: 2px; height: 2px; opacity: .01; pointer-events: none; }
+/* Back, Forward, Reload and Home: in the bar on a wide screen; on a phone a bar of their own at the bottom, under the
+   thumb, as phone browsers have them, the address box keeping the top bar's width. */
+#nav { display: contents; }
+@media (max-width: 600px) {
+  #bar { height: 60px; gap: 8px; padding: 0 10px; }
+  #bar button { flex-basis: 44px; width: 44px; height: 44px; }
+  #bar #close { margin-right: 2px; }
+  #go { min-width: 0; }
+  #go .go-ico { left: 14px; }
+  #addr { height: 44px; padding: 0 46px 0 40px; border-radius: 22px; font-size: 16px; }
+  #bar #star { width: 36px; height: 36px; top: 4px; right: 4px; }
+  #nav { position: fixed; left: 0; right: 0; bottom: 0; height: calc(64px + env(safe-area-inset-bottom)); box-sizing: border-box; padding: 0 12px env(safe-area-inset-bottom); display: flex; align-items: center; justify-content: space-around; background: linear-gradient(180deg, #1c1c1f, #121214); border-top: 1px solid var(--line); }
+  #nav button { flex-basis: 48px; width: 48px; height: 48px; }
+  #stage { inset: 60px 0 calc(64px + env(safe-area-inset-bottom)) 0; }
+  #favs { top: 60px; max-height: calc(100% - 140px - env(safe-area-inset-bottom)); }
+  #menu { top: 64px; right: 10px; }
+}

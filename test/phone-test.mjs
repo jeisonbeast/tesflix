@@ -114,7 +114,7 @@ for (const layer of app.router.stack) {
 const sample = (p) => p.replace(/\*(\w+)/g, 'x').replace(/[{}]/g, '').replace(/:(\w+)/g, (_, n) => (n === 'code' ? 'ZZZZ2222' : n === 'sk' || n === 'source' ? 'plex' : n === 'kind' ? 'home' : '1'));
 // No sign-in needed for these, for anyone: the sign-in screen, codes from the vehicle, the PC app's own token, pages.
 const PUBLIC = new Set([
-  'GET /', 'GET /index.html', 'GET /connect.html', 'GET /remote.html', 'GET /signin.html', 'GET /pc', 'GET /psn.html', 'GET /spotify.html', 'GET /tv', 'GET /netflix.html', 'GET /web.html', 'GET /admin', 'GET /admin.html', 'GET /watch', 'GET /watch.html',
+  'GET /', 'GET /index.html', 'GET /connect.html', 'GET /remote.html', 'GET /signin.html', 'GET /pc', 'GET /psn.html', 'GET /spotify.html', 'GET /tv', 'GET /stremio', 'GET /netflix.html', 'GET /web.html', 'GET /admin', 'GET /admin.html', 'GET /watch', 'GET /watch.html',
   'GET /pc/TesFlixSetup.exe', 'GET /pc/TesCastSetup.exe', 'GET /gfn-ads', 'GET /gfn-ads.js', 'GET /gfn-ads.css', 'GET /remote.webmanifest', 'GET /healthz',
   'POST /api/login', 'POST /api/logout', 'GET /api/session', 'GET /api/signin-art', 'GET /api/signin-art/:i',
   'POST /api/auth/device', 'GET /api/auth/device/:code', 'GET /api/auth/device/:code/info', 'POST /api/auth/device/:code/plex/start', 'POST /api/auth/device/:code/plex/check',

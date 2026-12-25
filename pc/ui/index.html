@@ -4,27 +4,30 @@
 <meta charset="utf-8">
 <title>TesFlix for PC</title>
 <style>
-  :root { color-scheme: dark; --bg: #050506; --fg: #F5F5F7; --fg2: #D1D1D6; --fg3: #9A9AA1; --line: rgba(255,255,255,0.14); --blue: #0A84FF; }
+  :root { color-scheme: dark; --bg: #050506; --fg: #F5F5F7; --fg2: #D1D1D6; --fg3: #C2C2C8; --line: rgba(255,255,255,0.14); --blue: #0A84FF; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 16px 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; overflow: hidden; }
   button { font: inherit; color: inherit; cursor: pointer; }
-  .shell { display: flex; height: 100%; }
+  /* Behind every screen: our own drawings, each turning over to a cover as your games are found. Only the shade changes. */
+  .back { position: fixed; inset: 0; overflow: hidden; background: #0B0B0D; }
+  .wall { position: absolute; inset: -80px -60px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; transform: rotate(-8deg); align-content: start; }
+  .wall > span { aspect-ratio: 460/215; perspective: 700px; }
+  .wall i { position: relative; display: block; height: 100%; border-radius: 8px; transform-style: preserve-3d; transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+  .wall i.in { transform: rotateY(180deg); }
+  .wall i > * { position: absolute; inset: 0; border-radius: 8px; backface-visibility: hidden; display: grid; place-items: center; }
+  .wall i > b { background: #1F1F22 center/cover no-repeat; transform: rotateY(180deg); }
+  .wall svg { width: 46%; }
+  .shade { position: absolute; inset: 0; opacity: 0; transition: opacity .3s; }
+  .back.main .sh-main, .back.pick .sh-pick, .back.still .sh-still { opacity: 1; }
+  .sh-main { background: linear-gradient(90deg, rgba(5,5,6,.90) 0, rgba(5,5,6,.80) 45%, rgba(5,5,6,.34) 100%), linear-gradient(transparent 70%, rgba(5,5,6,.6)); }
+  .sh-pick { background: linear-gradient(rgba(5,5,6,.74), rgba(5,5,6,.76) 60%, rgba(5,5,6,.92)); }
+  .sh-still { background: radial-gradient(50% 55% at 50% 50%, rgba(5,5,6,.92), rgba(5,5,6,.62) 100%); }
 
-  /* Left: your games' covers, filling in as they're found */
-  .side { position: relative; flex: 0 0 300px; overflow: hidden; background: #0B0B0D; }
-  .wall { position: absolute; inset: -40px -30px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; transform: rotate(-8deg); align-content: start; }
-  .wall span { aspect-ratio: 460/215; border-radius: 8px; background: rgba(255,255,255,0.05) center/cover no-repeat; opacity: 0; }
-  .wall span.in { animation: pop .5s cubic-bezier(.2,.8,.2,1) both; }
-  @keyframes pop { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
-  .side::after { content: ""; position: absolute; inset: 0; background: radial-gradient(70% 45% at 40% 35%, rgba(10,132,255,0.30), transparent 70%), linear-gradient(90deg, rgba(5,5,6,0.15) 40%, var(--bg) 100%); pointer-events: none; }
-  .count { position: absolute; z-index: 1; left: 22px; bottom: 22px; height: 34px; padding: 0 14px; border-radius: 17px; background: rgba(20,20,22,0.72); backdrop-filter: blur(20px); display: flex; align-items: center; font-size: 14px; font-weight: 600; }
-  .count:empty { display: none; }
-
-  /* Right */
-  main { position: relative; flex: 1; min-width: 0; padding: 30px 40px 30px; display: flex; flex-direction: column; }
-  .dots { margin: 0; padding: 0; list-style: none; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #8E8E93; }
+  main { position: relative; height: 100%; padding: 30px 32px; display: flex; flex-direction: column; }
+  main > .head, main > .tiles, main > .from, main > .fields, main > .err { max-width: 430px; }
+  .dots { margin: 0; padding: 0; list-style: none; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--fg3); }
   .dots li { display: flex; align-items: center; gap: 8px; }
-  .dots .d { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,0.14); color: var(--bg); font-size: 12px; font-weight: 800; }
+  .dots .d { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: rgba(120,120,128,0.6); color: var(--bg); font-size: 12px; font-weight: 800; }
   .dots li.now, .dots li.done { color: var(--fg); }
   .dots li.now .d { background: var(--blue); color: #fff; }
   .dots li.done .d { background: var(--fg); }
@@ -33,22 +36,22 @@
   h1 { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
   p { margin: 0; color: var(--fg2); line-height: 1.45; font-size: 17px; }
   .muted { color: var(--fg3); font-size: 14px; }
-  .head { margin-top: 56px; display: flex; flex-direction: column; gap: 10px; }
+  .head { margin-top: 72px; display: flex; flex-direction: column; gap: 10px; }
   .grow { flex: 1; }
   .row { display: flex; gap: 10px; align-items: center; }
   .btn { height: 46px; padding: 0 22px; white-space: nowrap; border-radius: 23px; border: 0; background: var(--fg); color: var(--bg); font-weight: 600; transition: transform .15s, opacity .2s; }
-  .btn.alt { background: rgba(255,255,255,0.10); color: var(--fg); }
+  .btn.alt { background: rgba(58,58,64,0.92); color: var(--fg); }
   .btn:active { transform: scale(.97); }
   .btn:disabled { opacity: .5; cursor: default; }
   .spin { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid rgba(255,255,255,0.18); border-top-color: var(--fg); animation: spin .9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .tiles { margin-top: 24px; display: flex; align-items: center; gap: 5px; cursor: pointer; width: max-content; border-radius: 14px; }
-  .tiles span { width: 40px; height: 56px; border-radius: 11px; background: rgba(255,255,255,0.09); border: 1px solid var(--line); display: grid; place-items: center; font-size: 26px; font-weight: 700; transition: background-color .2s; }
-  .tiles:active span { background: rgba(255,255,255,0.16); }
+  .tiles span { width: 40px; height: 56px; border-radius: 11px; background: rgba(24,24,28,0.86); border: 1px solid var(--line); display: grid; place-items: center; font-size: 26px; font-weight: 700; transition: background-color .2s; }
+  .tiles:active span { background: rgba(58,58,64,0.92); }
   .tiles i { width: 10px; height: 3px; border-radius: 2px; background: #636366; margin: 0 3px; }
   .tick { width: 36px; height: 36px; border-radius: 50%; background: #30D158; color: #04260F; display: inline-grid; place-items: center; flex: 0 0 36px; }
   label { display: block; margin: 20px 0 8px; font-size: 14px; color: var(--fg2); }
-  input { width: 100%; height: 48px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,0.07); color: var(--fg); padding: 0 16px; font: 17px 'Segoe UI', system-ui, sans-serif; outline: none; user-select: text; }
+  input { width: 100%; height: 48px; border-radius: 14px; border: 1px solid var(--line); background: rgba(24,24,28,0.86); color: var(--fg); padding: 0 16px; font: 17px 'Segoe UI', system-ui, sans-serif; outline: none; user-select: text; }
   input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(10,132,255,0.3); }
   .err { margin-top: 12px; color: #FF6961; font-size: 14px; min-height: 20px; }
 
@@ -67,19 +70,59 @@
   .g .on { position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: var(--fg); color: var(--bg); display: grid; place-items: center; }
   .g.off { opacity: .35; }
   .g.off .on { background: rgba(0,0,0,0.6); color: var(--fg); }
+  /* "Stream from": the line on the linked screen, and its picker */
+  .from { width: 100%; margin-top: 26px; display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 16px; background: rgba(24,24,28,0.82); backdrop-filter: blur(18px); text-align: left; transition: background-color .2s; }
+  .from:hover { background: rgba(44,44,50,0.86); }
+  .from svg { flex: 0 0 auto; }
+  .from .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .from small { font-size: 13px; color: var(--fg3); }
+  .from b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .from.bad { border-color: rgba(255,159,10,0.55); }
+  .from.bad small { color: #FFB340; }
+  .picker { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; padding: 24px 28px 20px; }
+  .picker h1 { font-size: 26px; }
+  .desk { flex: 1; min-height: 0; position: relative; margin: 14px 0 12px; }
+  .desk.wait { display: grid; place-items: center; }
+  .mon { position: absolute; padding: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; overflow: hidden; border-radius: 12px; border: 2px solid rgba(255,255,255,0.22); background: rgba(24,24,28,0.86); backdrop-filter: blur(18px); box-shadow: 0 10px 30px rgba(0,0,0,0.45); text-align: center; transition: border-color .2s, background-color .2s; }
+  .mon b { font-size: 15px; font-weight: 600; line-height: 1.2; max-width: 100%; overflow-wrap: anywhere; }
+  .mon small { font-size: 13px; color: var(--fg3); }
+  .mon.thin b { font-size: 13px; }
+  .mon.thin small { font-size: 12px; }
+  .mon .on { position: absolute; right: 8px; top: 8px; }
+  .mon.gone { border-style: dashed; border-color: rgba(255,159,10,0.6); background: rgba(10,10,12,0.72); }
+  .mon.gone small { color: #FFB340; }
+  .def { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 16px; margin-bottom: 14px; border-radius: 14px; border: 2px solid rgba(255,255,255,0.12); background: rgba(24,24,28,0.86); backdrop-filter: blur(18px); text-align: left; transition: border-color .2s; }
+  .def b { font-weight: 600; }
+  .def .on { margin-left: auto; }
+  [data-p] .on { width: 24px; height: 24px; border-radius: 50%; background: #30D158; color: #04260F; display: none; place-items: center; }
+  [data-p][aria-checked=true] { border-color: var(--fg); }
+  [data-p][aria-checked=true] .on { display: grid; }
+  .mon[aria-checked=true] { background: rgba(54,54,62,0.90); }
+  .msg { font-size: 14px; line-height: 1.35; color: var(--fg3); max-width: 470px; }
+  .msg.warn { color: #FFB340; }
+  .msg.bad { color: #FF6961; }
+  .ok { position: fixed; inset: 0; z-index: 11; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+  .ok .spin { width: 64px; height: 64px; border-width: 4px; }
+  .ok .tick { width: 64px; height: 64px; flex-basis: 64px; animation: tickin .35s cubic-bezier(.2,.8,.2,1) both; }
+  .ok .tick svg { width: 36px; height: 36px; }
+  .ok .tick path { stroke-dasharray: 24; animation: draw .35s .12s cubic-bezier(.2,.8,.2,1) both; }
+  .ok b { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
+  @keyframes tickin { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
+  @keyframes draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+  button:focus-visible, .tiles:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
   .fade { animation: fade .3s cubic-bezier(.2,.8,.2,1); }
   @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) { .fade, .wall span.in, .spin { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .fade, .spin, .ok .tick, .ok .tick path { animation: none; } .wall i { transition: none; } }
 </style>
 </head>
 <body>
-<div class="shell">
-  <aside class="side" aria-hidden="true"><div class="wall" id="wall"></div><span class="count" id="count"></span></aside>
-  <main id="main"></main>
-</div>
+<div class="back main" id="back" aria-hidden="true"><div class="wall" id="wall"></div><div class="shade sh-main"></div><div class="shade sh-pick"></div><div class="shade sh-still"></div></div>
+<main id="main"></main>
 <div id="over"></div>
 <script>
 const TICK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const MON = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M12 16.5V20M8 20h8"/></svg>';
+const GO = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#C2C2C8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>';
 const TICK_S = TICK.replace('width="20" height="20"', 'width="13" height="13"');
 const EYE_OFF = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3 3.6M6.5 7.6C4.3 9.2 3 12 3 12s4 6 9 6a8.6 8.6 0 0 0 4.2-1.1"/></svg>';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -90,36 +133,74 @@ fit(); addEventListener('resize', fit);
 let last = '', screen = '', artSig = '', copied = 0, lastView = null;
 let choice = null; // the chooser's working copy: key -> shown
 
-// Side panel: 16 tiles. A cover only goes up once it has loaded (a missing
-// one never leaves a grey gap); each takes the next free tile.
-const placed = new Set(), tried = new Set();
-let nextTile = 0, popAt = 0;
+// The wall: 40 tiles, each one of our own drawings until a cover of yours takes its place. A cover only goes up once it
+// has loaded (a missing one never leaves a grey gap), first where the page leaves the wall clearest: right of the middle, mid-height.
+const DRAWN = [
+  '<path d="M7.5 7h9a5 5 0 0 1 4.9 4.1l.9 4.7a2.6 2.6 0 0 1-4.7 1.9L16 15.5H8l-1.6 2.2a2.6 2.6 0 0 1-4.7-1.9l.9-4.7A5 5 0 0 1 7.5 7z"/><path d="M8 9.5v3M6.5 11h3"/><circle cx="15" cy="12" r=".7"/><circle cx="17" cy="10" r=".7"/>',
+  '<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>',
+  '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/>',
+  '<circle cx="12" cy="5.5" r="2.8"/><circle cx="12" cy="18.5" r="2.8"/><circle cx="5.5" cy="12" r="2.8"/><circle cx="18.5" cy="12" r="2.8"/>',
+  '<rect x="8.5" y="4" width="7" height="7" rx="1.6"/><rect x="1" y="12.5" width="7" height="7" rx="1.6"/><rect x="8.5" y="12.5" width="7" height="7" rx="1.6"/><rect x="16" y="12.5" width="7" height="7" rx="1.6"/>',
+  '<rect x="6.5" y="3" width="11" height="18" rx="5.5"/><path d="M12 7v3.5"/>',
+  '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5.5H3.5a3.5 3.5 0 0 0 3.7 4M17 5.5h3.5a3.5 3.5 0 0 1-3.7 4M12 14v3.5M8.5 20.5h7M9.5 17.5h5"/>',
+  '<path d="M12 20s-8-4.9-8-10.6A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.4C20 15.1 12 20 12 20z"/>',
+  '<path d="M5 21V4M5 4.5h13l-3 4 3 4H5"/>',
+  '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="2.5" y="14" width="4.5" height="6.5" rx="2"/><rect x="17" y="14" width="4.5" height="6.5" rx="2"/>',
+  '<rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7.5 14h9"/>',
+  '<rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="8.5" cy="8.5" r=".8"/><circle cx="15.5" cy="8.5" r=".8"/><circle cx="12" cy="12" r=".8"/><circle cx="8.5" cy="15.5" r=".8"/><circle cx="15.5" cy="15.5" r=".8"/>',
+  '<path d="M13 2.5l-8 11h6l-1 8 8-11h-6z"/>',
+  '<path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2-5.6-3-5.6 3 1.2-6.2L3 9.5l6.3-.8z"/>',
+  '<path d="M4 8h4.3a2.4 2.4 0 1 1 4.4 0H17v4.3a2.4 2.4 0 1 1 0 4.4V21H4z"/>',
+  '<rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M12 16.5V20M8 20h8"/>',
+  '<circle cx="12" cy="5.5" r="3"/><path d="M12 8.5V15"/><rect x="4" y="15" width="16" height="5.5" rx="2"/>',
+  '<path d="M3.5 18.5L2.5 7 8 11.5l4-7 4 7L21.5 7l-1 11.5z"/>',
+  '<path d="M12 3l8 3v5.5c0 5-3.4 8-8 9.5-4.6-1.5-8-4.5-8-9.5V6z"/>',
+  '<path d="M12 2.5c3.5 2.5 5 6 5 9.5l-1.5 5h-7L7 12c0-3.5 1.5-7 5-9.5zM7 12l-3 3.5V19l4.5-2M17 12l3 3.5V19l-4.5-2M12 19v2.5"/><circle cx="12" cy="9.5" r="1.7"/>',
+  '<path d="M7 4h10l4.5 6L12 20.5 2.5 10zM2.5 10h19M9 10l3 10.5L15 10"/>',
+  '<circle cx="7.5" cy="12" r="4.5"/><path d="M12 12h9.5v3.5M17.5 12v3"/>',
+  '<path d="M20 4l-1 4.5-9 9L6.5 14l9-9zM4.5 14l5.5 5.5M7 17l-3.5 3.5"/>',
+  '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
+];
+const HUES = [215, 265, 190, 340, 20, 150, 240, 300, 45, 170, 280, 0, 200, 100, 320, 60];
+// What each tile shows: a drawing and a color picked at random, never one that a tile near it has. `was`: the tiles picked already.
+const any = (list) => list[Math.floor(Math.random() * list.length)];
+function mix(n, cols, was = []) {
+  const out = [...was];
+  for (let i = out.length; i < n; i++) {
+    const near = (d) => out.filter((_, k) => Math.hypot(k % cols - i % cols, Math.floor(k / cols) - Math.floor(i / cols)) < d);
+    const apart = (h) => Math.min(...near(1.5).map(o => { const a = Math.abs(o.h - h) % 360; return Math.min(a, 360 - a); }), 360);
+    const drawn = DRAWN.filter(d => !near(3.2).some(o => o.d === d)), hues = HUES.filter(h => apart(h) >= 40);
+    out.push({ d: any(drawn.length ? drawn : DRAWN), h: hues.length ? any(hues) : HUES.reduce((a, b) => apart(b) > apart(a) ? b : a) });
+  }
+  return out;
+}
+const TILES = 40;
+$('wall').innerHTML = mix(TILES, getComputedStyle($('wall')).gridTemplateColumns.split(' ').length).map(({ d, h }) =>
+  `<span><i><span style="background:linear-gradient(135deg,hsl(${h} 58% 40%),hsl(${h + 35} 60% 20%))"><svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.82)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span><b></b></i></span>`).join('');
+const seen = (t) => { const r = t.parentElement.getBoundingClientRect(); return -Math.hypot((r.left + r.right) / 2 / innerWidth - 0.75, (r.top + r.bottom) / 2 / innerHeight - 0.45); };
+const free = [...$('wall').querySelectorAll('i')].map((t) => ({ t, at: seen(t) })).sort((a, b) => b.at - a.at).map(x => x.t);
+const tried = new Set();
+let popAt = 0;
 function renderArt(v) {
   const sig = (v.art || []).join('|');
-  if (sig !== artSig) {
-    const wall = $('wall');
-    if (!wall.children.length) wall.innerHTML = '<span></span>'.repeat(16);
-    for (const u of v.art || []) {
-      if (tried.has(u)) continue;
-      tried.add(u);
-      const img = new Image();
-      img.onload = () => {
-        if (placed.has(u) || nextTile >= wall.children.length || img.naturalWidth < 100) return;
-        placed.add(u);
-        const t = wall.children[nextTile++];
-        t.style.backgroundImage = `url("${u}")`;
-        const now = performance.now();
-        popAt = Math.max(popAt, now);
-        t.style.animationDelay = `${Math.round(popAt - now)}ms`;
-        popAt += 90;
-        t.classList.add('in');
-      };
-      img.src = u;
-    }
-    artSig = sig;
+  if (sig === artSig) return;
+  artSig = sig;
+  for (const u of v.art || []) {
+    if (tried.has(u)) continue;
+    tried.add(u);
+    const img = new Image();
+    img.onload = () => {
+      if (!free.length || img.naturalWidth < 100) return;
+      const t = free.shift();
+      t.lastElementChild.style.backgroundImage = `url("${u}")`;
+      const now = performance.now();
+      popAt = Math.max(popAt, now) + 45; // (one after another)
+      setTimeout(() => t.classList.add('in'), popAt - now);
+    };
+    img.src = u;
   }
-  $('count').textContent = v.total ? (v.screen === 'setup' && v.steps[2].state === 'now' ? `${v.total} games found…` : `${v.shown} game${v.shown === 1 ? '' : 's'}`) : '';
 }
+const shade = (c) => { $('back').className = `back ${c}`; };
 
 const stage = (v) => { const s = v.steps.map(x => x.state); return s[3] !== 'todo' ? 2 : s[2] !== 'todo' ? 1 : 0; };
 function dots(v) {
@@ -149,35 +230,47 @@ function render(v) {
     return;
   }
   if (v.screen === 'choose') { if (changed) renderChooser(v); return; }
+  if (v.screen === 'monitors') { // (drawn again only when it is the picker that changed: a games refresh ending behind it leaves your pick alone)
+    const now = JSON.stringify(v.pick);
+    if (v.pick && (changed || now !== pickSig)) renderPicker(v.pick, changed);
+    pickSig = now;
+    return;
+  }
+  shade('main');
   $('over').innerHTML = '';
   let h = '';
   if (v.screen === 'server') {
     h = `<div class="head"><h1>Your TesFlix address</h1><p>The one you open in the vehicle.</p></div>
-      <label for="addr">Address</label><input id="addr" placeholder="tesflix.example.com" spellcheck="false" autofocus>
+      <div class="fields"><label for="addr">Address</label><input id="addr" placeholder="tesflix.example.com" spellcheck="false" autofocus></div>
       <div class="err" id="err"></div><div class="grow"></div>
       <div class="row"><button class="btn" id="go">Continue</button></div>`;
   } else if (v.screen === 'setup') {
     const t = ['Setting up Sunshine', 'Finding your games', 'Linking to your vehicle'][stage(v)];
-    h = `${dots(v)}<div class="head"><h1>${t}</h1><p>About a minute.</p></div><div class="grow"></div><div class="spin" aria-label="Working"></div>`;
+    h = `${dots(v)}<div class="head"><h1>${t}</h1><p>${v.total ? `${v.total} game${v.total === 1 ? '' : 's'} found.` : 'About a minute.'}</p></div><div class="grow"></div><div class="spin" aria-label="Working"></div>`;
   } else if (v.screen === 'login') {
     h = `${dots(v)}<div class="head" style="margin-top:34px"><h1>Sign in to Sunshine</h1><p>It’s already set up on this PC.</p></div>
-      <div class="row" style="gap:12px"><div style="flex:1"><label for="user">Username</label><input id="user" spellcheck="false" autofocus></div>
+      <div class="row fields" style="gap:12px"><div style="flex:1"><label for="user">Username</label><input id="user" spellcheck="false" autofocus></div>
       <div style="flex:1"><label for="pass">Password</label><input id="pass" type="password"></div></div>
       <div class="err" id="err">${esc(v.error)}</div><div class="grow"></div>
       <div class="row"><button class="btn" id="go"${v.busy ? ' disabled' : ''}>Continue</button></div>`;
   } else if (v.screen === 'code') {
     const out = v.expires && v.expires < Date.now();
     const c = (v.code || '').replace('-', '');
-    h = `${doneDots(v)}<div class="head" style="margin-top:44px"><h1>Type this in your vehicle</h1><p>Games → Gaming PC</p></div>
+    h = `${doneDots(v)}<div class="head" style="margin-top:56px"><h1>Type this in your vehicle</h1><p>Games → Gaming PC</p></div>
       <div class="tiles" id="code" role="button" tabindex="0" title="Copy" aria-label="Code ${esc(v.code)}, click to copy">${[...c.slice(0, 4)].map(x => `<span>${esc(x)}</span>`).join('')}<i></i>${[...c.slice(4)].map(x => `<span>${esc(x)}</span>`).join('')}</div>
       <p class="muted" style="margin-top:12px" id="hint">${v.expires ? esc(left(v.expires)) : ''} · Click to copy</p>
       <div class="grow"></div>
       <div class="row">${out ? '<button class="btn alt" id="new">New code</button>' : ''}<button class="btn" id="done">Done</button></div>`;
   } else if (v.screen === 'linked') {
-    h = `${doneDots(v)}<div class="head" style="margin-top:60px"><h1 class="row" style="gap:14px"><span class="tick">${TICK}</span>In your vehicle</h1>
+    h = `${doneDots(v)}<div class="head" ><h1 class="row" style="gap:14px"><span class="tick">${TICK}</span>In your vehicle</h1>
       <p>${v.shown ? `${v.shown} game${v.shown === 1 ? '' : 's'}, ready under Games.` : 'Ready under Games.'}</p><p class="muted">${esc(v.server)}</p></div>
+      ${v.from.show ? `<button class="from${v.from.missing ? ' bad' : ''}" id="from">${MON}<span class="t"><small>${v.from.missing ? 'Not connected' : 'Stream from'}</small><b>${esc(v.from.name || (v.from.before ? 'Default' : 'Default (main monitor)'))}</b></span>${GO}</button>` : ''}
       <div class="grow"></div>
       <div class="row"><button class="btn alt" id="choose">Choose games</button><button class="btn alt" id="refresh"${v.busy ? ' disabled' : ''}>${v.busy ? 'Refreshing…' : 'Refresh'}</button><span class="grow"></span><button class="btn" id="done">Done</button></div>`;
+  } else if (v.screen === 'removed') {
+    h = `${dots({ steps: ['done', 'done', 'done', 'todo'].map(state => ({ state })) })}<div class="head"><h1>Not linked</h1><p>This PC was removed from TesFlix. To add it back, open Games → Add → Gaming PC there.</p><p class="muted">${esc(v.server)}</p>${v.error ? `<div class="err" role="status">${esc(v.error)}</div>` : ''}</div>
+      <div class="grow"></div>
+      <div class="row"><button class="btn" id="again"${v.busy ? ' disabled' : ''}>Link again</button><span class="grow"></span><button class="btn alt" id="done">Done</button></div>`;
   } else if (v.screen === 'error') {
     h = `${dots(v)}<div class="head"><h1>That didn’t work</h1><p>${esc(v.error)}</p></div><div class="grow"></div>
       <div class="row"><button class="btn" id="retry">Try again</button><button class="btn alt" id="done">Close</button></div>`;
@@ -216,13 +309,56 @@ function renderChooser(v) {
   $('save').onclick = () => tcSaveChoice(Object.keys(choice).filter(k => !choice[k]));
 }
 
+// "Stream from": this PC's monitors, each with the place, size and direction Windows gives it.
+let picked = '', pickSig = '';
+const label = (m) => m.name + (m.side ? ` (${m.side})` : '');
+function renderPicker(p, opened) {
+  $('main').innerHTML = '';
+  if (p.phase === 'saving' || p.phase === 'saved') {
+    shade('still');
+    $('over').innerHTML = `<div class="ok" role="status">${p.phase === 'saved'
+      ? `<span class="tick">${TICK}</span><b>Saved</b><p>${p.name ? `Games will stream from ${esc(p.name)}` : 'Back to default'}</p>`
+      : '<div class="spin"></div><b>Saving</b><p>Restarting Sunshine</p>'}</div>`;
+    return;
+  }
+  shade('pick');
+  const wait = p.phase === 'load', list = p.list || [], failed = p.kind && !p.try && !list.length;
+  const again = p.kind && !failed; // the last Save didn't go through
+  picked = again ? p.try || '' : p.saved;
+  const gone = p.missing && list.length ? { name: p.missing, x: Math.max(...list.map(m => m.x + m.w)), y: 0, w: p.goneW || 1920, h: p.goneH || 1080 } : null;
+  const all = gone ? [...list, gone] : list;
+  // The room they are drawn in: 724 x 272 of the page's 780 x 520.
+  const W = 724, H = 272, x0 = Math.min(...all.map(m => m.x)), y0 = Math.min(...all.map(m => m.y));
+  const w = Math.max(...all.map(m => m.x + m.w)) - x0, h = Math.max(...all.map(m => m.y + m.h)) - y0, k = Math.min(W / w, H / h);
+  const box = (m) => `left:${(W - w * k) / 2 + (m.x - x0) * k + 3}px;top:${(H - h * k) / 2 + (m.y - y0) * k + 3}px;width:${m.w * k - 6}px;height:${m.h * k - 6}px`;
+  const thin = (m) => (m.w * k < 150 ? ' thin' : '');
+  const msg = p.msg || (p.missing ? `${p.missing} isn’t connected. Plug it in, or choose another.` : wait ? '' : 'Games open here while you play in the vehicle. Your monitors go back when you quit the game.');
+  const kind = p.kind || (p.missing ? 'warn' : '');
+  const def = !wait && (list.length || p.saved);
+  $('over').innerHTML = `<div class="picker${opened ? ' fade' : ''}"><h1>Stream from</h1>
+    <div class="desk${wait ? ' wait' : ''}" role="radiogroup" aria-label="Monitors">${wait ? '<div class="spin" aria-label="Looking for monitors"></div>' : list.map(m => `<button class="mon${thin(m)}" role="radio" data-p="${esc(m.id)}" style="${box(m)}"><span class="on">${TICK_S}</span><b>${esc(label(m))}</b><small>${m.off ? 'Off in Windows' : `${m.w} × ${m.h}${m.main ? ', main' : ''}`}</small></button>`).join('')}${gone ? `<div class="mon gone${thin(gone)}" style="${box(gone)}"><b>${esc(gone.name)}</b><small>Not connected</small></div>` : ''}</div>
+    ${def ? `<button class="def" role="radio" data-p=""><b>Default</b><span class="muted">${p.before ? 'As it was set in Sunshine' : 'Your main monitor'}</span><span class="on">${TICK_S}</span></button>` : ''}
+    <div class="row"><span class="msg ${kind}" role="status">${esc(msg)}</span><span class="grow"></span><button class="btn alt" id="cancel">Cancel</button>${failed ? '<button class="btn alt" id="reload">Try again</button>' : ''}${def ? `<button class="btn" id="save">${again ? 'Try again' : 'Save'}</button>` : ''}</div></div>`;
+  const paint = () => {
+    for (const b of document.querySelectorAll('[data-p]')) b.setAttribute('aria-checked', b.dataset.p === picked);
+    if ($('save')) $('save').disabled = picked === p.saved;
+  };
+  paint();
+  for (const b of document.querySelectorAll('[data-p]')) b.onclick = () => { picked = b.dataset.p; paint(); };
+  $('cancel').onclick = () => tcCancelMonitors();
+  if ($('reload')) $('reload').onclick = () => tcMonitors();
+  if ($('save')) $('save').onclick = () => tcSaveMonitor(picked);
+}
+
 function wire(v) {
   const on = (id, f) => { if ($(id)) $(id).onclick = f; };
   on('done', () => tcClose());
   on('retry', () => tcRetry());
   on('new', () => tcNewCode());
   on('refresh', () => tcRefresh());
+  on('again', () => tcLinkAgain());
   on('choose', () => tcChoose());
+  on('from', () => tcMonitors());
   on('code', async () => {
     try { if (await tcCopy(v.code)) { copied = Date.now(); $('hint').textContent = 'Copied'; } } catch {}
   });

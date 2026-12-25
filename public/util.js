@@ -88,13 +88,17 @@ if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') 
 // event, the one they listened for when the page was in the address.
 let where = '#/';
 export const routeNow = () => where;
+/** `take(hash)`: asked before every move; true, and it dealt with it itself (public/guest.js: a pick for everyone, not a player here). */
+export const nav = { take: null };
+const atPage = () => location.pathname + (CHOOSE ? location.search : ''); // (a guest's pages keep whom they are for, so a reload does too)
 const moved = () => window.dispatchEvent(new Event('hashchange'));
 /** Open a page (`replace`: in place of this one, so Back skips it). */
 export function goTo(hash, replace = false) {
   const to = String(hash || '#/').startsWith('#') ? String(hash || '#/') : `#${hash}`;
+  if (nav.take && nav.take(to)) return;
   if (to === where) return;
   where = to;
-  try { history[replace ? 'replaceState' : 'pushState']({ r: where }, '', location.pathname); } catch {}
+  try { history[replace ? 'replaceState' : 'pushState']({ r: where }, '', atPage()); } catch {}
   setTimeout(moved, 0); // (after whatever asked for the move has finished, as a real address change would be)
 }
 /** Called once by the car app as it starts. */
@@ -105,7 +109,7 @@ export function startRoutes() {
   try { history.replaceState({ r: where }, '', location.pathname + location.search); } catch {}
   window.addEventListener('popstate', (e) => { const to = (e.state && e.state.r) || '#/'; if (to !== where) { where = to; moved(); } });
   // Someone typed or pasted a page into the address bar.
-  window.addEventListener('hashchange', (e) => { if (!e.isTrusted || !location.hash) return; e.stopImmediatePropagation(); where = location.hash; try { history.replaceState({ r: where }, '', location.pathname); } catch {} moved(); }, true);
+  window.addEventListener('hashchange', (e) => { if (!e.isTrusted || !location.hash) return; e.stopImmediatePropagation(); where = location.hash; try { history.replaceState({ r: where }, '', atPage()); } catch {} moved(); }, true);
   // Links are still written href="#/…"; a tap is taken here so the address doesn't change.
   document.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -497,3 +501,10 @@ export function leaveOnClose(sk, { watching, starting, pageOwns, showing, leave 
   };
   closeWatch.set(sk, setTimeout(poll, 300));
 }
+
+// A follower at Choose, browsing to choose for the main screen: a page opened with ?choose=watch (a device joined by code,
+// public/watch.js) or ?choose=<its screen's id> (a signed-in following screen, public/follow.js). Every request it makes
+// says so, and the server checks its level on each one (server.js, lib/remote.js CHOOSER).
+export const CHOOSE = ((typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('choose')) || '').slice(0, 64); // (a test loads this file with no page)
+/** A request's address, saying who chooses (as it is, on any other page). */
+export const chooseUrl = (p) => (CHOOSE ? `${p}${p.includes('?') ? '&' : '?'}choose=${encodeURIComponent(CHOOSE)}` : p);

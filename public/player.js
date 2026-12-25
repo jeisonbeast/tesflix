@@ -124,6 +124,18 @@ export async function aacPlayable(g = globalThis) {
   const one = (sampleRate) => Promise.resolve().then(() => g.AudioDecoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate, numberOfChannels: 2 })).then(r => !!(r && r.supported), () => false);
   return (await Promise.all([44100, 48000].map(one))).some(Boolean);
 }
+/** The HEVC this screen's decoder takes at 1080p: 10 (Main 10 and Main), 8 (Main only) or 0. Asked once, as the page loads;
+ * every film's stream request says it (`hevc=`), and the server then sends an HEVC file as it is instead of converting it
+ * (lib/ffmpeg-args.js canCopyVideo). 0 until the answer is in. */
+let hevcBits = 0;
+export const hevcDepth = () => hevcBits;
+export async function hevcAsk(g = globalThis) {
+  if (typeof g.VideoDecoder !== 'function') return 0;
+  const one = (codec) => Promise.resolve().then(() => g.VideoDecoder.isConfigSupported({ codec, codedWidth: 1920, codedHeight: 1080 })).then(r => !!(r && r.supported), () => false);
+  const [main, main10] = await Promise.all([one('hvc1.1.6.L123.B0'), one('hvc1.2.4.L123.B0')]);
+  return main && main10 ? 10 : main ? 8 : 0;
+}
+if (typeof window !== 'undefined') hevcAsk().then(n => { hevcBits = n; }, () => {});
 /** Decoded sound `d` (an AudioData) into Web Audio buffer `buf`, a plane a channel. A browser that won't convert while it
  * copies (the spec asks every one to; not all may) is copied as it was decoded, planar or interleaved, and split here. */
 export function copySound(d, buf) {

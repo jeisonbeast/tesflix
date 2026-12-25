@@ -5,8 +5,8 @@
 // look around and pick something. When a film is playing, "Watch here" hands it to the
 // vehicle's own player (a clean recording of Netflix's player, which plays in Drive too).
 import { $, esc, goTo, isTesla, leaveOnClose, routeNow } from './util.js';
-import { backdrop, chrome, lastArt } from './app.js';
-import { api, hooks, reloadSession, signedOutBy, toast, view as page } from './core.js';
+import { HELD, backdrop, chrome } from './app.js';
+import { api, hooks, refreshing, reloadSession, signedOutBy, toast, view as page } from './core.js';
 import { closePlayer, current, netflixSync, openPlayer } from './playback.js';
 import { readyLine, setupPage, waitLine } from './setup.js';
 import { attach, viewUrl } from './netflix-view.js';
@@ -33,7 +33,7 @@ const opts = { close: '#/settings/sources' };
 
 export async function showNetflix(onScreen) {
   chrome(false);
-  backdrop(lastArt);
+  backdrop(HELD);
   closeNetflix();
   setupPage(`<div class="sc-body sc-center">${waitLine('Getting Netflix ready…')}</div>`, { ...opts, narrow: true });
   let st;
@@ -105,9 +105,10 @@ export function prefetchNetflix() {
   setTimeout(() => { if (!keptPages.has('home')) api('/api/netflix/home?tab=home', { timeout: 45000 }).then((d) => { if (d && Array.isArray(d.rows) && d.rows.length) keptPages.set('home', { at: Date.now(), data: d }); }).catch(() => {}); }, 2500);
 }
 async function ours(tab = tabNow, fresh = false) {
+  fresh = fresh || refreshing(); // (pulled down to refresh: public/pullrefresh.js)
   tabNow = tab; searchShown = ''; searchSeq++;
   chrome(true, 'netflix');
-  backdrop(lastArt);
+  backdrop(HELD);
   if (fresh) keptPages.clear();
   const had = keptPages.get(tab);
   if (had && Date.now() - had.at < 20 * 60e3) {

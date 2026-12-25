@@ -21,7 +21,7 @@ import (
 	"runtime"
 )
 
-const version = "0.1.1"
+const version = "0.1.2"
 
 // The window (WebView2) must stay on the thread that created it: the webview
 // posts its replies to that thread, and Go would otherwise move us between

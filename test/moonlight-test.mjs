@@ -34,6 +34,7 @@ ok(certSignature(c.cert).length === 256, 'signature extracted (256 bytes for RSA
 // ---- fake Sunshine ----
 const srv = makeClientCert('Sunshine Gamestream Host');
 const PIN = '4827';
+let sunPin = PIN; // the PIN typed into Sunshine
 const sha = (b) => crypto.createHash('sha256').update(b).digest();
 const aes = (key, data, dec) => { const k = (dec ? crypto.createDecipheriv : crypto.createCipheriv)('aes-128-ecb', key, null); k.setAutoPadding(false); return Buffer.concat([k.update(data), k.final()]); };
 const xml = (fields, code = 200) => `<?xml version="1.0" encoding="utf-8"?><root status_code="${code}">${Object.entries(fields).map(([k, v]) => `<${k}>${v}</${k}>`).join('')}</root>`;
@@ -49,7 +50,7 @@ const httpSrv = http.createServer((req, res) => {
     sess.cert = Buffer.from(q.get('clientcert'), 'hex').toString();
     const salt = Buffer.from(q.get('salt'), 'hex');
     // Sunshine waits for the PIN in its web UI; here it's "approved" after a moment.
-    return setTimeout(() => { sess.key = sha(Buffer.concat([salt, Buffer.from(PIN)])).subarray(0, 16); res.end(xml({ paired: 1, plaincert: Buffer.from(srv.cert).toString('hex') })); }, 150);
+    return setTimeout(() => { sess.key = sha(Buffer.concat([salt, Buffer.from(sunPin)])).subarray(0, 16); res.end(xml({ paired: 1, plaincert: Buffer.from(srv.cert).toString('hex') })); }, 150);
   }
   if (q.has('clientchallenge')) {
     const ch = aes(sess.key, Buffer.from(q.get('clientchallenge'), 'hex'), true);
@@ -198,6 +199,26 @@ try {
   await pcs.stream(car2, 'abc123abc123:app:Nope', {});
   const q = car2.texts.find(t => t.t === 'quit');
   ok(q && q.error && /doesn’t list Nope/.test(q.text) && car2.readyState === 3, 'stream: a game the PC no longer has ends with a clear message');
+
+  // Linking: a code typed before the pairing is done waits for it; one whose pairing went wrong, or was cut off, says so.
+  const realGet = http.get, realHttps = https.get; // (a PC's address is a home one: sent to the stand-in here)
+  const home = (get) => (o, cb) => get({ ...o, host: '127.0.0.1' }, cb);
+  http.get = home(realGet); https.get = home(realHttps);
+  pcs.openWindow();
+  const reg = pcs.register({ name: 'Link PC', ips: ['192.168.9.9'] }, '1.1.1.1');
+  const entry = config.get().pcs.find(p => p.id === reg.id);
+  sunPin = reg.pin;
+  ok(!pcs.stateOf(entry).paired && !pcs.stateOf(entry).error, 'link: just registered, the PC isn’t paired yet, and nothing is wrong');
+  const got = await pcs.link(reg.code);
+  ok(got.id === reg.id && entry.paired && entry.linked, 'link: a code typed before the pairing is done waits for it');
+  const bad = pcs.register({ name: 'Bad PC', ips: ['192.168.9.9'] }, '1.1.1.1');
+  sunPin = bad.pin === '0000' ? '0001' : '0000';
+  const why = await pcs.link(bad.code).then(() => '', e => e.message);
+  ok(/^The PC isn’t ready: /.test(why) && pcs.stateOf(config.get().pcs.find(p => p.id === bad.id)).error, `link: a pairing that went wrong says why (${why})`);
+  config.get().pcs.push({ id: 'cut', name: 'Cut PC', ips: [], paired: false, linked: false, code: 'ABCDEFGH', codeExpires: Date.now() + 60e3, games: [], added: Date.now() });
+  ok(/interrupted/.test(pcs.stateOf(config.get().pcs.find(p => p.id === 'cut')).error), 'link: a pairing cut off by a restart of the server says so to the PC');
+  ok(await pcs.link('ZZZZ-ZZZZ').then(() => 0, e => e.status) === 404, 'link: a wrong code is still a wrong code');
+  http.get = realGet; https.get = realHttps; sunPin = PIN;
 
   pairedCert = null;
   let wrong = false;

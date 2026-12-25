@@ -2,7 +2,7 @@
 // (Settings → Sources → Games). The games and the consoles are on the Games page (games.js).
 import { $, esc } from './util.js';
 import { routeNow } from './util.js';
-import { backdrop, chrome, codeTiles, lastArt } from './app.js';
+import { HELD, backdrop, chrome, codeTiles } from './app.js';
 import { allSections, api, reloadSession, toast } from './core.js';
 import { PAD_SVG, glAccount, glDev, glRows } from './games.js';
 import { setupPage, waitLine } from './setup.js';
@@ -11,7 +11,7 @@ export let xbTimer = null;
 export async function showXbox() {
   await allSections();
   chrome(false);
-  backdrop(lastArt);
+  backdrop(HELD);
   clearTimeout(xbTimer);
   const opts = { close: '#/settings/sources' };
   setupPage(`<div class="sc-body sc-center">${waitLine('Checking Xbox…')}</div>`, { ...opts, narrow: true });

@@ -252,6 +252,31 @@ ok(iptv.refusedLogin({ user_info: { auth: 0 } }) && !iptv.refusedLogin([]) && !i
   yt.forget('f1');
   a = await got('f1', ID);
   ok(a.e && a.e.code === 'YT_SIGNIN', 'YouTube: a friend forgotten: their signed-in lookup goes with them');
+  // A bot check on the signed-out look-up: played, it is looked up as the person when they are signed in; a warm-up isn't.
+  {
+    const BOT = () => Promise.reject(Object.assign(new Error('YouTube wants to check this isn’t a bot. Try again in a minute.'), { status: 503, code: 'YT_BOT', kind: '' }));
+    let asked = 0, anon = 0;
+    L.stand({ anon: () => { anon++; return BOT(); }, mine: (vid) => { asked++; return Promise.resolve({ id: vid, title: 'As the person' }); } });
+    const B = 'ccccccccccc';
+    a = await got('owner', B);
+    ok(a.v && a.v.title === 'As the person' && asked === 1, 'YouTube: a bot check on the look-up, signed in: played as the person instead');
+    a = await got('owner', 'ddddddddddd', { warm: true });
+    ok(a.e && a.e.code === 'YT_BOT' && asked === 1, 'YouTube: a warm-up turned away by a bot check is not asked again as the person');
+    const credsWere = config.get().youtube;
+    config.update({ youtube: {} });
+    a = await got('owner', 'eeeeeeeeeee');
+    ok(a.e && a.e.code === 'YT_BOT' && asked === 1, 'YouTube: a bot check, not signed in: the bot check is said');
+    config.update({ youtube: credsWere });
+    const before = anon;
+    a = await got('owner', 'fffffffffff');
+    ok(a.v && asked === 2 && anon === before, 'YouTube: for a while after a bot check, the signed-in go straight to their own look-up');
+    const T2 = yt.subsForTest, t1 = Date.now();
+    T2.clock(() => t1 + 16 * 60e3);
+    a = await got('owner', 'ggggggggggg');
+    ok(anon === before + 1 && asked === 3, 'YouTube: fifteen minutes on, the signed-out look-up is tried again first');
+    T2.clock(() => Date.now());
+    L.stand(null);
+  }
   L.refuse(':aaaaaaaaaaa', Object.assign(new Error('This video is private.'), { kind: 'private', status: 403, code: 'YT_PRIVATE' }));
   L.refuse(':bbbbbbbbbbb', Object.assign(new Error('This hasn’t started yet.'), { kind: 'upcoming', status: 409, code: 'YT_UPCOMING' }));
   a = await got('f3', 'aaaaaaaaaaa');

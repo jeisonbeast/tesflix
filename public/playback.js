@@ -4,7 +4,7 @@ import { $, esc, enc, anyPhone, onAnyPhoneChange, onPhone, onPhoneChange } from 
 import { markOf, markSays } from './mark.js';
 import { cardMeta, clearCard, keepMedia, keepPlaying, keepPosition, mediaButtons, skipTally } from './util.js';
 import { LEVEL_SAY, followerRows, goTo, levelSaid, levelSeg, ringedInitial, routeNow, rowLevel, rowSay } from './util.js';
-import { Player, setBoost, setCut, setMasterVolume, unlockAudio, supported, engineName, soundLines, pageSpeed } from './player.js';
+import { Player, setBoost, setCut, setMasterVolume, unlockAudio, supported, engineName, soundLines, pageSpeed, hevcDepth } from './player.js';
 import { LIFT_TOP, keepLift, liftAt, liftFor, liftHeard, liftLevel, liftOf, liftSource } from './lift.js';
 import { MultiPlayer } from './multiplayer.js';
 import { isFinished } from './finished.js';
@@ -13,7 +13,7 @@ import { endMulti, heardSk, leftMulti, multiCommand, multiMedia, multiShown, sta
 import { addingDone, adding, playerClosed, startAdding, takeTile } from './mvadd.js';
 import { parseVtt, CaptionLayer } from './captions.js';
 import { goFullscreen, leavePlayer, message, pageBehind, renderFs } from './app.js';
-import { PAUSE_SVG, PLAY_SVG, api, clockSpan, fmt, myBuild, pref, prefs, sized, sourceName, sources, toast } from './core.js';
+import { PAUSE_SVG, PLAY_SVG, SUB_LANGS, api, clockSpan, fmt, myBuild, pref, prefs, sized, sourceName, sources, toast, versionChoice } from './core.js';
 import { askWhere, setFollowerLevel } from './follow.js';
 import { playNetflix } from './netflix.js';
 import { playPrime } from './prime.js';
@@ -24,6 +24,10 @@ import { isWeb } from './services.js';
 import { isOne, mayPlay } from './takeover.js';
 import { toggleScores } from './scores.js';
 import { epCard, epCode } from './cards.js';
+import { closeMore, initMore, moreFor, moreOpen, moreReady, openMore } from './morelike.js';
+import { there, wireDoubleTap } from './dtap.js';
+import { ICONS } from './icons.js';
+import { canStep, inShorts, isShort, markShort, playShorts, rateShort, shortAt, shortsRun, stepShorts } from './shorts.js';
 import { EP_SPEEDS, music, spotifySeek, stopMusic } from './music.js';
 import { carId, carQueue, isRear, lastPublish, playNext, pointFollower, publishState, removeWatcher, renderNext, setWatcherLevel, watchers, watchingLine, wirePhoneButton } from './phones.js';
 
@@ -31,13 +35,38 @@ import { carId, carQueue, isRear, lastPublish, playNext, pointFollower, publishS
 
 export let player = null, current = null, hideTimer = null, lastReport = 0;
 const captions = new CaptionLayer($('captions'));
-const LEVELS = [1080, 720, 480, 360];
+const LEVELS = [2160, 1440, 1080, 720, 480, 360];
+const AUTO_TOP = 1080; // (Auto never goes above: 1440p and 4K are chosen, being far more of the home upload and the server's work)
 // Auto starts at the best quality the connection carries, from a short timed download (at most
 // 0.7 s and 2 MB, kept for two minutes); it still steps down when the picture stalls.
-const LEVEL_KBPS = { 1080: 6000, 720: 3500, 540: 2400, 480: 1800, 360: 1000 }; // (as the server caps each: lib/ffmpeg-args.js)
-// The qualities this title comes in: all of them, or for one that never comes taller than `top` (Prime Video and
-// Apple TV, in SD here), that height and those below it.
-const ladder = () => { const top = current && current.top; return top ? [top, ...LEVELS.filter(l => l < top)] : LEVELS; };
+const LEVEL_KBPS = { 2160: 25000, 1440: 14000, 1080: 8000, 720: 3500, 540: 2400, 480: 1800, 360: 1000 }; // (as the server sends each: lib/ffmpeg-args.js)
+// The tallest this screen shows: its long side in its own pixels (a vehicle's is 1920 or 2200: 1080p; a 1440p monitor or an
+// iPad Pro: 1440p; a 4K one: 4K), and the tallest its browser decodes as H.264 (asked once).
+const screenTop = () => { const px = Math.max(screen.width, screen.height) * (devicePixelRatio || 1); return px >= 3600 ? 2160 : px >= 2400 ? 1440 : 1080; };
+let decodesTop = 1080;
+(async () => {
+  const ok = (w, h, codec) => (typeof VideoDecoder !== 'undefined' ? VideoDecoder.isConfigSupported({ codec, codedWidth: w, codedHeight: h }).then(r => !!(r && r.supported), () => false) : Promise.resolve(false));
+  if (await ok(3840, 2160, 'avc1.640033')) decodesTop = 2160; else if (await ok(2560, 1440, 'avc1.640032')) decodesTop = 1440;
+})();
+// A title's tallest file (Plex, Jellyfin: `srcHeight`), as a quality: nothing taller is offered than it comes in.
+const srcTop = (h) => (!h ? 1080 : h >= 2000 ? 2160 : h >= 1300 ? 1440 : 1080);
+// The qualities this title comes in: up to what the screen shows, its browser decodes and the title comes in (1080p for
+// YouTube, IPTV and anything not saying); for one that never comes taller than `top` (Prime Video and Apple TV, in SD here),
+// that height and those below it.
+const ladder = () => {
+  const top = current && current.top;
+  if (top) return [top, ...LEVELS.filter(l => l < top)];
+  const most = Math.min(screenTop(), decodesTop, srcTop(current && current.srcHeight));
+  return LEVELS.filter(l => l <= most);
+};
+const autoLadder = () => ladder().filter(l => l <= AUTO_TOP);
+// What is playing now, by its picture's width (a film is often shorter than its quality: 1920 by 800 is 1080p).
+const nowHeight = () => {
+  const m = /^(\d+)×(\d+)$/.exec((player && player.stats && player.stats.size) || '');
+  if (!m) return (player && player.height) || 0;
+  const w = Number(m[1]), h = Number(m[2]), wide = Math.max(w, h * 16 / 9);
+  return wide >= 3600 ? 2160 : wide >= 2400 ? 1440 : wide >= 1800 ? 1080 : wide >= 1200 ? 720 : wide >= 800 ? 480 : 360;
+};
 const fit = (l) => ladder().find(x => x <= l) || ladder()[ladder().length - 1];
 export const qualities = ladder;
 let net = { kbps: 0, at: 0, busy: null };
@@ -65,7 +94,7 @@ export function sampleSpeed() {
   return net.busy;
 }
 // (the picture and its sound, with half as much again to spare)
-export const levelFor = (kbps) => !kbps ? LEVELS[0] : LEVELS.find(l => (LEVEL_KBPS[l] + 200) * 1.5 <= kbps) || LEVELS[LEVELS.length - 1];
+export const levelFor = (kbps) => { const a = LEVELS.filter(l => l <= AUTO_TOP); return !kbps ? a[0] : a.find(l => (LEVEL_KBPS[l] + 200) * 1.5 <= kbps) || a[a.length - 1]; };
 
 export function report(state) {
   if (!current || current.sk === 'test' || !player || current.live) return;
@@ -97,10 +126,10 @@ function renderPlayState() {
 
 function renderLabels() {
   if (!current) return;
-  const h = player && player.height ? `${player.height}p` : '';
+  const h = nowHeight() ? `${nowHeight()}p` : ''; // (what arrives, not what was asked: Plex sent 720p for 1080p asked at 6 Mb/s)
   // (Written only when it changes: rewriting it under a finger loses the tap on the "720p" part.)
   // (a size chosen that doesn't come, the source having no taller one or the service sending less: what plays is beside it)
-  const less = current.quality !== 'auto' && player && player.height && player.height < Number(current.quality) * 0.9;
+  const less = current.quality !== 'auto' && nowHeight() && nowHeight() < Number(current.quality);
   const q = current.quality === 'auto' ? `Auto${h ? ` <span class="q-h">${h}</span>` : ''}` : `${esc(current.quality)}p${less ? ` <span class="q-h">${h}</span>` : ''}`;
   if ($('p-q').dataset.q !== q) { $('p-q').dataset.q = q; $('p-q').innerHTML = q; }
   $('p-q').hidden = ofSpotify(); // (an episode from Spotify has the one quality; a service played on the server offers what it sends and below: its item's `top`)
@@ -110,8 +139,20 @@ function renderLabels() {
   $('p-speed').classList.toggle('on', speedIs() !== 1);
   const sub = current.tracks.subs.find(s => s.id === current.sub);
   const svcSub = current.svcCc && !current.svcCc.off ? current.svcCc.subs.find(s => s.on) : null;
-  setText($('p-cc-label'), inBrowser(current.sk) ? (svcSub ? svcSub.label.slice(0, 24) : 'Subtitles') : sub ? sub.label.split(' · ')[0] : 'Subtitles');
+  // CC: the captions mark alone while subtitles are off; on, the mark and the language. Audio: the sound-wave mark and the
+  // track playing, as "English 5.1" (the full name is in its menu). There only with two tracks or more.
+  const cc = inBrowser(current.sk) ? (svcSub ? svcSub.label.slice(0, 24) : '') : sub ? sub.label.split(' · ')[0] : '';
+  setText($('p-cc-label'), cc);
+  $('p-cc').classList.toggle('icon', !cc);
+  const svcAud = current.svcCc ? current.svcCc.audio : null, auds = inBrowser(current.sk) ? svcAud || [] : current.tracks.audio;
+  const aud = inBrowser(current.sk) ? auds.find(a => a.on) : auds.find(a => a.id === current.audio) || auds[0];
+  setText($('p-au-label'), aud ? audioShort(aud.label) : 'Audio');
 }
+// A sound track's label, short: its language and its channels ("English · English (EAC3 5.1 + Atmos)" is "English 5.1").
+export const audioShort = (label) => {
+  const s = String(label || ''), lang = s.split(' · ')[0].replace(/\s*\(.*$/, '').trim(), ch = (/\b(\d\.\d|mono|stereo)\b/i.exec(s) || [])[1] || '';
+  return [lang, ch && /^\d/.test(ch) ? ch : ch.charAt(0).toUpperCase() + ch.slice(1).toLowerCase()].filter(Boolean).join(' ').slice(0, 24) || 'Audio';
+};
 // Written only when it changes: this runs with every picture, and each write, even of the same words, has the page laid
 // out again (on a slow processor that was the most of what the page did while a film played).
 const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
@@ -129,7 +170,7 @@ function renderTime() {
   if (!player || !current) return;
   // (the mark of the service that plays, before the line over the title: drawn when what plays is from another)
   const pm = $('p-mark'); if (pm && pm.dataset.sk !== String(current.sk || '')) { pm.dataset.sk = String(current.sk || ''); pm.innerHTML = markOf(current.sk); pm.hidden = !pm.firstChild; }
-  const d = player.duration || 0, t = player.currentTime;
+  const d = player.duration || 0, t = webShift ? Math.max(0, Math.min(d || Infinity, pageTime())) : player.currentTime;
   if (!current.live) keepPosition(d, t);
   const back = liveBack();
   // (A live channel that says what is on has its programme for a bar, whether or not it can be gone back in.)
@@ -153,6 +194,7 @@ function renderTime() {
   } else if (!seeking && !current.live) {
     setText($('p-time'), fmt(t));
     setText($('p-dur'), d ? `−${fmt(d - t)}` : '');
+    if (d && shortsOn && psHeld == null) psAt(t / d);
     if (d) { const pct = t / d * 100; $('p-seek').value = String(Math.round(pct * 10)); setPct($('p-seek'), pct); if (current.mini && $('mini-prog')) { setPct($('mini-prog'), pct, 'width'); miniAria(t, d); } }
   }
   // How long a live stream has been live, beside the LIVE key (a programme's times take its place: renderProg).
@@ -186,7 +228,7 @@ function statsText(s, fs, ahead) {
   const got = player.height || Number((/×(\d+)/.exec(s.size || '') || [])[1]) || 0;
   const short = got && got < current.level * 0.9;
   const mode = String(s.mode || '');
-  const route = inBrowser(current.sk) ? 'the server’s hidden browser' : mode === 'copy' ? 'the server, passed on as it came' : mode === 'transcode:plex' ? 'Plex, converted' : mode.startsWith('transcode') ? `the server, converted (${mode.split(':')[1] || ''})` : mode === 'audio' ? 'the server, sound only' : mode || '…';
+  const route = inBrowser(current.sk) ? 'the server’s hidden browser' : mode === 'copy' ? 'the server, passed on as it came' : mode === 'copy:hevc' ? 'the server, passed on as it came (HEVC)' : mode === 'transcode:plex' ? 'Plex, converted' : mode.startsWith('transcode') ? `the server, converted (${mode.split(':')[1] || ''})` : mode === 'audio' ? 'the server, sound only' : mode || '…';
   const kbps = s.vSecs > 1 ? s.vBytes * 8 / s.vSecs / 1000 : 0;
   const lines = [
     `picture  ${s.size || '…'}${s.fps ? ` · ${Math.round(s.fps * 100) / 100} a second` : ''}`,
@@ -217,7 +259,13 @@ const ofNetflix = () => !!current && inBrowser(current.sk);
 // Netflix's player on the server is moved, and says where it went. `nfAt` set: it has moved by
 // itself (an advert ended, the next episode began) and the player is only told where it is.
 let nfAt = null;
-const netflixSeek = (t) => { if (nfAt != null) { const at = nfAt; nfAt = null; return Promise.resolve(at); } return api(`${svcApi(current.sk)}/seek`, { body: { t, id: current.id } }).then(r => r.t); };
+const netflixSeek = (t) => { if (nfAt != null) { const at = nfAt; nfAt = null; return Promise.resolve(at); } const to = t + webShift; webShift = 0; webDiffs = []; return api(`${svcApi(current.sk)}/seek`, { body: { t: to, id: current.id } }).then(r => r.t); };
+// X and the other services read off their own page (web.js): our clock counts on from where their video was as the
+// recording began, theirs is their video's, which may have waited or stalled meanwhile (a slow start). `webShift`: how far
+// theirs is ahead, followed from each look (netflixSync), so the time shown, the bar and the Up Next card go by theirs and
+// a seek asks their page for the place meant. Moving is left to them: our picture keeps playing, nothing waits.
+let webShift = 0, webDiffs = [];
+const pageTime = () => (player ? player.currentTime + webShift : 0);
 let nfWas = null, nfOff = 0, nfStill = 0;
 let nfSaw = null, nfLine = ''; // (for the playback details: what Netflix's own player and the recording are doing)
 // During an advert the player says so, as Netflix's own does, and the film can't be moved about.
@@ -250,7 +298,7 @@ export function netflixSync(s) {
   // (The next episode, or a name that came late. Netflix's page calls itself just "Netflix" whenever its player's controls are away: that never replaces a real name.)
   if (s.title && (s.show || (s.title !== 'Netflix' && !current.nfShow)) && $('p-title').textContent !== 'Couldn’t load this') {
     if (s.show) current.nfShow = true;
-    const sub = s.episode ? [s.show, s.season ? `Season ${s.season}, Episode ${s.episode}` : `Episode ${s.episode}`].filter(Boolean).join(' · ') : '';
+    const sub = s.episode ? [s.show, s.season ? `Season ${s.season}, Episode ${s.episode}` : `Episode ${s.episode}`].filter(Boolean).join(' · ') : s.station || '';
     if (s.title !== current.title || sub !== current.subtitle) { $('p-title').textContent = current.title = s.title; $('p-sub').textContent = current.subtitle = current.about = sub; }
   }
   const moving = nfWas != null && s.t - nfWas > 0.5;
@@ -262,12 +310,18 @@ export function netflixSync(s) {
   const longer = Math.abs((player.duration || 0) - s.dur) > 2;
   // (Netflix's own player says exactly where it is. The others' are read off their page, a little behind: only a clear, lasting difference is followed, not every look's.)
   const web = current.sk !== 'netflix';
-  nfOff = (web ? Math.abs((player.duration || 0) - s.dur) > 30 : longer) || Math.abs(s.t - player.currentTime) > (web ? 20 : 8) ? nfOff + 1 : 0;
+  if (web) { // (the middle of the last three looks, once they agree, so one slow answer moves nothing)
+    webDiffs = [...webDiffs, s.t - player.currentTime].slice(-3);
+    const a = [...webDiffs].sort((x, y) => x - y);
+    if (a.length === 3 && a[2] - a[0] < 1.5 && Math.abs(a[1] - webShift) > 0.75) webShift = a[1];
+  }
+  nfOff = (web ? Math.abs((player.duration || 0) - s.dur) > 30 : longer) || Math.abs(s.t - (web ? pageTime() : player.currentTime)) > (web ? 20 : 8) ? nfOff + 1 : 0;
   if (nfOff < (web ? 3 : 2)) return;
   nfOff = 0;
   player.duration = s.dur;
   nfAt = s.t;
   setTimeout(() => { nfAt = null; }, 3000); // (not taken up: forgotten, so a later skip of the person's own isn't swallowed)
+  webShift = 0; webDiffs = []; // (our clock is set to theirs)
   player.seek(Math.min(s.t, s.dur - 1));
 }
 const speeds = () => ofSpotify() ? EP_SPEEDS : SPEEDS;
@@ -279,14 +333,39 @@ export function setSpeed(v) {
   player.reload();
   renderLabels();
 }
+// The HEVC to ask for now: none while a screen or a device follows this one. They read this screen's own stream (lib/mirror.js),
+// and one whose decoder doesn't take HEVC would have no picture.
+export const hevcNow = () => (following.length || watchers.length ? 0 : hevcDepth());
+// Someone began to follow while HEVC is sent as it is: the stream again from here, converted.
+function plainForFollowers() {
+  if (!current || !player || !current.hevc || hevcNow() || player.stats.mode !== 'copy:hevc') return;
+  current.hevc = 0; // (once)
+  player.reload();
+}
+// The title's details as the player needs them: what plays at this quality on this screen, and of a title with more than one
+// version, the one chosen here (`v`) or, with none chosen, the one the server picks for this screen (pickVersion).
+function itemUrl() {
+  return `/api/src/${current.sk}/item/${enc(current.id)}?q=${current.level}${hevcNow() ? `&hevc=${hevcNow()}` : ''}${current.version != null ? `&v=${current.version}` : ''}`;
+}
+// Its sound and subtitle tracks, and its versions, from those details. (The tracks are the version's: each file has its own.)
+function takeTracks(meta) {
+  current.tracks = meta.tracks || { audio: [], subs: [] };
+  const def = current.tracks.audio.find(a => a.default);
+  current.audio = def ? def.id : null;
+  current.versions = Array.isArray(meta.versions) ? meta.versions : [];
+  current.versionAt = Number.isInteger(meta.version) ? meta.version : 0;
+  current.autoVersion = Number.isInteger(meta.autoVersion) ? meta.autoVersion : 0;
+}
 function streamUrl(t, behind = 0) {
   // (The browser's own player changes speed by itself; ours asks the server to stretch the sound.)
   const sp = ofSpotify() ? `&v=1${music.speed !== 1 ? `&speed=${music.speed}` : ''}${current.audioOnly ? '&dark=1' : ''}` : speedNow !== 1 ? `&speed=${speedNow}` : '';
   if (current.sk === 'test') return `/api/stream/test?t=${t.toFixed(2)}&q=${current.level}${sp}&car=${enc(carId)}`;
   if (current.sk === 'multi') return `/api/multi/${enc(current.id)}/stream?t=${t.toFixed(2)}&car=${enc(carId)}`; // (a multi-view: public/multiview.js)
   const a = current.audio != null ? `&a=${current.audio}` : '';
-  const s = burnsSubs() && current.sub != null ? `&s=${enc(current.sub)}` : '';
-  return `/api/stream/${current.sk}/${enc(current.id)}?t=${t.toFixed(2)}&q=${current.level}${a}${s}${sp}${behind > 0 ? `&behind=${Math.round(behind)}` : ''}&car=${enc(carId)}`; // (the car: a rear screen following this one reads the same stream, lib/mirror.js)
+  const s = current.sub != null && subInVideo(current.sub) ? `&s=${enc(current.sub)}` : '';
+  current.hevc = hevcNow();
+  const h = (current.hevc ? `&hevc=${current.hevc}` : '') + (current.versions.length ? `&v=${current.versionAt}` : ''); // (an HEVC file is then sent as it is: lib/ffmpeg-args.js canCopyVideo; v: the version the item lookup said plays)
+  return `/api/stream/${current.sk}/${enc(current.id)}?t=${t.toFixed(2)}&q=${current.level}${a}${s}${h}${sp}${behind > 0 ? `&behind=${Math.round(behind)}` : ''}&car=${enc(carId)}`; // (the car: a rear screen following this one reads the same stream, lib/mirror.js)
 }
 
 // A playback error says what happened and offers the two things to do about it.
@@ -332,6 +411,7 @@ export async function openPlayer(sk, id, here = false, opened = false) {
   // Adding tiles to a multi-view (public/mvadd.js): whatever was asked for is added as a tile instead, and the page it was
   // asked from stays (a play page moved to by itself is left again).
   if (sk !== 'multi' && !opened && takeTile(sk, id)) { openSmall = false; if (/^#\/play\//.test(routeNow())) goTo(pageBehind(), true); return; }
+  if (pipUndo) closePlayer(); // (stopped from the small player a moment ago: something else now, so no undoing it)
   // A Netflix title by its id (from a phone, Up Next or the rear screen): Netflix opens it first, then this player takes 'film'.
   // (Each asks a following screen "Play where?" itself, before its service opens anything: `here`, answered already.)
   if (sk === 'netflix' && id !== 'film') return handOff(sk, playNetflix(id, here));
@@ -344,7 +424,7 @@ export async function openPlayer(sk, id, here = false, opened = false) {
   // A following screen, allowed to choose: for everyone (the main screen plays it and this screen follows), or just here.
   // A channel switch (channelStep) is not asked: it plays here, where the channel before it was playing. Nor is a title a
   // service has opened here already (`opened`, Netflix's 'film'): it was asked before that.
-  const stepped = !!stepTo && stepTo.sk === sk && stepTo.id === String(id) && Date.now() - stepTo.at < 120e3;
+  const stepped = (!!stepTo && stepTo.sk === sk && stepTo.id === String(id) && Date.now() - stepTo.at < 120e3) || ((sk === 'youtube' || sk === 'xfile') && inShorts(String(id), sk) && shortsRun().stepped); // (a Short gone on to: where the one before it played)
   if (stepped) stepTo = null;
   const multi = sk === 'multi'; // (a multi-view, public/multiview.js: plays on this screen, the one that started it)
   const small = openSmall; openSmall = false; // (straight into the small player: openViewSmall, openListed)
@@ -374,11 +454,12 @@ export async function openPlayer(sk, id, here = false, opened = false) {
   // Nothing of what was watched before is shown while this starts: the picture is black until its own first one (the player blanks its own canvas as it is made, public/player.js).
   const quality = p.quality;
   const speed = quality === 'auto' ? sampleSpeed() : null; // (timed while the title loads; waited for below, a second at most)
-  current = { sk, id, quality, level: quality === 'auto' ? levelFor(net.kbps) : Number(quality), audio: null, sub: null, tracks: { audio: [], subs: [] }, live: false, stalls: [], sid: sessionId(), tl: [], byList: l && l.id === String(id) ? l.tries : whole ? 0 : -1, small };
+  current = { sk, id, quality, level: quality === 'auto' ? levelFor(net.kbps) : Number(quality), audio: null, sub: null, tracks: { audio: [], subs: [] }, version: versionChoice.get(sk, id), versions: [], live: false, stalls: [], sid: sessionId(), tl: [], byList: l && l.id === String(id) ? l.tries : whole ? 0 : -1, small };
   // (byList: the playlist chose it, after passing over so many; -1, the person did)
   liftFollow(true); // (its source's level, before anything of it is heard; a multi-view's once its state says which tile is heard)
   $('p-title').textContent = sk === 'test' ? 'Test stream' : '';
   $('p-sub').textContent = sk === 'test' ? 'Generated by the server' : '';
+  ytBy('');
   $('perror').hidden = true;
   $('player').hidden = small;
   $('p-stats').hidden = !p.details;
@@ -392,16 +473,17 @@ export async function openPlayer(sk, id, here = false, opened = false) {
   player = multi ? new MultiPlayer($('screen'), streamUrl) : new Player($('screen'), streamUrl, { liveSeek: sk === 'spotify' ? spotifySeek : inBrowser(sk) ? netflixSeek : null });
   const me = player;
   $('player').classList.toggle('multi', multi); // (its tiles' controls only: style.css #player.multi)
+  renderShorts((sk === 'youtube' || sk === 'xfile') && !multi && !small && inShorts(String(id), sk), sk);
   if (small) { current.pipWanted = true; current.mini = true; if (multi) current.live = true; renderVmini(); }
-  nfAt = null; nfWas = null; nfOff = 0; nfSaw = null; nfLine = ''; nfStill = 0; showAd(null);
+  nfAt = null; nfWas = null; nfOff = 0; nfSaw = null; nfLine = ''; nfStill = 0; webShift = 0; webDiffs = []; showAd(null);
   // The car's play/pause button works on a video too.
   // Next: what's first in Up Next, else the next episode. Previous: back to the start of this one.
   // A live channel opened from a list: the next and previous channel in it (channelStep).
   // (A multi-view: the tile heard, public/multiview.js.)
   wheel = mediaButtons(multi ? multiMedia() : { isPaused: () => !player || player.paused, play: () => player && player.play(), pause: () => player && player.pause(),
-    next: () => { if (channelStep(1)) return; if (!carQueue.length && current && current.nextEp && !inList()) goNextEp(); else playNext(false); },
-    prev: () => { if (channelStep(-1) || listBack()) return; if (player && current && !current.live) player.seek(0); },
-    now: () => (player ? player.currentTime : 0), seekTo: (t) => { if (player && current && !current.live) player.seek(t); } });
+    next: () => { if (shortsNow()) { stepShorts(1); return; } if (channelStep(1)) return; if (!carQueue.length && current && current.nextEp && !inList()) goNextEp(); else playNext(false); },
+    prev: () => { if (shortsNow()) { stepShorts(-1); return; } if (channelStep(-1) || listBack()) return; if (player && current && !current.live) player.seek(0); },
+    now: () => pageTime(), seekTo: (t) => { if (player && current && !current.live) player.seek(Math.max(0, t - webShift)); } }); // (the card has their clock: webShift)
   keepMedia('video', true); // (the page counts as playing media, so the steering wheel's buttons reach it: util.js)
   player.addEventListener('state', (e) => {
     if (player !== me) return;
@@ -411,18 +493,28 @@ export async function openPlayer(sk, id, here = false, opened = false) {
     if (e.detail.state === 'error') failed(e.detail.error);
     else $('perror').hidden = true;
     if (e.detail.state === 'paused') report('paused');
+    if (e.detail.state === 'playing' && inBrowser(sk) && current && !current.svcCc && !current.ccAsking) loadSvcCc(); // (its audio languages known, so Audio shows where there is a choice)
     if (e.detail.state === 'paused' && inBrowser(sk)) api(`${svcApi(sk)}/control`, { body: { play: false, id } }).catch(() => {}); // (Netflix itself waits; Play asks for the film again from there)
     renderTime();
   });
   player.addEventListener('time', renderTime);
   player.addEventListener('time', warmNext);
-  player.addEventListener('info', () => { renderTime(); renderLive(); });
+  player.addEventListener('time', autoTick);
+  player.addEventListener('info', () => { renderTime(); renderLive(); if (player === me) plainForFollowers(); });
   player.addEventListener('ended', async () => {
     report('stopped');
+    if (player === me && shortsOn && current && !current.mini) { // (a Short never plays again by itself: on to the next. An X video: as its switch says, on or again, as X's app)
+      const x = current.sk === 'xfile', again = () => { if (player === me) { player.seek(0); player.play(); } };
+      if (carQueue.length && await playNext(true)) return; // (what someone added comes first, as after anything else)
+      if (player !== me) return;
+      if (x && !xNext()) { again(); return; }
+      if (!stepShorts(1) && x) again(); // (the last of its row)
+      return;
+    }
     if (player === me && current && current.mini) {
       if (current.sk !== 'multi' && !adding()) { // (Up Next, then the playlist: on in the small player)
         goingOn = true;
-        try { if (await playNext(true)) return; } finally { goingOn = false; }
+        try { if (await playNext(true)) return; if (player === me && current.ytAuto && pickOn()) return; } finally { goingOn = false; } // (and YouTube's Autoplay)
       }
       if (player === me) closePlayer(true); // (over, with its viewer put away: the mini bar goes too)
       return;
@@ -451,28 +543,29 @@ export async function openPlayer(sk, id, here = false, opened = false) {
     start = m.start; current.title = m.title;
     renderLive(); renderLabels();
   } else if (sk !== 'test') {
-    const meta = await api(`/api/src/${sk}/item/${enc(id)}?q=${current.level}`).catch(err => ({ error: err.message, code: err.code, unreached: !err.status }));
+    const meta = await api(itemUrl()).catch(err => ({ error: err.message, code: err.code, unreached: !err.status }));
     if (player !== me) return;
     current.unreached = !!meta.unreached;
     if (meta.error) { $('p-title').textContent = 'Couldn’t load this'; failed(meta.error, true, meta.code); return; }
     current.live = !!meta.live;
-    current.relay = !!meta.relay; // (live as it plays, but a title, not a channel: no LIVE badge and no favourite star)
+    current.relay = !!meta.relay; // (live as it plays, but a title, not a channel: no LIVE badge and no favorite star)
     current.onAir = !!meta.onAir; // (relayed, but on the air: a live channel or event of a service's own, with the LIVE badge and still no star)
     current.top = Number(meta.top) || 0;
+    current.srcHeight = Number(meta.srcHeight) || 0;
+    if (current.quality !== 'auto' && current.level > ladder()[0]) current.level = ladder()[0]; // (a choice taller than this screen or title: its tallest)
     if (current.top) { // (nothing taller is asked for than it comes at; a saved choice above it is taken as its top)
       if (current.quality !== 'auto' && Number(current.quality) > current.top) current.quality = String(current.top);
       current.level = current.quality === 'auto' ? fit(current.level) : Number(current.quality);
     }
     current.fav = !!meta.fav;
-    current.canFav = typeof meta.fav === 'boolean'; // (a source that keeps favourites says whether this one is: only then is there a star)
-    current.tracks = meta.tracks || { audio: [], subs: [] };
-    const def = current.tracks.audio.find(a => a.default);
-    current.audio = def ? def.id : null;
+    current.canFav = typeof meta.fav === 'boolean'; // (a source that keeps favorites says whether this one is: only then is there a star)
+    takeTracks(meta);
     // (`about`: the line under the title without the service's name, which the line shows and the session report already
     // carries as its service: Admin → Sessions read "Reuters World News · Spotify" and then "Spotify".)
     if (meta.type === 'video') {
       $('p-title').textContent = meta.title;
       $('p-sub').textContent = meta.channel || 'YouTube';
+      ytBy(sk === 'youtube' ? meta.channelId : '');
       current.about = meta.channel || '';
     } else if (meta.type === 'episode') {
       $('p-title').textContent = meta.title;
@@ -484,6 +577,7 @@ export async function openPlayer(sk, id, here = false, opened = false) {
       $('p-sub').textContent = markSays(sk, sourceName(sk)) ? current.about : current.subtitle;
     }
     // What's playing, for wherever the car or the browser shows it (as music does: music.js).
+    if (shortsOn && sk === 'xfile') renderX(meta); // (its counts and who posted it, as they came: renderX)
     current.card = [{ title: meta.title || '', artist: current.subtitle || $('p-sub').textContent }, (!meta.live && meta.poster) || meta.art || meta.thumb, meta.art || meta.thumb];
     cardMeta(...current.card);
     if (chosen) sayChosen(meta.title || 'something'); // ("iPad chose Sintel", with Undo) // (the vehicle's own Now Playing card, util.js: a film's poster, an episode's show's, cut to a square by the server: lib/cardart.js. A wide picture lost its sides on the card and left its people tiny, 2026-12-16; it is shown only where there is no poster)
@@ -501,16 +595,17 @@ export async function openPlayer(sk, id, here = false, opened = false) {
     current.began = meta.live && Number(meta.began) > 0 && Date.now() - Number(meta.began) < 24 * 3600e3 ? Number(meta.began) : 0; // (when a live stream began, ms: how long it has been live, by the LIVE key. Not for one on all day every day: "32860 hours" says nothing)
     current.markers = meta.markers || [];
     if (meta.type === 'episode') api(`/api/src/${sk}/next/${enc(id)}`).then(r => { if (current && current.id === id) current.nextEp = r.next; }).catch(() => {});
+    if (sk === 'youtube' && !meta.live && !inList()) askPick(id); // (the video YouTube would play after this one: Autoplay, below)
+    moreFor({ sk, id, live: !!meta.live, short: sk === 'youtube' && isShort(String(id)) }); // (More like this: public/morelike.js)
     if (meta.type === 'episode') { current.showId = meta.showId || null; current.season = meta.parentIndex; loadEps(); }
     current.thumb = meta.thumb || meta.art || null;
+    current.art = meta.live ? null : meta.bg || meta.art || null; // (its wide picture, as Home's billboard shows it: a screen asked to follow shows it. A channel's is only its logo)
     current.title = $('p-title').textContent; current.subtitle = current.subtitle || $('p-sub').textContent;
     if (small && current.mini) renderVmini(); // (its name, known now)
     renderProg();
     renderPic();
     publishState();
-    if (p.captions && current.tracks.subs.length) {
-      selectSub(firstSub(current.tracks.subs).id, true);
-    }
+    { const s = autoSub(); if (s) selectSub(s.id, true); } // (Settings → Playback → Subtitles)
     renderLive();
     renderLabels();
   }
@@ -587,7 +682,7 @@ function skipBad(reopen) {
 }
 const listHere = () => listStep(0);
 function warmNext() {
-  const c = current, v = c && player && !c.live && c.warmed !== true && player.duration && player.duration - player.currentTime < WARM_AT ? listNext() : null;
+  const c = current, v = c && player && !c.live && c.warmed !== true && player.duration && player.duration - player.currentTime < WARM_AT ? listNext() || (c.ytAuto && ytPick()) : null;
   if (!v || carQueue.length) return;
   c.warmed = true;
   api('/api/yt/warm', { body: { ids: [v.id], q: c.level } }).catch(() => {});
@@ -597,6 +692,7 @@ export function renderRepeat() {
   const b = $('p-rep'), on = listRepeat();
   b.hidden = !inList() || !current;
   b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+  renderAuto();
 }
 
 // A live channel that says what is on when (`guided`: YouTube TV, Prime Video): the bar is the programme being watched,
@@ -651,10 +747,11 @@ function renderLive() {
   $('p-seek').disabled = live && !back;
   const relay = !!(current && current.relay);
   $('p-live').hidden = !live || (relay && !current.onAir);
-  $('p-fav').hidden = !live || !(current && current.canFav); // (a Twitch follow, a YouTube TV favourite, are made on their own service: no star here)
+  $('p-fav').hidden = !live || !(current && current.canFav); // (a Twitch follow, a YouTube TV favorite, are made on their own service: no star here)
   if (!back) { $('p-golive').textContent = 'LIVE'; $('p-golive').classList.remove('behind'); } // (nothing to go back in: always at live)
   if (current) { $('p-fav').textContent = current.fav ? '★' : '☆'; $('p-fav').setAttribute('aria-pressed', String(!!current.fav)); }
-  $('p-cc').hidden = !current || (!inBrowser(current.sk) && !current.tracks.subs.length && current.tracks.audio.length < 2); // (a service played on the server: its own player's subtitles)
+  $('p-cc').hidden = !current || (!inBrowser(current.sk) && !current.tracks.subs.length); // (a service played on the server: its own player's subtitles)
+  $('p-au').hidden = !current || (inBrowser(current.sk) ? !(current.svcCc && current.svcCc.audio.length > 1) : current.tracks.audio.length < 2);
 }
 
 // ---- Skip Intro / Credits, and the next episode -------------------------------------
@@ -664,11 +761,122 @@ function renderLive() {
 // at once; a tap anywhere else stops the count. After four hours with nobody touching the screen the card waits for a
 // tap. Anything waiting in Up Next plays first.
 // (Before 2026-12-07 the card came up at the credits, counted ten seconds and cut the rest of the episode.)
-const wantNextEp = () => !!(current && current.nextEp && prefs().autoNext && !current.nextDismissed && !carQueue.length);
+const wantNextEp = () => !!(current && current.nextEp && (current.nextEp.yt ? !!ytPick() && !!current.ytAuto : prefs().autoNext) && !current.nextDismissed && !carQueue.length);
 function goNextEp() {
   const ep = current && current.nextEp;
   hideNextCard();
-  if (ep) goTo(`#/play/${current.sk}/${enc(ep.id)}`);
+  if (ep && ep.web) ep.go();
+  else if (ep && ep.yt) openPick(ep);
+  else if (ep) goTo(`#/play/${current.sk}/${enc(ep.id)}`);
+}
+
+// ---- YouTube's Autoplay ---------------------------------------------------------------
+// A YouTube video on its own (not one of a playlist, not live): the video YouTube itself would play after it
+// (lib/youtube.js nextAfter). Autoplay, each person's own switch in the player's tools (on until they turn it off), goes
+// on to it: the Up Next card comes up in the last ten seconds, its "Play in" counting to the video's end, and the next
+// one starts then. Off, nothing is offered (the steering wheel's and a phone's Next still go to it). A Short goes on to
+// a Short, straight away and without the card, as YouTube's Shorts do (lib/youtube.js pickShort). Up Next and a playlist
+// come first. No "Still watching?": it goes on until the switch is turned off. What this tab has played lately is never
+// offered again, so two videos don't take turns.
+let autoKnown = null; // (the person's switch, as last heard: shown at once on the next video, then asked again)
+const SEEN = 'tc-ytseen';
+const listOf = (k) => { try { const a = JSON.parse(sessionStorage.getItem(k) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+const seenNow = () => listOf(SEEN);
+// A Short: opened from a Shorts card, gone on to from one, or a picture taller than wide of three minutes at most (isShort,
+// markShort: public/shorts.js). A Short tapped in a row or grid opens a run of them there, as YouTube's app does: the ones
+// after it in the row first, then the person's feed (public/shorts.js).
+document.addEventListener('click', (e) => {
+  const a = e.target.closest && e.target.closest('a.card.short[href^="#/play/youtube/"]');
+  if (!a || e.defaultPrevented) return;
+  const box = a.closest('.row, .vgrid') || a.parentElement, cards = [...box.querySelectorAll('a.card.short[href^="#/play/youtube/"]')];
+  const text = (c, sel) => ((c.querySelector(sel) || {}).textContent || '').trim();
+  const list = cards.map(c => ({ id: decodeURIComponent(c.getAttribute('href').split('/').pop()), title: text(c, '.t'), channel: text(c, '.s'), thumb: (c.querySelector('img') && c.querySelector('img').getAttribute('src')) || '' }));
+  if (playShorts(list, cards.indexOf(a), '')) e.preventDefault();
+}, true);
+function askPick(id) {
+  const c = current, seen = [...seenNow().filter(x => x !== id), id].slice(-30);
+  try { sessionStorage.setItem(SEEN, JSON.stringify(seen)); } catch {}
+  if (autoKnown != null) c.ytAuto = autoKnown;
+  c.short = isShort(id);
+  moreFor({ sk: 'youtube', id, live: false, short: c.short }); // (a Short found out by its shape: no More like this)
+  renderAuto();
+  api(`/api/yt/next/${enc(id)}?skip=${seen.map(enc).join(',')}${c.short ? '&short=1' : ''}`).then(r => {
+    autoKnown = r.on !== false;
+    if (current !== c) return;
+    c.ytAuto = autoKnown;
+    c.nextEp = r.next && r.next.id ? { ...r.next, yt: true } : null;
+    if (c.nextEp && c.nextEp.short) markShort(c.nextEp.id);
+    renderNext(); publishState();
+  }).catch(() => {});
+}
+// Each moment of a YouTube video on its own: is it a Short after all (its picture, once drawn), and is it time for the card?
+function autoTick() {
+  const c = current;
+  if (c && player && !c.live && c.nextEp && c.nextEp.web) { webTick(c); return; }
+  if (!c || !player || c.sk !== 'youtube' || c.live) return;
+  const d = player.duration, wh = /^(\d+)×(\d+)$/.exec((player.stats && player.stats.size) || ''); // (this video's own picture, as its decoder was set up)
+  if (!c.short && !c.shaped && wh) {
+    c.shaped = true;
+    if (Number(wh[2]) > Number(wh[1]) * 1.2 && d > 0 && d <= 180 && !inList()) { markShort(String(c.id)); askPick(String(c.id)); }
+  }
+  const v = ytPick(), left = d - player.currentTime;
+  const due = !!(v && !v.short && !c.short && c.ytAuto && !c.nextDismissed && !carQueue.length && d > 0 && left <= NEXT_IN + 0.25 && player.state !== 'ended');
+  if (!due) { if (nextCard && nextCard.yt && player.state !== 'ended') hideNextCard(); return; }
+  if (!nextCard) { showNextCard(); nextCard.yt = true; nextCard.left = left; }
+  if (nextCard.yt && $('un-play')) $('un-play').textContent = `Play in ${Math.min(NEXT_IN, Math.max(1, Math.ceil(left)))}`;
+}
+// ---- Going on, for a service played in the server's Chrome (public/web.js: X's videos) ----
+// The next video of the list one was opened from, as YouTube's Autoplay goes on: under the same switch, the card in the
+// last ten seconds counting to the end, and on to it as the service's page says the video has ended. `ep`: {id, title,
+// art, sub, go()}, or null for none; `s`: the service's page as last looked at (its /playing).
+export function webNext(ep, s) {
+  const c = current;
+  if (!c || !player || c.live) return;
+  c.goesOn = true;
+  if (c.ytAuto == null) {
+    c.ytAuto = autoKnown != null ? autoKnown : true;
+    if (autoKnown == null) api('/api/yt/autoplay').then(r => { autoKnown = r.on !== false; if (current === c) { c.ytAuto = autoKnown; renderAuto(); } }).catch(() => {});
+    renderAuto();
+  }
+  c.nextEp = ep ? { ...ep, web: true } : null;
+  if (!c.nextEp && nextCard && nextCard.web) hideNextCard();
+  // (X: no card, as X's own app has none; at the end the next, or the same again, as its "Next by itself" switch says: renderX)
+  if (c.sk === 'xcom') { if (s && s.ended && !c.wentOn) { c.wentOn = true; if (carQueue.length) playNext(true); else if (ep && xNext()) goNextEp(); else { player.seek(0); player.play(); setTimeout(() => { c.wentOn = false; }, 3000); } } return; }
+  if (ep && s && s.ended && c.ytAuto && !c.wentOn) { c.wentOn = true; goNextEp(); }
+}
+function webTick(c) {
+  if (c.sk === 'xcom') return; // (no Up Next card for X: webNext)
+  const d = player.duration, left = d - pageTime();
+  const due = !!(c.ytAuto && !c.nextDismissed && !carQueue.length && d > 0 && left <= NEXT_IN + 0.25);
+  if (!due) { if (nextCard && nextCard.web) hideNextCard(); return; }
+  if (!nextCard) { showNextCard(); nextCard.web = true; }
+  if (nextCard.web && $('un-play')) $('un-play').textContent = `Play in ${Math.min(NEXT_IN, Math.max(1, Math.ceil(left)))}`;
+}
+/** The video YouTube would play next, while one plays on its own. */
+export const ytPick = () => (current && current.sk === 'youtube' && current.nextEp && current.nextEp.yt && !current.live && !inList() ? current.nextEp : null);
+/** On to it now (the pill, a phone's Next). False when there is none. */
+export function pickOn() { const v = ytPick(); if (!v || adding()) return false; hideNextCard(); openPick(v); return true; }
+function openPick(v) {
+  const small = !!(current && current.mini && $('player').hidden), hash = `#/play/youtube/${enc(v.id)}`;
+  stepTo = { sk: 'youtube', id: v.id, at: Date.now() }; // (where the one before it played, with no "Play where?")
+  if (small) { openSmall = true; openPlayer('youtube', v.id); }
+  else goTo(hash, /^#\/play\//.test(routeNow())); // (in this one's place: Back leaves the player)
+}
+function renderAuto() {
+  const b = $('p-auto');
+  if (!b) return;
+  const on = !!(current && current.ytAuto);
+  b.hidden = !current || current.sk === 'xcom' || !(current.sk === 'youtube' || current.goesOn) || !!current.live || inList() || current.ytAuto == null;
+  b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+  b.setAttribute('aria-label', on ? 'Autoplay is on' : 'Autoplay is off');
+}
+function setAuto(on) {
+  if (!current) return;
+  autoKnown = current.ytAuto = on;
+  api('/api/yt/autoplay', { body: { on } }).catch(() => {});
+  toast(on ? 'Autoplay is on' : 'Autoplay is off');
+  renderAuto();
+  if (!on && nextCard && (nextCard.yt || nextCard.web)) hideNextCard(); // (on: the card comes with the last ten seconds, autoTick)
 }
 let nextCard = null; // {timer, left}: `left` is null until the episode has ended, then the seconds still to count
 const NEXT_IN = 10; // seconds counted once an episode has ended, before the next one starts
@@ -683,8 +891,9 @@ function showNextCard() {
   if (nextCard) return;
   const ep = current.nextEp;
   const box = $('p-upnext');
-  box.innerHTML = `${ep.thumb ? `<img src="${esc(sized(ep.thumb, 320, 180))}" alt="">` : ''}
-    <div class="un-body"><span class="un-h" id="un-h">Up Next</span><b>${esc([epCode(ep), ep.title].filter(Boolean).join(' · '))}</b>
+  const pic = ep.yt || ep.web ? ep.art || ep.thumb : ep.thumb;
+  box.innerHTML = `${pic ? `<img src="${esc(sized(pic, 320, 180))}" alt="">` : ''}
+    <div class="un-body"><span class="un-h" id="un-h">${esc(['Up Next', ep.yt && ep.channel, ep.web && ep.name].filter(Boolean).join(' · '))}</span><b>${esc([epCode(ep), ep.title].filter(Boolean).join(' · '))}</b>
     <div class="un-btns"><button class="btn" type="button" id="un-play">Play now</button><button class="btn ghost" type="button" id="un-cancel">Cancel</button></div></div>`;
   box.hidden = false;
   nextCard = { timer: 0, left: null };
@@ -695,9 +904,10 @@ function showNextCard() {
 // episode starts. A tap anywhere but "Play now" stops the count and the card waits.
 function countNext() {
   if (!current || !current.nextEp) return;
+  if (current.nextEp.yt) { goNextEp(); return; } // (YouTube's: the card counted to the video's end, autoTick; a Short has none)
   showNextCard();
   if (!nextCard || nextCard.left != null) return;
-  if (Date.now() - touchedAt > STILL_HERE) { $('un-h').textContent = 'Still watching?'; return; }
+  if (!current.nextEp.yt && Date.now() - touchedAt > STILL_HERE) { $('un-h').textContent = 'Still watching?'; return; }
   nextCard.left = NEXT_IN;
   const draw = () => { $('un-play').textContent = `Play in ${Math.ceil(nextCard.left)}`; };
   draw();
@@ -713,6 +923,191 @@ function stopNextCount(e) {
   clearInterval(nextCard.timer); nextCard.timer = 0;
   if ($('un-play')) $('un-play').textContent = 'Play now';
 }
+// ---- Shorts, as YouTube's app plays them (public/shorts.js) ---------------------------------------------------------
+// The Short tall in the middle over a blur of its own picture; the ones before and after peek above and below. A swipe
+// follows the finger: past a third of the height, or a flick, it carries on to the next (up) or the one before (down) in
+// 380 ms; short of that it springs back the same way. A tap pauses or plays. The arrows beside it, the arrow keys, a
+// mouse wheel and the steering wheel's next and previous move on too; at its end the next starts (never again by itself).
+let shortsOn = false, psTap = 0;
+const shortsNow = () => shortsOn && !!current && !current.mini; // (on the full player: in the small one it is a video like any other)
+/** The phone's Next (public/phones.js), while Shorts or X's videos play: whether there is one, and on to it. */
+export const shortsMore = () => shortsNow() && canStep(1);
+export const shortsNext = () => shortsNow() && stepShorts(1);
+// A YouTube video's channel name opens the channel's page (public/youtube.js showYtChannel), the video going on in the small
+// player; a Short has a Channel button, and is left. Not on a following screen: the main screen's video isn't its to leave.
+function ytBy(id) {
+  const on = !!id && !document.body.classList.contains('following');
+  $('p-sub').classList.toggle('yc-by', on); $('p-sub').dataset.ycp = on ? id : '';
+  $('ps-chan').hidden = !on; $('ps-chan').dataset.ycp = on ? id : '';
+}
+for (const el of [$('p-sub'), $('ps-chan')]) if (el) el.addEventListener('click', (e) => {
+  const id = el.dataset.ycp;
+  if (!id || !current) return;
+  e.stopPropagation();
+  if (!shortsOn) current.pipWanted = true;
+  goTo(`#/yt/ch/${enc(id)}`);
+});
+// How far through it is (0 to 1): its line, and what a screen reader hears.
+let psHeld = null; // (the place a finger holds the line at)
+function psAt(part) { const p = Math.max(0, Math.min(100, part * 100)); $('player').style.setProperty('--sp', `${p}%`); $('ps-prog').setAttribute('aria-valuenow', String(Math.round(p))); }
+const psThumb = (v) => (v && (v.thumb || `/api/src/youtube/img?id=${enc(v.id)}&t=short`)) || '';
+function renderShorts(on, sk = 'youtube') {
+  shortsOn = !!on;
+  const pl = $('player');
+  pl.classList.toggle('shorts', shortsOn);
+  pl.classList.toggle('ps-x', shortsOn && sk === 'xfile');
+  pl.classList.remove('ps-anim', 'ps-drag');
+  pl.style.setProperty('--sy', '0px'); psHeld = null; $('ps-prog').classList.remove('held'); psAt(0);
+  $('p-shorts').hidden = !shortsOn;
+  if (!shortsOn) { pl.classList.remove('ps-over', 'ps-low'); psSleep(false); return; }
+  const v = shortAt(0), prev = shortAt(-1), next = shortAt(1);
+  $('ps-bg').src = psThumb(v);
+  const peek = (el, x) => { el.hidden = !x; if (x) el.src = psThumb(x); };
+  peek($('ps-prev'), prev); peek($('ps-next'), next);
+  $('ps-cap').innerHTML = `${v.channel ? `<b>${esc(v.channel)}</b>` : ''}${v.title ? `<span>${esc(v.title)}</span>` : ''}`;
+  $('ps-up').disabled = !prev;
+  renderRated();
+  psShape(sk === 'xfile' && v.w && v.h ? v.w / v.h : 9 / 16);
+  if (sk === 'xfile') { xNow = null; renderX(null); renderXNext(); }
+  $('ps-paused').hidden = true;
+}
+function renderRated() {
+  const v = shortAt(0);
+  for (const [b, r] of [[$('ps-like'), 'like'], [$('ps-dis'), 'dislike']]) { const on = !!v && v.rated === r; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+}
+// The frame takes the video's own shape, as large as fits beside its buttons: --sw, --sh in px. A wide one (X's) that would
+// be clearly larger with the whole screen has it (ps-over): its buttons lie on the picture, and go while it plays (psWake).
+let psAr = 9 / 16;
+function psShape(ar) {
+  psAr = ar > 0.2 && ar < 5 ? ar : 9 / 16;
+  const pl = $('player'), W = innerWidth, H = innerHeight, low = W < 700 && psAr > 1, room = low ? W : W < 700 ? W - 32 : W - 480; // (its buttons and the arrows beside it, either side)
+  let h = Math.min(H * 0.94, room / psAr), w = h * psAr;
+  if (w > room) { w = room; h = w / psAr; }
+  const fw = Math.min(W, H * psAr), over = W >= 700 && psAr > 1 && fw > w * 1.08;
+  if (over) { w = fw; h = fw / psAr; }
+  pl.classList.toggle('ps-low', low);
+  if (pl.classList.toggle('ps-over', over)) psWake(); else psSleep(false);
+  pl.style.setProperty('--sw', `${Math.round(w)}px`); pl.style.setProperty('--sh', `${Math.round(h)}px`);
+}
+addEventListener('resize', () => { if (shortsOn) psShape(psAr); });
+// Over the picture, its buttons and words go after 3.5 s of playing with nobody touching it; a touch brings them back.
+let psTimer = null;
+function psSleep(on) { clearTimeout(psTimer); $('player').classList.toggle('ps-idle', on); }
+function psWake() {
+  psSleep(false);
+  if (!shortsOn || !$('player').classList.contains('ps-over')) return;
+  psTimer = setTimeout(() => { if (player && player.state === 'playing' && psHeld == null) psSleep(shortsOn); else psWake(); }, 3500);
+}
+// ---- X's videos the same way (public/web.js, lib/xfiles.js): beside it Like and Repost with their counts, Bookmark and
+// the number of replies, and Follow by who posted it, each done on X as the person (POST /api/web/xcom/act: their X tab
+// presses X's own button). "Next by itself" (on to begin with): at its end the next starts; off, it plays again, as X's
+// app does, until a swipe.
+let xNow = null; // {post, sn, likes, reposts, replies, liked, reposted, saved, following}
+const XNEXT = 'tf-xnext';
+const xNext = () => { try { return localStorage.getItem(XNEXT) !== '0'; } catch { return true; } };
+const xCount = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}K` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n || 0));
+function renderX(meta) {
+  if (meta && meta.x && current) xNow = { post: String(current.id), ...meta.x };
+  if (meta && meta.w > 0 && meta.h > 0) psShape(meta.w / meta.h); // (its own shape, wide or tall, once known)
+  const x = xNow, set = (id, on, label, n) => { const b = $(id); b.classList.toggle('on', !!on); b.setAttribute('aria-pressed', String(!!on)); b.querySelector('span').textContent = n != null ? xCount(n) : label; b.disabled = !x; };
+  set('px-like', x && x.liked, 'Like', x ? x.likes : null);
+  set('px-rt', x && x.reposted, 'Repost', x ? x.reposts : null);
+  set('px-save', x && x.saved, x && x.saved ? 'Saved' : 'Save');
+  $('px-re').querySelector('span').textContent = x ? xCount(x.replies) : '';
+  $('px-re').hidden = !x;
+  const f = $('px-follow');
+  f.hidden = !x || !x.sn; f.textContent = x && x.following ? 'Following' : 'Follow'; f.classList.toggle('on', !!(x && x.following));
+  if (x && x.sn) { const b = $('ps-cap').querySelector('b'); if (b && !b.querySelector('small')) b.insertAdjacentHTML('beforeend', `<small>@${esc(x.sn)}</small>`); }
+}
+function renderXNext() { const on = xNext(), b = $('px-next'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+async function xAct(what, apply) {
+  const x = xNow;
+  if (!x) return;
+  const was = { ...x };
+  apply(x); renderX(); // (shown at once; put back if X didn't take it)
+  try { const r = await api('/api/web/xcom/act', { body: { post: x.post, sn: x.sn, what } }); if (xNow === x) { Object.assign(x, { liked: !!r.liked, reposted: !!r.reposted, saved: !!r.saved, following: !!r.following }); renderX(); } }
+  catch (err) { if (xNow === x) { Object.assign(x, was); renderX(); } toast(err.message); }
+}
+(() => {
+  const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
+  $('px-like').onclick = stop(() => { const on = xNow && !xNow.liked; xAct(on ? 'like' : 'unlike', x => { x.liked = on; x.likes = Math.max(0, x.likes + (on ? 1 : -1)); }); });
+  $('px-rt').onclick = stop(() => { const on = xNow && !xNow.reposted; xAct(on ? 'repost' : 'unrepost', x => { x.reposted = on; x.reposts = Math.max(0, x.reposts + (on ? 1 : -1)); }); });
+  $('px-save').onclick = stop(() => { const on = xNow && !xNow.saved; xAct(on ? 'save' : 'unsave', x => { x.saved = on; }); });
+  $('px-follow').onclick = stop(() => { const on = xNow && !xNow.following; xAct(on ? 'follow' : 'unfollow', x => { x.following = on; }); });
+  $('px-next').onclick = stop(() => { try { localStorage.setItem(XNEXT, xNext() ? '0' : '1'); } catch {} renderXNext(); toast(xNext() ? 'The next starts by itself' : 'Each plays again until you swipe'); });
+})();
+// On to the next (1) or back (-1), the column sliding the way the finger went; none there: it springs back.
+function psGo(d) {
+  const pl = $('player');
+  const back = () => { pl.classList.add('ps-anim'); pl.style.setProperty('--sy', '0px'); };
+  if (!canStep(d)) { back(); return; }
+  pl.classList.add('ps-anim');
+  pl.style.setProperty('--sy', `${-d * ($('ps-lane').offsetHeight + 24)}px`); // (the next one's picture to where this one was)
+  setTimeout(() => { if (shortsOn && !stepShorts(d, back)) back(); }, 380);
+}
+function psToggle() {
+  if (!player) return;
+  unlockAudio();
+  const play = player.state === 'paused' || player.state === 'ended';
+  if (play) player.play(); else player.pause();
+  $('ps-paused').hidden = play;
+}
+(() => {
+  const pl = $('player');
+  let d = null;
+  pl.addEventListener('pointerdown', (e) => {
+    const asleep = pl.classList.contains('ps-idle'); if (shortsOn) psWake();
+    if (!shortsOn || !e.isPrimary || e.target.closest('button, input, a, .menu, .perror, .ps-prog')) return;
+    e.stopImmediatePropagation(); // (not the player's own swipe down to the small player, nor More like this)
+    d = { id: e.pointerId, y: e.clientY, x: e.clientX, t: performance.now(), dy: 0, on: false, asleep };
+    pl.classList.remove('ps-anim');
+  }, true);
+  pl.addEventListener('pointermove', (e) => {
+    if (shortsOn) psWake();
+    if (!d || e.pointerId !== d.id) return;
+    d.dy = e.clientY - d.y;
+    if (!d.on && Math.abs(d.dy) > 10 && Math.abs(d.dy) > Math.abs(e.clientX - d.x)) { d.on = true; pl.classList.add('ps-drag'); }
+    if (d.on) pl.style.setProperty('--sy', `${canStep(d.dy < 0 ? 1 : -1) ? d.dy : d.dy / 3}px`); // (nothing there: it gives, then comes back)
+  }, true);
+  const end = (e) => {
+    if (!d || (e && e.pointerId !== d.id)) return;
+    const g = d; d = null;
+    pl.classList.remove('ps-drag');
+    psTap = Date.now();
+    if (!g.on) { if (e.type === 'pointerup' && performance.now() - g.t < 400 && !g.asleep) psToggle(); return; } // (its buttons gone: the tap only brings them back)
+    const fast = Math.abs(g.dy) > 30 && Math.abs(g.dy) / Math.max(1, performance.now() - g.t) > 0.6;
+    if (e.type === 'pointerup' && (Math.abs(g.dy) > pl.clientHeight / 3 || fast)) psGo(g.dy < 0 ? 1 : -1);
+    else { pl.classList.add('ps-anim'); pl.style.setProperty('--sy', '0px'); }
+  };
+  pl.addEventListener('pointerup', end, true);
+  pl.addEventListener('pointercancel', end, true);
+  // (The tap that paused, or the end of a swipe, opens nothing else: the player's own controls stay as they were.)
+  pl.addEventListener('click', (e) => { if (shortsOn && Date.now() - psTap < 500 && !e.target.closest('button, input, a')) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  // Its line: pressed and dragged, the time shown; the video goes there once let go.
+  const pr = $('ps-prog');
+  const long = () => (player && player.duration) || 0;
+  const hold = (e) => { const r = pr.getBoundingClientRect(); psHeld = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); psAt(psHeld); $('ps-time').textContent = `${fmt(psHeld * long())} / ${fmt(long())}`; };
+  pr.addEventListener('pointerdown', (e) => { if (!shortsOn || !e.isPrimary || !long()) return; try { pr.setPointerCapture(e.pointerId); } catch {} pr.classList.add('held'); hold(e); });
+  pr.addEventListener('pointermove', (e) => { if (psHeld != null) hold(e); });
+  const drop = (e) => { if (psHeld == null) return; const to = psHeld * long(); psHeld = null; pr.classList.remove('held'); psTap = Date.now(); if (e.type === 'pointerup' && player && long()) { player.seek(Math.min(to, long() - 0.5)); $('ps-paused').hidden = true; if (player.state === 'paused') player.play(); } };
+  pr.addEventListener('pointerup', drop); pr.addEventListener('pointercancel', drop);
+  pr.addEventListener('keydown', (e) => { const d = { ArrowLeft: -5, ArrowRight: 5 }[e.key]; if (!d || !player || !long()) return; e.preventDefault(); e.stopPropagation(); player.seek(Math.max(0, Math.min(long() - 0.5, player.currentTime + d))); });
+  let wheelAt = 0;
+  pl.addEventListener('wheel', (e) => { if (!shortsOn || Math.abs(e.deltaY) < 30 || Date.now() - wheelAt < 700) return; wheelAt = Date.now(); e.preventDefault(); psGo(e.deltaY > 0 ? 1 : -1); }, { passive: false });
+  document.addEventListener('keydown', (e) => {
+    if (!shortsOn || pl.hidden || e.target.closest && e.target.closest('input, textarea')) return;
+    const k = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 }[e.key];
+    if (!k) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    psGo(k);
+  }, true);
+  $('ps-up').onclick = (e) => { e.stopPropagation(); psGo(-1); };
+  $('ps-down').onclick = (e) => { e.stopPropagation(); psGo(1); };
+  const rate = (r) => (e) => { e.stopPropagation(); rateShort(r).then(renderRated, (err) => { renderRated(); toast(err.message); }); renderRated(); };
+  $('ps-like').onclick = rate('like');
+  $('ps-dis').onclick = rate('dislike');
+})();
+
 const SKIP_IN = 3; // seconds of an intro shown before it's skipped by itself
 let counting = null; // the intro (its start) being counted down to its skip
 // A tap anywhere on the video but the button stops the count: the intro plays, the button stays.
@@ -729,7 +1124,7 @@ function renderMarkers(t, d) {
   if (!touchWired) { touchWired = true; document.addEventListener('pointerdown', stopNextCount, true); document.addEventListener('keydown', () => { touchedAt = Date.now(); }, true); }
   if (!current || current.live || !d) { skip.hidden = true; counting = null; return; }
   const m = (current.markers || []).find(k => t >= k.start && t < k.end - 1);
-  if (nextCard && player && player.state !== 'ended') hideNextCard(); // (the card belongs to an episode that has ended: gone back into, it goes)
+  if (nextCard && !nextCard.yt && !nextCard.web && player && player.state !== 'ended') hideNextCard(); // (an episode's card belongs to its end: gone back into, it goes. YouTube's and X's come before the end: autoTick, webTick)
   // Skip intros (or credits) automatically, each its own choice in Settings → Playback, both off to begin
   // with: the button shows a ring that counts 3 s first. Tapping the button skips now; a tap anywhere else
   // stops the count (stopCount). Once each, so stopping it or seeking back into it stays put. Skipping the last
@@ -769,7 +1164,7 @@ const UP_FIRST = 3 * 60e3, UP_MOST = 30 * 60e3;
 async function maybeRaise() {
   const c = current, p = player;
   if (!c || !p || c.quality !== 'auto' || ofSpotify() || c.sk === 'multi' || p.state !== 'playing') return; // (a multi-view's stream has the one quality)
-  const steps = ladder(), i = steps.indexOf(c.level), now = Date.now();
+  const steps = autoLadder(), i = steps.indexOf(c.level), now = Date.now();
   if (i <= 0) return;
   if (!c.upAt) { c.upAt = now + UP_FIRST; return; }
   if (now < c.upAt) return;
@@ -788,7 +1183,7 @@ function onStall() {
   if (!current || current.quality !== 'auto' || ofSpotify() || current.sk === 'multi') return; // (a Spotify episode has one quality, and asking again would start it over; a multi-view's sheet, too)
   const now = Date.now();
   current.stalls = current.stalls.filter(t => now - t < 60000).concat(now);
-  const steps = ladder(), i = steps.indexOf(current.level);
+  const steps = autoLadder(), i = steps.indexOf(current.level);
   if (current.stalls.length >= 2 && i >= 0 && i < steps.length - 1) {
     const from = current.level;
     // (Lowered soon after being raised: the way up is tried less often from here, three times as long each time.)
@@ -802,20 +1197,46 @@ function onStall() {
   }
 }
 
-// Captions are on and nothing is chosen yet: the person's own language in full (a "Forced" track only
-// covers the foreign lines, SDH adds sound descriptions), then the source's own choice, then the first.
-function firstSub(subs) {
-  let mine = '';
-  try { mine = new Intl.DisplayNames(['en'], { type: 'language' }).of((navigator.language || 'en').split('-')[0]) || ''; } catch {}
-  const full = subs.filter(x => !/forced/i.test(x.label));
-  const own = full.filter(x => mine && x.label.startsWith(mine));
-  return own.find(x => !/sdh/i.test(x.label)) || own[0] || subs.find(x => x.default) || full[0] || subs[0];
+// ---- Which subtitles a video starts with (Settings → Playback → Subtitles: Show, Language) ----------------------------
+// Always: the person's language in full. Other languages: in full when the sound playing isn't in their language; when it
+// is, the track for the lines in another language (a "forced" one), if the title has one, else none. Off: none.
+// A track's language is its code from the server (`lang`: "eng", "en", "zh-Hans"), else the name its label starts with.
+// Chosen by hand from CC, a video keeps that choice, whatever its sound is changed to.
+const langCode = (c) => { try { const l = new Intl.Locale(Intl.getCanonicalLocales(String(c))[0]).language; return l && l !== 'und' ? l : ''; } catch { return ''; } };
+const langName = (c) => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(c) || ''; } catch { return ''; } };
+function langOf(t) {
+  if (!t) return '';
+  if (t.lang && langCode(t.lang)) return langCode(t.lang);
+  const name = String(t.label || '').split(/[·(]/)[0].trim().toLowerCase();
+  return SUB_LANGS.find(c => langName(c).toLowerCase() === name) || '';
+}
+const isForced = (s) => !!s.forced || /forced/i.test(s.label || '');
+const isSdh = (s) => /\bsdh\b|hearing|\bcc\b/i.test(s.label || '');
+function autoSub() {
+  const p = prefs(), subs = (current && current.tracks.subs) || [];
+  if (p.subMode === 'off' || !subs.length) return null;
+  const mine = subs.filter(s => langOf(s) === p.subLang), full = mine.filter(s => !isForced(s));
+  const whole = full.find(s => !isSdh(s)) || full[0] || null;
+  if (p.subMode === 'always') return whole || subs.find(s => s.default && !isForced(s)) || subs.find(s => !isForced(s)) || null;
+  const a = current.tracks.audio.find(x => x.id === current.audio) || current.tracks.audio.find(x => x.default) || (current.tracks.audio.length === 1 ? current.tracks.audio[0] : null);
+  const heard = langOf(a);
+  if (heard && heard !== p.subLang) return whole;
+  return mine.find(isForced) || null;
+}
+// The sound changed (CC not chosen by hand): its subtitles are chosen again for it.
+function subsAgain() {
+  if (!current || current.subByHand) return;
+  const s = autoSub(), now = current.sub == null ? null : String(current.sub);
+  if ((s ? String(s.id) : null) !== now) selectSub(s ? s.id : null);
 }
 // Subtitles inside the video file come a stretch at a time (SUB_WINDOW seconds, as server.js cuts them):
 // the stretch being watched, then the next shortly before it is needed. Other tracks come whole.
 const SUB_WINDOW = 900;
 // A title on a server a Plex friend shares: its subtitles come drawn into the picture by that Plex (server.js, `s`).
 const burnsSubs = () => !!current && !!(sources().find(x => x.id === current.sk) || {}).shared;
+// A subtitle drawn as pictures (a Blu-ray's): Plex draws it into the video too (lib/plex.js itemInfo `picture`).
+const pictureSub = (id) => !!current && id != null && !!(current.tracks.subs.find(s => String(s.id) === String(id)) || {}).picture;
+const subInVideo = (id) => burnsSubs() || pictureSub(id);
 async function fetchSubs(url, want, id, notice) {
   const slow = notice ? setTimeout(() => { if (current === want && current.sub === id) toast('Loading subtitles…'); }, 1500) : 0;
   let r = await fetch(url, { credentials: 'same-origin' }).finally(() => clearTimeout(slow));
@@ -847,13 +1268,16 @@ function subTick(t) {
   if (t > (k + 1) * SUB_WINDOW - 60 && !w.got.has(k + 1)) subWindow(k + 1);
 }
 async function selectSub(id, opening = false) {
+  const was = current.sub;
   current.sub = id;
   current.subWin = null;
   captions.clear();
   renderLabels();
   publishState();
-  // (A friend's shared server: its Plex draws the subtitle into the picture, so a change starts the stream again where it is.)
-  if (burnsSubs()) { if (!opening && player) player.reload(); return; }
+  // (A friend's shared server, or a subtitle drawn as pictures: Plex draws it into the video, so a change to or from one
+  // starts the stream again where it is.)
+  if (burnsSubs() || pictureSub(id)) { if (!opening && player) player.reload(); return; }
+  if (pictureSub(was) && !opening && player) player.reload(); // (from one drawn in: the video again without it)
   if (id == null) return;
   const want = current;
   try {
@@ -938,6 +1362,28 @@ export function setQuality(q) {
   current.level = current.quality === 'auto' ? fit(levelFor(net.kbps)) : Number(q);
   mark('l', current.level);
   current.stalls = [];
+  if (current.versions.length > 1 && current.version == null) { pickVersionAgain(); return; } // (Auto: another version may suit this quality better)
+  player.reload();
+  renderLabels();
+}
+// A title's version chosen in the player (`v`: an index, or 'auto'): kept for this title on this screen (core.js versionChoice),
+// and played from where it is. Its tracks are that file's, so the details are asked for again first.
+export function setVersion(v) {
+  if (!current || !player || !current.versions.length) return;
+  current.version = v === 'auto' ? null : Number(v);
+  versionChoice.set(current.sk, current.id, current.version);
+  pickVersionAgain();
+}
+async function pickVersionAgain() {
+  const was = current, sub = current.sub, audio = current.audio, at = current.versionAt;
+  const meta = await api(itemUrl()).catch(err => ({ error: err.message }));
+  if (current !== was || !player) return;
+  if (meta.error) { toast(meta.error); return; }
+  takeTracks(meta);
+  if (current.versionAt === at && audio != null && current.tracks.audio.some(a => a.id === audio)) current.audio = audio; // (the same file: the person's audio kept)
+  if (sub != null && !current.tracks.subs.some(x => String(x.id) === String(sub))) selectSub(null); // (that file has no such track)
+  subsAgain(); // (another file: its own tracks)
+  current.stalls = [];
   player.reload();
   renderLabels();
 }
@@ -945,11 +1391,12 @@ export function setAudio(id) {
   if (!current || !player || !current.tracks.audio.some(a => a.id === id)) return;
   current.audio = id;
   player.reload();
+  subsAgain();
 }
 export function setSub(id) {
   if (!current) return;
   const sub = id == null ? null : current.tracks.subs.find(s => String(s.id) === String(id));
-  pref.set('captions', !!sub);
+  current.subByHand = true; // (this video only: Settings → Playback → Subtitles chooses for the next)
   selectSub(sub ? sub.id : null);
 }
 // A service played on the server (Netflix, Disney+, Prime Video, …): its own subtitles and audio languages, read off its
@@ -958,7 +1405,7 @@ function loadSvcCc() {
   const want = current;
   if (want.ccAsking) return;
   want.ccAsking = true;
-  const done = (c) => { want.ccAsking = false; if (current !== want) return; current.svcCc = c; current.ccAt = Date.now(); renderLabels(); if (!$('p-menu').hidden && $('p-menu').dataset.kind === 'cc') openMenu('cc'); };
+  const done = (c) => { want.ccAsking = false; if (current !== want) return; current.svcCc = c; current.ccAt = Date.now(); renderLabels(); renderLive(); if (!$('p-menu').hidden && /^(cc|au)$/.test($('p-menu').dataset.kind)) openMenu($('p-menu').dataset.kind); };
   api(`${svcApi(want.sk)}/subs?id=${enc(want.id)}`, { timeout: 45000 }).then(done, (err) => done({ subs: [], audio: [], off: true, error: err.message }));
 }
 async function chooseSvcCc(kind, track) {
@@ -982,14 +1429,15 @@ function openMenu(kind) {
   const m = $('p-menu');
   const item = (on, label, attrs, note = '') => `<button role="menuitemradio" aria-checked="${on}" class="mi${on ? ' on' : ''}" ${attrs}><span>${esc(label)}</span>${note ? `<span class="note">${esc(note)}</span>` : ''}</button>`;
   if (kind === 'q') {
-    m.innerHTML = `<div class="mh">Quality</div>` + [['auto', 'Auto', current.quality === 'auto' ? `${(player && player.height) || current.level}p now` : '']]
-      .concat(ladder().map(l => [String(l), `${l}p`, ''])).map(([v, l, note]) => item(current.quality === v, l, `data-q="${v}"`, note)).join('');
+    m.innerHTML = `<div class="mh">Quality</div>` + [['auto', 'Auto', current.quality === 'auto' ? `${nowHeight() || current.level}p now` : '']]
+      .concat(ladder().map(l => [String(l), `${l}p`, ''])).map(([v, l, note]) => item(current.quality === v, l, `data-q="${v}"`, note)).join('')
+      + (current.versions.length > 1 ? `<div class="mh">Version</div>${item(current.version == null, 'Auto', 'data-ver="auto"', (current.versions[current.autoVersion] || {}).label || '')}${current.versions.map(x => item(current.version === x.id, x.label, `data-ver="${x.id}"`)).join('')}` : '');
   } else if (kind === 'rear') {
     // Everyone following this screen, however it joined, in one list: its initial ringed in its level's colour, its name and
     // how it joined, Stop (a following screen: on its own until this title ends) or Remove (a watch-along device: it needs a
     // new code), and its level (Watch, Control or Choose, however it joined), with a line under it as it is set saying what
     // that level allows (util.js rowSay). A device that is both is one row (util.js followerRows).
-    m.innerHTML = `<div class="mh">Following</div>${followerRows(following, watchers).map(r => {
+    m.innerHTML = `<div class="mh">Joined</div>${followerRows(following, watchers).map(r => {
       const off = rowOff(r);
       const how = r.screen && r.device ? 'Signed in · watch along' : r.screen ? `Signed in · ${r.screen.near ? 'this network' : 'another network'}` : 'Watch along · code';
       const act = r.screen && !r.screen.off ? `<button class="btn-s" type="button" data-rstop="${esc(r.screen.id)}">Stop</button>` : r.device ? `<button class="btn-s" type="button" data-wremove="${esc(r.device.id)}">Remove</button>` : '';
@@ -1000,6 +1448,10 @@ function openMenu(kind) {
   } else if (kind === 'watch') {
     // Watching along (lib/watch.js): each device, to remove.
     m.innerHTML = `<div class="mh">Watching along</div>${watchers.map(w => `<button class="mi" data-wremove="${esc(w.id)}"><span>Remove ${esc(w.name)}</span></button>`).join('')}`;
+  } else if (kind === 'au') {
+    // Audio: the title's sound tracks (a service played on the server: its own player's), each by its full name.
+    const c = inBrowser(current.sk) ? current.svcCc : null;
+    m.innerHTML = '<div class="mh">Audio</div>' + (c ? c.audio.map(t => item(t.on, t.label, `data-saud="${esc(t.id)}"`)) : current.tracks.audio.map((t, i) => item(current.audio === t.id || (current.audio == null && !i), t.label, `data-audio="${esc(t.id)}"`))).join('');
   } else if (kind === 'sp') {
     m.innerHTML = `<div class="mh">Speed</div>` + speeds().map(v => item(speedIs() === v, v === 1 ? 'Normal' : `${v}×`, `data-speed="${v}"`)).join('');
   } else if (inBrowser(current.sk)) {
@@ -1007,13 +1459,11 @@ function openMenu(kind) {
     if (c && !c.subs.length && !c.audio.length && Date.now() - (current.ccAt || 0) > 3000) loadSvcCc(); // (nothing found last time: asked again on a later tap)
     if (!c) { m.innerHTML = `<div class="mh">Subtitles</div><div class="mi-note">Asking ${esc(name)}’s player…</div>`; loadSvcCc(); }
     else m.innerHTML = `<div class="mh">Subtitles</div>${item(c.off, 'Off', 'data-ssub="off"')}${c.subs.map(s => item(s.on, s.label, `data-ssub="${esc(s.id)}"`)).join('')}
-      ${c.subs.length ? '' : `<div class="mi-note">${esc(c.error || `${name}’s player didn’t offer any here`)}</div>`}
-      ${c.audio.length > 1 ? `<div class="mh">Audio</div>${c.audio.map(a => item(a.on, a.label, `data-saud="${esc(a.id)}"`)).join('')}` : ''}`;
+      ${c.subs.length ? '' : `<div class="mi-note">${esc(c.error || `${name}’s player didn’t offer any here`)}</div>`}`;
   } else {
     const t = current.tracks;
     m.innerHTML = `<div class="mh">Subtitles</div>${item(current.sub == null, 'Off', 'data-sub=""')}${t.subs.map(s => item(current.sub === s.id, s.label, `data-sub="${esc(s.id)}"`)).join('')}
-      ${t.subs.length ? '' : `<div class="mi-note">${current.live && !current.relay ? 'No subtitles on this channel' : 'No subtitles for this title'}</div>`}
-      ${t.audio.length > 1 ? `<div class="mh">Audio</div>${t.audio.map(a => item(current.audio === a.id, a.label, `data-audio="${esc(a.id)}"`)).join('')}` : ''}`;
+      ${t.subs.length ? '' : `<div class="mi-note">${current.live && !current.relay ? 'No subtitles on this channel' : 'No subtitles for this title'}</div>`}`;
   }
   m.insertAdjacentHTML('afterbegin', '<div class="m-grab" aria-hidden="true"></div>'); // (an upright phone's sheet handle: style.css)
   m.dataset.kind = kind;
@@ -1021,6 +1471,7 @@ function openMenu(kind) {
   $('p-q').setAttribute('aria-expanded', String(kind === 'q'));
   $('p-speed').setAttribute('aria-expanded', String(kind === 'sp'));
   $('p-cc').setAttribute('aria-expanded', String(kind === 'cc'));
+  $('p-au').setAttribute('aria-expanded', String(kind === 'au'));
   $('p-rear').setAttribute('aria-expanded', String(kind === 'rear'));
   showControls(true);
 }
@@ -1048,6 +1499,7 @@ function closeMenu() {
   $('p-q').setAttribute('aria-expanded', 'false');
   $('p-speed').setAttribute('aria-expanded', 'false');
   $('p-cc').setAttribute('aria-expanded', 'false');
+  $('p-au').setAttribute('aria-expanded', 'false');
   $('p-rear').setAttribute('aria-expanded', 'false');
 }
 
@@ -1062,12 +1514,39 @@ const V_STOP = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stro
 // The small player sits in a corner, and can be dragged or flicked to another: it lands in
 // the corner it was heading for, and stays there next time.
 const CORNERS = ['br', 'bl', 'tr', 'tl'];
-function pipCorner(c) { const m = $('mini'); for (const x of CORNERS) m.classList.toggle(`pip-${x}`, x === c); if (!c) { m.style.transform = ''; m.style.width = ''; } }
+function pipCorner(c) { const m = $('mini'); for (const x of CORNERS) m.classList.toggle(`pip-${x}`, x === c); if (!c) { m.style.transform = ''; m.style.width = ''; m.style.transformOrigin = ''; } }
 // As wide as asked, within what the window allows (the picture and the strip under it must fit above the bar at the bottom).
 const pipWidth = (w) => Math.round(Math.max(300, Math.min(Number(w) || 460, innerWidth - 48, (innerHeight - 290) * 16 / 9)));
 let pipDrag = null, pipDragged = 0, pipSize = null;
+// Dragged to the Stop target at the foot (as a multi-view's tile is to Remove): the video pauses and the card goes, with
+// a moment to undo it; after that it is stopped, as by its X. (Over the target means the finger, not where a flick was
+// heading: going from one bottom corner to the other passes over it.)
+const UNDO_MS = 6000, ARM_PX = 60;
+let pipUndo = null;
+function overPipBin(e) { const r = $('pip-bin').getBoundingClientRect(); return e.clientX >= r.left - 24 && e.clientX <= r.right + 24 && e.clientY >= r.top - 24 && e.clientY <= r.bottom + 24; }
+function pipToggle() { if (current.sk === 'multi') multiCommand({ type: 'toggle' }); else if (player.state === 'paused') player.play(); else player.pause(); }
+function pipStop() {
+  const c = current, was = player.state !== 'paused';
+  if (was) pipToggle();
+  $('mini').classList.add('gone');
+  $('pip-undo-t').textContent = `${c.title || 'Video'} stopped`;
+  $('pip-undo').classList.add('on');
+  pipUndo = { c, was, timer: setTimeout(() => { if (current === c) closePlayer(); else pipUndoOff(); }, UNDO_MS) };
+}
+function pipUndoOff() { if (pipUndo) clearTimeout(pipUndo.timer); pipUndo = null; $('pip-undo').classList.remove('on'); $('mini').classList.remove('gone'); }
+function pipBack() {
+  const u = pipUndo;
+  if (!u || current !== u.c || !player) return pipUndoOff();
+  pipUndoOff();
+  const m = $('mini');
+  m.classList.add('settling'); m.style.transform = ''; // (from the target back to its corner)
+  setTimeout(() => { m.classList.remove('settling'); m.style.transformOrigin = ''; }, 320);
+  if (u.was) { unlockAudio(); pipToggle(); }
+}
 function wirePip() {
   const m = $('mini');
+  $('pip-bin').innerHTML = `${ICONS.trash}<span>Stop</span>`;
+  $('pip-undo-b').addEventListener('click', (e) => { e.stopPropagation(); pipBack(); });
   m.addEventListener('pointerdown', (e) => {
     if (!m.classList.contains('pip') || e.target.closest('.mini-ctl')) return;
     // The arc at the card's inner corner: dragging it sizes the card, the docked corner staying put.
@@ -1087,12 +1566,17 @@ function wirePip() {
     const d = pipDrag;
     if (!d || e.pointerId !== d.id) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
-    if (!d.on) { if (Math.hypot(dx, dy) < 10) return; d.on = true; m.classList.remove('settling'); m.classList.add('dragging'); }
+    if (!d.on) { if (Math.hypot(dx, dy) < 10) return; d.on = true; m.classList.remove('settling'); m.classList.add('dragging'); $('pip-bin').classList.add('on');
+      const r = m.getBoundingClientRect(); m.style.transformOrigin = `${d.x - r.left}px ${d.y - r.top}px`; } // (it shrinks toward the finger, and stays under it)
     e.preventDefault();
     const now = performance.now(), dt = Math.max(1, now - d.lt);
     d.vx = d.vx * 0.6 + ((e.clientX - d.lx) / dt) * 0.4; d.vy = d.vy * 0.6 + ((e.clientY - d.ly) / dt) * 0.4; // px a millisecond, smoothed
     d.lx = e.clientX; d.ly = e.clientY; d.lt = now;
     m.style.transform = `translate(${dx}px, ${dy}px)`;
+    const over = overPipBin(e);
+    if (!over || Math.hypot(dx, dy) >= ARM_PX) d.armed = true;
+    d.hot = !!d.armed && over;
+    m.classList.toggle('hot', d.hot); $('pip-bin').classList.toggle('hot', d.hot);
   });
   const drop = (e) => {
     if (pipSize && (!e || e.pointerId === pipSize.id)) { pipSize = null; pipDragged = Date.now(); m.classList.remove('sizing'); pref.set('pipWidth', Math.round(m.getBoundingClientRect().width)); return; }
@@ -1101,11 +1585,14 @@ function wirePip() {
     pipDrag = null;
     if (!d.on) return;
     pipDragged = Date.now(); // (the tap that ends a drag doesn't open the viewer)
+    $('pip-bin').classList.remove('on', 'hot'); m.classList.remove('hot');
+    if (d.hot && e && e.type === 'pointerup' && current && player) { m.classList.remove('dragging'); return pipStop(); } // (let go over the target: it stays where it was let go, and goes)
     const was = m.getBoundingClientRect();
     // Where it was heading: its middle, carried on a little by the flick.
     const cx = was.left + was.width / 2 + d.vx * 220, cy = was.top + was.height / 2 + d.vy * 220;
     const c = (cy < innerHeight / 2 ? 't' : 'b') + (cx < innerWidth / 2 ? 'l' : 'r');
     pipCorner(c); pref.set('pipCorner', c);
+    m.style.transformOrigin = '';
     m.style.transform = '';
     const now = m.getBoundingClientRect();
     m.style.transform = `translate(${was.left - now.left}px, ${was.top - now.top}px)`;
@@ -1160,7 +1647,7 @@ function wireMiniSeek(m) {
     swallow = Date.now(); // (the click that ends a seek opens nothing)
     if (sub) sub.textContent = was;
     const d = dur();
-    if (go && d) player.seek(Math.min(h.pct * d, Math.max(0, d - 1)));
+    if (go && d) player.seek(Math.min(h.pct * d, Math.max(0, d - 1)) - webShift); // (the bar is their clock: webShift)
     renderTime();
   };
   s.addEventListener('pointerdown', (e) => {
@@ -1229,6 +1716,7 @@ function renderVmini() {
 // is put away here and now, not when the page behind has finished changing.
 function goPip(from) {
   if (!current || !player) return;
+  closeMore(true);
   current.pipWanted = true;
   if (!minimizePlayer()) return;
   const m = $('mini');
@@ -1313,8 +1801,11 @@ function reportHealth(done = true) {
     sid: current.sid, done, title: current.title || '', sub: current.about ?? current.subtitle ?? '', tl: current.tl, build: myBuild() } }).catch(() => {});
 }
 export function closePlayer(silent, nextSk = '') {
+  if (shortsOn) renderShorts(false); // (a Short's own look goes with it: renderShorts)
   if (scrub != null) { scrub = null; scrubOver = true; seeking = false; $('p-bubble').hidden = true; }
   endMiniSeek(); // (held on the small player's line as it went: the next film's time and bar aren't held still)
+  pipUndoOff();
+  if (dtap) dtap.reset(); // (a double tap's count under way isn't made on the next title)
   const m = $('mini');
   if (m.classList.contains('vmini')) { m.classList.remove('vmini', 'pip'); pipCorner(''); m.hidden = true; m.innerHTML = ''; }
   $('p-pic').hidden = true; $('p-poster').hidden = true;
@@ -1334,6 +1825,10 @@ export function closePlayer(silent, nextSk = '') {
   hideNextCard();
   $('p-skip').hidden = true;
   $('p-seek').classList.remove('prog'); pgShown = null; progAsked = 0; $('p-seek').disabled = false;
+  moreFor(null);
+  // (nothing of its time is left for the next one: its bar, times and the small player's line start empty until that one's own come)
+  $('p-seek').value = '0'; setPct($('p-seek'), 0); $('p-time').textContent = ''; $('p-dur').textContent = ''; $('p-bubble').hidden = true;
+  if ($('mini-prog')) $('mini-prog').style.width = '0%';
   $('p-now').textContent = ''; $('p-later').hidden = true;
   $('p-golive').textContent = 'LIVE'; $('p-golive').classList.remove('behind');
   ring = null;
@@ -1364,11 +1859,23 @@ export function scrubBy(part) {
   s.value = String(Math.round(scrub * 1000)); s.dispatchEvent(new Event('input'));
 }
 export function scrubEnd() { scrubOver = false; if (scrub == null) return; scrub = null; if (player && current) $('p-seek').dispatchEvent(new Event('change')); }
+let dtap = null;
 export function wirePlayer() {
   const p = () => player;
   $('p-play').onclick = (e) => { e.stopPropagation(); unlockAudio(); if (!p()) return; const first = p().state === 'ended' && listAgain(); if (first) return openListed(first); p().state === 'playing' ? p().pause() : p().play(); };
   // Skips add up (util.js): tap +30 three times, one jump of +90 s.
-  const skip = skipTally((d) => { if (p()) p().seek(p().currentTime + d); });
+  const skipBy = (d) => { if (p()) p().seek(p().currentTime + d); };
+  const skip = skipTally(skipBy);
+  // A double tap on the picture's left or right third, 10 s a tap (dtap.js): wherever the skip buttons are, so not a live
+  // channel at its live edge, nor a multi-view (whose tiles take taps of their own), nor with a menu or More videos open.
+  dtap = wireDoubleTap($('player'), {
+    pic: () => $('screen'),
+    can: () => !!current && !!p() && current.sk !== 'multi' && !current.mini && there($('p-rew')) && $('p-menu').hidden && !moreOpen(),
+    shown: () => !$('controls').classList.contains('hide'),
+    show: (on) => { if (on) showControls(); else hideControls(); },
+    go: skipBy,
+    at: () => current && p() && !current.live && p().duration ? { t: p().currentTime, d: p().duration } : null,
+  });
   $('p-rew').onclick = (e) => { e.stopPropagation(); if (p()) { skip(e.currentTarget, -10); showControls(); } };
   $('p-fwd').onclick = (e) => { e.stopPropagation(); if (p()) { skip(e.currentTarget, 30); showControls(); } };
   // X stops what's playing and goes Home (not Back).
@@ -1378,6 +1885,7 @@ export function wirePlayer() {
   // Picture in picture: the video carries on in a small player while the rest of TesFlix is used.
   $('p-pip').onclick = (e) => { e.stopPropagation(); goPip($('player').getBoundingClientRect()); };
   // Repeat: the playlist starts again after its last video.
+  $('p-auto').onclick = (e) => { e.stopPropagation(); setAuto(!(current && current.ytAuto)); showControls(); };
   $('p-rep').onclick = (e) => { e.stopPropagation(); setListRepeat(!listRepeat()); renderNext(); publishState(); showControls(); };
   // Multi-view: what plays goes small, and Play anywhere adds a tile to it (public/mvadd.js).
   $('p-mv').onclick = (e) => { e.stopPropagation(); startAdding(); };
@@ -1403,13 +1911,15 @@ export function wirePlayer() {
   pl.addEventListener('pointerdown', (e) => {
     sw = null;
     if (!current || !player || current.mini || !e.isPrimary) return;
-    if (e.target.closest('button, input, a, .menu, .vbright, .seek-wrap, .p-tools, .transport, .perror, .p-upnext, .sc-strip')) return;
+    if (e.target.closest('button, input, a, .menu, .vbright, .seek-wrap, .p-tools, .transport, .perror, .p-upnext, .sc-strip, .ms')) return; // (.ms: More like this, which a swipe down puts away)
     if (onPhone() && e.target.closest('.p-under')) return; // (an upright phone's controls and episodes scroll under the picture: a drag there is theirs)
     sw = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, dy: 0 };
   });
   window.addEventListener('pointermove', (e) => {
     if (!sw || e.pointerId !== sw.id) return;
     const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    // (A swipe up, on a YouTube video: More like this rises, as its button raises it. public/morelike.js)
+    if (!sw.on && dy < -14 && Math.abs(dx) < -dy && moreReady()) { if (dy < -40) { sw = null; swiped = Date.now(); openMore(); } return; }
     if (!sw.on) { if (dy < 14 || Math.abs(dx) > dy) { if (Math.abs(dx) > 30 || dy < -20) sw = null; return; } sw.on = true; pl.classList.add('swiping'); }
     sw.dy = Math.max(0, dy);
     // The picture follows the finger down and shrinks towards the corner it is going to.
@@ -1434,6 +1944,9 @@ export function wirePlayer() {
   pl.addEventListener('click', (e) => { if (Date.now() - swiped < 400) { e.stopPropagation(); e.preventDefault(); } }, true); // (the tap that ends a swipe isn't a tap on the picture)
   // Music starting takes the mini bar over.
   music.beforePlay = () => { if (current && current.mini) closePlayer(); musicStarts(); };
+  // More like this (public/morelike.js): a video chosen from it plays in this one's place; the controls step aside while it is up.
+  initMore({ play: (v) => openPick(v), opened: () => { clearTimeout(hideTimer); closeMenu(); }, closed: () => showControls() });
+  $('p-more').onclick = (e) => { e.stopPropagation(); openMore(); };
   $('p-stats-btn').onclick = (e) => { e.stopPropagation(); $('p-stats').hidden = !$('p-stats').hidden; renderTime(); };
   try { localStorage.removeItem('tesflix.mixdown'); } catch {} // (a choice kept on this screen on 2026-12-15 only, read no longer)
   const toggleMenu = (kind) => (e) => {
@@ -1444,6 +1957,7 @@ export function wirePlayer() {
   $('p-q').onclick = toggleMenu('q');
   $('p-speed').onclick = toggleMenu('sp');
   $('p-cc').onclick = toggleMenu('cc');
+  $('p-au').onclick = toggleMenu('au');
   $('p-fav').onclick = (e) => { e.stopPropagation(); if (current) setFav(!current.fav); };
   $('p-fs').onclick = (e) => { e.stopPropagation(); goFullscreen(); };
   $('fs-btn').onclick = () => goFullscreen();
@@ -1467,6 +1981,7 @@ export function wirePlayer() {
     if (b.dataset.rstop) { api('/api/car/followers/stop', { body: { car: carId, id: b.dataset.rstop } }).catch(() => {}); closeMenu(); return; }
     if (b.dataset.speed !== undefined) setSpeed(b.dataset.speed);
     else if (b.dataset.q !== undefined) setQuality(b.dataset.q);
+    else if (b.dataset.ver !== undefined) setVersion(b.dataset.ver);
     else if (b.dataset.audio !== undefined) setAudio(Number(b.dataset.audio));
     else if (b.dataset.sub !== undefined) setSub(b.dataset.sub === '' ? null : b.dataset.sub);
     else if (b.dataset.ssub !== undefined) chooseSvcCc('subs', b.dataset.ssub);
@@ -1579,7 +2094,7 @@ export function wirePlayer() {
     seeking = false; endSeek();
     const back = liveBack();
     if (back) p().seekBehind(behindAt(back, seek.value));
-    else if (p() && p().duration) p().seek(seek.value / 1000 * p().duration);
+    else if (p() && p().duration) p().seek(seek.value / 1000 * p().duration - (p() === player ? webShift : 0)); // (the bar is their clock: webShift)
     showControls();
   };
   for (const ev of ['pointerup', 'pointercancel', 'blur']) seek.addEventListener(ev, endSeek);
@@ -1623,6 +2138,7 @@ export function setWatchNotice(list) {
 let following = [];
 export function setRear(d) {
   following = (d && Array.isArray(d.list)) ? d.list : [];
+  plainForFollowers();
   drawRear();
   document.dispatchEvent(new Event('tf-followers')); // (the info (i) button names them: public/info.js)
 }
@@ -1636,7 +2152,7 @@ function drawRear() {
   b.hidden = !rows.length;
   const html = `<span class="flw">${rows.slice(0, 4).map(r => ringedInitial(r.name, rowLevel(r), rowOff(r))).join('')}</span>${rows.length > 1 ? `<span class="rear-l">${rows.length}</span>` : ''}`;
   if (b.innerHTML !== html) b.innerHTML = html;
-  b.setAttribute('aria-label', `Following: ${rows.map(r => r.name).join(', ')}`);
+  b.setAttribute('aria-label', `Joined: ${rows.map(r => r.name).join(', ')}`);
   if (!$('p-menu').hidden && $('p-menu').dataset.kind === 'rear') { if (rows.length) openMenu('rear'); else closeMenu(); }
 }
 // A follower chose what plays (at "choose": a following screen, or a device by code from its Browse): as it starts, the main

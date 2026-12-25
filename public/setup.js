@@ -4,7 +4,7 @@ import { applyBrand } from './brand.js';
 import { $, esc, enc } from './util.js';
 import { isRear } from './phones.js';
 import { goTo, routeNow } from './util.js';
-import { backdrop, boot, chrome, lastArt, retryBtn, route } from './app.js';
+import { HELD, backdrop, boot, chrome, retryBtn, route } from './app.js';
 import { allSections, api, forgetHome, pref, reloadSession, session, signedOutBy, sourceName, sources, toast, view } from './core.js';
 import { BRAND, ICONS } from './icons.js';
 import { showHome } from './home.js';
@@ -51,7 +51,7 @@ const providers = () => `<ul class="sc-provs" aria-label="You can add">
 
 // The page around a setup card. opts: step (0-2), close (href), back (href), foot (html), wide (card has a QR)
 export function setupPage(inner, opts = {}) {
-  backdrop(lastArt);
+  backdrop(HELD);
   const top = opts.close ? `<a class="glass-btn sc-close" href="${opts.close}" aria-label="Close">${CLOSE_SVG}</a>` : opts.back ? `<a class="glass-btn sc-back" href="${opts.back}" aria-label="Back">${BACK_SVG}</a>` : '';
   view.innerHTML = `<div class="setup">
     <div class="ob-glow" aria-hidden="true"></div>
@@ -177,7 +177,7 @@ export async function pairInto(done, kind) {
   const p = await api(kind === 'spotify' ? '/api/spotify/pair' : kind === 'psnme' ? '/api/ps/pair' : '/api/pair', { body: kind ? { for: kind } : {} });
   if (!$('pair-qr')) return;
   $('pair-qr').innerHTML = `<div class="qr">${p.qr}</div>`;
-  $('setup-foot').innerHTML = noCamera(`${p.host}/${kind === 'psn' || kind === 'psnme' ? 'psn.html' : kind === 'spotify' ? 'spotify.html' : kind === 'tv' ? 'tv' : 'connect.html'}`, p.pretty);
+  $('setup-foot').innerHTML = noCamera(`${p.host}/${kind === 'psn' || kind === 'psnme' ? 'psn.html' : kind === 'spotify' ? 'spotify.html' : kind === 'tv' || kind === 'stremio' ? kind : 'connect.html'}`, p.pretty);
   const started = Date.now();
   const poll = async () => {
     if (!$('pair-qr')) return;
@@ -197,6 +197,7 @@ async function sourceAdded(name, where) {
   toast(`${name || 'Source'} added`);
   await reloadSession();
   if (where === 'tv') return goTo('#/tv/My%20streams'); // (a stream link is a channel: straight to it, in its group)
+  if (where === 'stremio') return goTo('#/stremio');
   if (routeNow() === '#/' || routeNow() === '') route(); else goTo('#/');
 }
 
@@ -236,19 +237,20 @@ async function skipSetup() {
   } catch (err) { toast(err.message); }
 }
 
-// what: 'tv' when asked for from Live TV (the phone then opens on its form: a login, a playlist or a stream link).
+// what: 'tv' when asked for from Live TV (the phone then opens on its form: a login, a playlist or a stream link), 'stremio'
+// for a Stremio add-on by its link.
 export async function showAdd(what) {
   await allSections().catch(() => {});
   chrome(false);
-  const tv = what === 'tv';
-  setupPage(tv ? `<div class="sc-qr" id="pair-qr"><div class="qr qr-wait"></div></div>
+  const one = { tv: ['iptv', BRAND.iptv, 'Add Live TV', 'Scan with your phone.'], stremio: ['kind-stremio', BRAND.stremio, 'Add a Stremio add‑on', 'Scan with your phone and paste its manifest link.'] }[what];
+  setupPage(one ? `<div class="sc-qr" id="pair-qr"><div class="qr qr-wait"></div></div>
     <div class="sc-body">
-      <span class="ob-ico iptv big">${BRAND.iptv}</span>
-      <h1>Add Live TV</h1>
-      <p class="sc-lede">Scan with your phone.</p>
+      <span class="ob-ico ${one[0]} big">${one[1]}</span>
+      <h1>${one[2]}</h1>
+      <p class="sc-lede">${one[3]}</p>
       ${waitLine('Waiting for your phone…', 'pair-state')}
-    </div>` : pairBody('Add a source', '<a class="btn ghost" href="#/add/plex">Link Plex on this screen</a>'), { close: hasMedia() ? '#/settings/sources' : '#/' });
-  await pairInto(sourceAdded, tv ? 'tv' : undefined);
+    </div>` : pairBody('Add a source', '<a class="btn ghost" href="#/add/plex">Link Plex on this screen</a>'), { close: what === 'stremio' && sources().some(x => x.kind === 'stremio') ? '#/settings/source/stremio' : hasMedia() || what === 'stremio' ? '#/settings/sources' : '#/' });
+  await pairInto(sourceAdded, one ? what : undefined);
 }
 
 // Spotify: each person signs in to their own account, on their phone.
@@ -307,7 +309,7 @@ export async function showPlexLink() {
 
 export async function showLibraries(sk, onboarding) {
   chrome(!onboarding, 'settings');
-  backdrop(lastArt);
+  backdrop(HELD);
   view.innerHTML = `<div class="settings"><div class="set-main"><div class="group">${'<div class="set-row who"><span class="grow"><span class="sk sk-line"></span></span></div>'.repeat(4)}</div></div></div>`;
   const r = await api(`/api/sources/${sk}/libraries`);
   if (onboarding && !r.libraries.length) {
@@ -320,18 +322,34 @@ export async function showLibraries(sk, onboarding) {
   const tile = src.kind === 'plex' ? ['plex', BRAND.plex] : src.kind === 'jellyfin' ? ['jf', BRAND.jellyfin] : ['iptv', BRAND.iptv];
   const icon = (t) => t === 'show' ? ICONS.show : t === 'music' ? MUSIC_ICON : ICONS.movie;
   view.innerHTML = `<div class="${onboarding ? 'setup libs-setup' : 'libs-page'}">
-    ${onboarding ? `<div class="ob-glow" aria-hidden="true"></div>${stepBar(2)}` : ''}
+    ${onboarding ? `<div class="ob-glow" aria-hidden="true"></div>${stepBar(2)}` : `<a class="set-back" href="#/settings/sources">${BACK_SVG}Sources</a>`}
     <div class="libs-head fade-in"><h1>Choose what to show</h1><p class="libs-src"><span class="ob-ico ${tile[0]} sm">${tile[1]}</span>${esc(sourceName(sk))}</p></div>
     <form class="lib-card glass fade-in" id="libs">
       ${r.libraries.map(l => `<label class="lib-row"><span class="lib-ico">${icon(l.type)}</span>
         <span class="lib-name"><b>${esc(l.title)}</b><span>${l.type === 'show' ? 'TV shows' : l.type === 'music' ? 'Music' : 'Movies'}</span></span>
         <input type="checkbox" class="switch" value="${esc(l.key)}" ${onboarding || l.hidden ? '' : 'checked'}></label>`).join('')}
-      <button class="btn block" id="libs-save" type="submit" disabled>Pick at least one</button>
-      ${onboarding ? '' : '<a class="btn ghost block" href="#/settings/sources">Cancel</a>'}
+      ${onboarding ? '<button class="btn block" id="libs-save" type="submit" disabled>Pick at least one</button>' : ''}
     </form>
     <p class="libs-cap">${src.shared ? `${src.from ? `Shared by ${esc(src.from)}. ` : ''}Only libraries turned on show, under Shared with you. New ones start hidden.` : 'Only ticked libraries show. New ones start hidden.'}</p>
   </div>`;
   const boxes = [...view.querySelectorAll('#libs input[type=checkbox]')];
+  const shown = () => boxes.filter(b => b.checked).map(b => b.value);
+  // From Settings each switch is saved as it is turned (setting up, the button moves on). The last library can't be turned
+  // off: something has to show (a friend's shared server may show none).
+  if (!onboarding) {
+    let saving = Promise.resolve();
+    boxes.forEach(b => {
+      b.onchange = () => {
+        if (!shown().length && !src.shared) { b.checked = true; toast('Keep at least one library'); return; }
+        const want = shown();
+        saving = saving.then(async () => {
+          try { forgetHome(); await api(`/api/sources/${sk}/libraries`, { body: { shown: want } }); await reloadSession(); }
+          catch (err) { toast(err.message); }
+        });
+      };
+    });
+    return;
+  }
   const update = () => {
     const n = boxes.filter(b => b.checked).length;
     $('libs-save').disabled = !n && !src.shared; // (a friend's server may have none shown)
@@ -342,9 +360,9 @@ export async function showLibraries(sk, onboarding) {
   $('libs').onsubmit = async (e) => {
     e.preventDefault();
     try {
-      forgetHome(); await api(`/api/sources/${sk}/libraries`, { body: { shown: boxes.filter(b => b.checked).map(b => b.value) } });
+      forgetHome(); await api(`/api/sources/${sk}/libraries`, { body: { shown: shown() } });
       await reloadSession();
-      if (onboarding) { goTo('#/'); route(); } else goTo('#/settings/sources');
+      goTo('#/'); route();
     } catch (err) { toast(err.message); }
   };
 }

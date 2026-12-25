@@ -95,6 +95,23 @@ ok(pv.status === 200 && mockSeen.audioPicks.at(-1).subtitleStreamID === '0', '�
 await pv.body.cancel();
 pv = await owner.req('GET', '/api/stream/plex-sharedsam01x/101?t=0&s=999', null);
 ok(pv.status === 502 && pv.body.code === 'PLEX_REFUSED', '…a conversion its Plex refuses is said to be refused, nothing else tried');
+// The owner's own server: a subtitle drawn as pictures (a Blu-ray's) is listed when it has no text twin, and drawn into the
+// video by Plex as it converts it; text subtitles still come apart, and the file plays as it is without one.
+{
+  const film = (await owner.req('GET', '/api/src/plex/item/101')).body || {};
+  const subs = (film.tracks || {}).subs || [];
+  ok(subs.map(x => `${x.id}${x.picture ? 'p' : ''}${x.forced ? 'f' : ''}`).join() === '701,703pf', 'picture subtitles: listed after the text ones, marked, and one with a text twin left out');
+  const before = (await seenOf()).transcodes.length;
+  let v = await owner.req('GET', '/api/stream/plex/101?t=0&s=703', null, true);
+  let seen = await seenOf();
+  const t = seen.transcodes.at(-1) || {};
+  ok(v.status === 200 && v.headers.get('x-video') === 'transcode:plex' && seen.transcodes.length === before + 1 && t.subtitles === 'burn' && t.subtitleStreamID === '703', '…one chosen: the owner\'s Plex converts the film with it drawn in');
+  await v.body.cancel();
+  v = await owner.req('GET', '/api/stream/plex/101?t=0', null, true);
+  seen = await seenOf();
+  ok(v.status === 200 && v.headers.get('x-video') === 'copy' && seen.transcodes.length === before + 1 && seen.audioPicks.at(-1).subtitleStreamID === '0', '…turned off: the file as it is again, and the subtitle put back to none on the server');
+  await v.body.cancel();
+}
 // Its subtitles are the main screen's, in the picture: never fetched alone (a following screen's or a device's own pick
 // can't be delivered), and the screen's report says so to those that copy its picture (lib/remote.js `inPicture`).
 {
@@ -210,6 +227,22 @@ ok(/\/api\/src\/plex-friendown01x\/img/.test((h.body.continue[0] || {}).thumb ||
   const g = (await car.req('GET', `/api/src/${mine.id}/live/groups`)).body;
   ok(g.groups.map(x => x.name).join() === 'News,Sports' && (await car.req('GET', `/api/src/${mine.id}/live/channels?group=News`)).body.channels[0].name === 'Friend News', 'Jamie’s channels load');
   ok((await owner.req('GET', `/api/src/${mine.id}/live/groups`)).status === 404 && (await owner.req('POST', `/api/sources/${mine.id}/remove`, {})).status === 404, 'the owner can’t open or remove Jamie’s');
+  // A Stremio add-on by its link: each person's own too, with a code that adds nothing else.
+  {
+    let a = (await car.req('POST', '/api/pair', { for: 'stremio' })).body;
+    ok(String(a.url).endsWith('&t=stremio') && (await phone.req('GET', `/api/pair/${a.code}`)).status === 200 && (await phone.req('POST', `/api/pair/${a.code}/m3u`, { url: `${MOCK}/iptv/list.m3u` })).status === 404, 'Jamie makes a code for a Stremio add-on, which adds no Live TV');
+    const add = (url) => phone.req('POST', `/api/pair/${a.code}/stremio`, { url });
+    ok(home(await add('http://192.168.1.9:3000/manifest.json')) && home(await add(`${MOCK}/addon/away/manifest.json`)), 'Jamie’s add-on on the home network is refused, and one that sends the server on to it');
+    const got = await add(`${MOCK}/addon/s3cret/manifest.json`);
+    ok(got.status === 200 && got.body.name === 'Mock add-on' && got.body.where === 'stremio' && (await add(`${MOCK}/addon/s3cret/manifest.json`)).status === 410, '…one on the internet is added, and the code works once');
+    const src = (await car.req('GET', '/api/sources')).body.sources.find(x => x.id === 'stremio');
+    const page = (await car.req('GET', '/api/src/stremio/home')).body, sheet = (await car.req('GET', '/api/stremio/streams/movie%7Cmk1')).body;
+    ok(src && src.addons.length === 1 && page.browse.some(r => r.items[0].title === 'Mock film') && sheet.streams[0].name === 'Mock 1080p' && !JSON.stringify([src, page, sheet]).includes('s3cret'), '…its titles and streams show, and no page carries its link');
+    ok((await car.req('GET', '/api/src/stremio/item/movie%7Cmk1?play=1')).status !== 200, '…a stream of it at home isn’t played');
+    ok(!(await owner.req('GET', '/api/sources')).body.sources.some(x => x.id === 'stremio') && (await owner.req('GET', '/api/stremio/streams/movie%7Cmk1')).status === 404, '…and the owner has none of it');
+    await car.req('POST', '/api/stremio/addons/remove', { id: src.addons[0].id });
+    ok(!(await car.req('GET', '/api/sources')).body.sources.some(x => x.id === 'stremio'), '…removed, Stremio is gone from Jamie’s sources');
+  }
   p = (await owner.req('POST', '/api/pair', { for: 'tv' })).body;
   ok((await phone.req('POST', `/api/pair/${p.code}/m3u`, { url: `${MOCK}/iptv/list.m3u` })).status === 200, 'the owner adds one of their own');
   const theirs = (await owner.req('GET', '/api/sources')).body.sources.find(x => x.kind === 'm3u');
@@ -268,17 +301,17 @@ ok(/\/api\/src\/plex-friendown01x\/img/.test((h.body.continue[0] || {}).thumb ||
   ok(media.length > 0 && media.every(a => a.ua.startsWith('TesFlix')), `…every part of it fetched by TesFlix’s relay, never by ffmpeg, whose command line would carry the token (${[...new Set(media.map(a => a.ua.split('/')[0]))].join(', ')})`);
   const it = (await owner.req('GET', `/api/src/plexlive/item/${encodeURIComponent(ch.id)}?q=1080`)).body;
   ok(it.live === true && it.guided === true && it.title === 'Mock Morning' && it.station === 'Mock News', '…the player says what is on');
-  ok((await owner.req('POST', '/api/src/plexlive/live/fav', { id: ch.id, on: true })).status === 200, '…the owner keeps it as a favourite');
+  ok((await owner.req('POST', '/api/src/plexlive/live/fav', { id: ch.id, on: true })).status === 200, '…the owner keeps it as a favorite');
   const og = (await owner.req('GET', '/api/src/tv/live/groups')).body, ofav = (await owner.req('GET', `/api/src/tv/live/channels?group=${encodeURIComponent(':fav')}`)).body;
   ok(og.favorites === 1 && og.recent === 1 && ofav.channels.map(c => c.name).join() === 'Mock News', '…in Favorites, and in Recent from its playing');
   const sent = JSON.stringify([info, g, news, gd, again, gl, all, sp, it, og, ofav,(await owner.req('GET', '/api/session')).body]);
   ok(!sent.includes('mock-token') && !sent.includes('X-Plex-Token'), 'nothing the page is sent carries the Plex token');
-  // Jamie: their own switch, their own sign-in, their own favourites and groups.
+  // Jamie: their own switch, their own sign-in, their own favorites and groups.
   ok((await car.req('POST', '/api/plexlive/enable', {})).body.on === true, 'Jamie turns on their own Plex Channels');
   before = (await epg()).length;
   const jg = (await car.req('GET', '/api/src/tv/live/groups')).body;
   asked = (await epg()).slice(before).filter(a => a.path === '/epg/lineups/plex/channels');
-  ok(asked.length === 1 && asked[0].token === 'tok-friend1' && jg.favorites === 0 && jg.recent === 0, '…read with Jamie’s own Plex sign-in, without the owner’s favourites or recent channels');
+  ok(asked.length === 1 && asked[0].token === 'tok-friend1' && jg.favorites === 0 && jg.recent === 0, '…read with Jamie’s own Plex sign-in, without the owner’s favorites or recent channels');
   ok((await car.req('POST', '/api/sources/plexlive', { hiddenGroups: ['Other'] })).status === 200 && !(await car.req('GET', '/api/src/tv/live/groups')).body.groups.some(x => x.name === 'Other')
     && (await owner.req('GET', '/api/src/tv/live/groups')).body.groups.some(x => x.name === 'Other'), '…Jamie hides a group of theirs, and the owner’s stays');
   ok((await car.req('POST', '/api/plexlive/enable', { on: false })).body.on === false && !(await mineOf(car)) && (await car.req('GET', '/api/src/plexlive/live/groups')).status === 404 && !!(await mineOf(owner)), '…and turns theirs off; the owner’s stays on');
@@ -513,6 +546,13 @@ const fPage = await car5.req('GET', '/admin', null, true), fFile = await car5.re
 ok(fPage.status === 403 && fFile.status === 403 && fData.status === 403 && fSes.status === 403 && !(await fPage.text()).includes('admin.js'), 'a friend who opens /admin by its address gets no access');
 const outPage = await jar().req('GET', '/admin', null, true);
 ok(outPage.redirected && !(await outPage.text()).includes('TesFlix admin'), 'signed out, /admin goes to the sign-in page');
+// TesFlix for PC's page and its download: for whoever may add a PC, so not a friend, and nobody signed out.
+const PC_FILES = ['/pc', '/pc.html', '/v/x/pc.html', '/pc/TesFlixSetup.exe'];
+const pcTo = async (j) => { const out = []; for (const p of PC_FILES) { const r = await j.req('GET', p, null, true); out.push(r.redirected ? new URL(r.url).pathname + new URL(r.url).search : r.status); } return out; };
+const pcOut = await pcTo(jar()), pcFriend = await pcTo(car5), pcOwner = await owner.req('GET', '/pc', null, true);
+ok(pcOut.every(x => x === '/?to=pc'), `signed out, /pc and its download go to the sign-in page (${pcOut.join(', ')})`);
+ok(pcFriend.every(x => x === '/'), `a friend who opens /pc by its address goes home (${pcFriend.join(', ')})`);
+ok(pcOwner.status === 200 && !pcOwner.redirected && (await pcOwner.text()).includes('Download for Windows'), 'the owner gets it');
 await boss.req('POST', '/api/profiles/switch', { id: 'kid1' });
 ok((await boss.req('GET', '/api/admin/today')).status === 403, 'on a Plex Home profile that isn’t the account’s own, no admin page either');
 

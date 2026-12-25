@@ -16,7 +16,7 @@ import (
 // someone ended it from the car. So each of our apps in Sunshine, and Sunshine's own "Steam
 // Big Picture", gets a command Sunshine DOES wait for: `TesFlixPC.exe watch-game <folder>` or
 // `watch-bigpicture`. It waits for the game (or Big Picture's window) to appear, then for it
-// to be gone for a while, and exits; Sunshine then ends the stream and puts the screen back.
+// to be gone for a while, and exits; Sunshine then ends the stream.
 // If the game never appears it waits for ever, which is how it was before: nothing is ended
 // on a guess. Sunshine ends the watcher itself when the stream is ended from the car.
 

@@ -267,9 +267,9 @@ await wait(300);
     'GET /api/src/:sk/home', 'GET /api/src/:sk/search', 'GET /api/src/:sk/img',
     'GET /api/src/:sk/section/:key', 'GET /api/src/:sk/section/:key/:what', 'GET /api/src/:sk/children/:id',
     'GET /api/src/:sk/music/:key', 'GET /api/src/:sk/music/:key/:what', 'GET /api/src/:sk/mpl/:id',
-    'GET /api/src/:sk/live/groups', 'GET /api/src/:sk/live/channels', 'POST /api/src/:sk/watched'];
-  ok(remoteMod.CHOOSER.join() === EXPECT.join() && remoteMod.CHOOSER.every(k => remoteMod.PHONE.includes(k)) && !remoteMod.CHOOSER.includes('POST /api/remote/name'),
-    `a chooser’s routes, exactly these ${EXPECT.length}: the phone remote’s, less naming a phone`);
+    'GET /api/src/:sk/live/groups', 'GET /api/src/:sk/live/channels', 'POST /api/src/:sk/watched', 'GET /api/session', 'GET /api/src/:sk/item/:id', 'GET /api/src/:sk/live/guide', 'GET /api/remote/games'];
+  ok(remoteMod.CHOOSER.join() === EXPECT.join() && remoteMod.CHOOSER.every(k => remoteMod.PHONE.includes(k) || EXPECT.indexOf(k) >= EXPECT.indexOf('GET /api/session')) && !remoteMod.CHOOSER.includes('POST /api/remote/name'),
+    `a chooser’s routes, exactly these ${EXPECT.length}: the phone remote’s, less naming a phone, and what the vehicle’s own pages ask`);
   const smp = (p) => p.replace(/:(\w+)/g, (_, n) => (n === 'sk' ? 'plex' : '1'));
   const BODY = { 'POST /api/remote/queue': { op: 'remove', qid: 'none' }, 'POST /api/remote/cmd': { type: 'toggle' }, 'POST /api/src/:sk/watched': { id: '1', watched: true } };
   async function walk(q, { yt = true } = {}) {
@@ -287,8 +287,8 @@ await wait(300);
   const wWatch = await walk('?choose=watch'), wBare = await walk('');
   // (With the cookie alone, only pictures are taken as the device's (they carry no `choose`): at Watch refused (403). Every other
   // route is a stranger's (401), at any level: a plain /remote.html in the device's browser never acts for its vehicle.)
-  const PIC = 'GET /api/src/:sk/img';
-  ok(r403(wWatch) && wBare[PIC] === 403 && Object.entries(wBare).every(([k, s]) => k === PIC || s === 401), `at Watch: every one of them refused, sent as a chooser (${[...new Set(Object.values(wWatch))]}); with the cookie alone, its pictures refused (${wBare[PIC]}) and the rest a stranger’s (${[...new Set(Object.entries(wBare).filter(([k]) => k !== PIC).map(([, s]) => s))]})`);
+  const PIC = 'GET /api/src/:sk/img'; const WHO = 'GET /api/session'; // (who a page is for: anyone is told, a stranger "not signed in")
+  ok(r403(wWatch) && wBare[PIC] === 403 && Object.entries(wBare).every(([k, s]) => k === PIC || (k === WHO ? s === 200 : s === 401)), `at Watch: every one of them refused, sent as a chooser (${[...new Set(Object.values(wWatch))]}); with the cookie alone, its pictures refused (${wBare[PIC]}) and the rest a stranger’s (${[...new Set(Object.entries(wBare).filter(([k]) => k !== PIC && k !== WHO).map(([, s]) => s))]})`);
   await at('control');
   const wCtl = await walk('?choose=watch');
   ok(r403(wCtl), `at Control: refused too (${[...new Set(Object.values(wCtl))]})`);
@@ -296,7 +296,8 @@ await wait(300);
   await at('choose');
   ok(lv().level === 'choose' && (await car.req('GET', '/api/car/watchers')).body.devices.find(d => d.id === id).level === 'choose', 'set to Choose on the vehicle: stored, and the device is told');
   const wCh = await walk('?choose=watch', { yt: false });
-  ok(Object.values(wCh).every(s => s && s !== 401 && s !== 403), `at Choose: each reaches its route (${Object.entries(wCh).map(([k, s]) => `${k.split(' ')[1].replace('/api/', '')} ${s}`).join(', ')})`);
+  const ITEM = 'GET /api/src/:sk/item/:id'; // (no library here: refused, as for any service that isn't one; with one, below)
+  ok(Object.entries(wCh).every(([k, s]) => (k === ITEM ? s === 403 : s && s !== 401 && s !== 403)), `at Choose: each reaches its route (${Object.entries(wCh).map(([k, s]) => `${k.split(' ')[1].replace('/api/', '')} ${s}`).join(', ')})`);
   // Watch later and Liked videos are never a device's, even one whose browser is signed in to TesFlix as well: it acts as the vehicle's person.
   {
     const both = jar(); for (const [k, v] of tab.c) both.c.set(k, v);
@@ -305,10 +306,23 @@ await wait(300);
     const c = await both.req('POST', '/api/remote/cmd?choose=watch', { type: 'play', sk: 'youtube', id: 'aaaaaaaaaaa', list: 'pl.WL' });
     ok([...both.c.keys()].length > [...tab.c.keys()].length && got.every(g => g === '403 REMOTE_DENIED') && c.status === 403, `Watch later and Liked videos: refused to a device, one signed in to TesFlix too (${got.join(', ')}; a command ${c.status})`);
   }
-  const others = [['GET', '/api/sources?choose=watch'], ['POST', '/api/remote/name?choose=watch'], ['GET', '/api/src/plex/item/1?choose=watch'], ['POST', '/api/car/front?choose=watch'], ['GET', '/api/stream/plex/1?choose=watch'], ['POST', '/api/car/watchers/level?choose=watch']];
+  const others = [['GET', '/api/sources?choose=watch'], ['POST', '/api/remote/name?choose=watch'], ...['netflix', 'prime', 'appletv', 'ytv', 'twitch', 'x'].map(s => ['GET', `/api/src/${s}/item/1?choose=watch`]), ['GET', '/api/src/youtube/item/aaaaaaaaaaa?choose=watch'], ['GET', '/api/src/plex/tracks/1?choose=watch'], ['POST', '/api/car/front?choose=watch'], ['GET', '/api/stream/plex/1?choose=watch'], ['POST', '/api/car/watchers/level?choose=watch']];
   const oth = []; for (const [m, p] of others) oth.push((await tab.req(m, p, m === 'POST' ? {} : null)).status);
-  ok(oth.every(s => s === 403), `…and nothing else, even at Choose: naming itself, a title’s item, a stream, a following screen’s command, a level (${oth.join(',')})`);
+  ok(oth.every(s => s === 403), `…and nothing else, even at Choose: naming itself, what a service plays now, a video looked up, a song list, a stream, a following screen’s command, a level (${oth.join(',')})`);
   ok((await tab.req('GET', '/api/sources')).status === 401, '…nor anything with the cookie alone off that list (a stranger’s 401)');
+  // A title's page: only the fields it shows (server.js CHOOSER_ITEM), from a library's title with a file, two sound tracks and a marker.
+  {
+    const lib = (await import('node:http')).createServer((q, r) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(/MediaSegments/.test(q.url) ? { Items: [{ Type: 'Intro', StartTicks: 0, EndTicks: 6e8 }] }
+      : { Id: 'f1', Type: 'Movie', Name: 'A Film', ProductionYear: 2020, Overview: 'About it.', RunTimeTicks: 6e10, Path: '/private/films/a.mkv', MediaSources: [{ Id: 'm1', Path: '/private/films/a.mkv', Container: 'mkv', MediaStreams: [
+        { Type: 'Video', Index: 0, Codec: 'h264', Height: 1080, Width: 1920 }, { Type: 'Audio', Index: 1, Codec: 'aac', Language: 'eng' }, { Type: 'Audio', Index: 2, Codec: 'aac', Language: 'spa' }] }] })); }).listen(0, '127.0.0.1');
+    await new Promise(r => lib.once('listening', r));
+    const cfg = config.get().sources;
+    config.update({ sources: [...(cfg || []), { id: 'jf123456', kind: 'jellyfin', name: 'Films', base: `http://127.0.0.1:${lib.address().port}`, user: 'someone', userId: 'u1', token: 'secret-token' }] });
+    const g = await tab.req('GET', '/api/src/jf123456/item/f1?choose=watch'), full = (await car.req('GET', '/api/src/jf123456/item/f1')).body;
+    config.update({ sources: cfg }); lib.close(); lib.closeAllConnections();
+    ok(g.status === 200 && g.body.title === 'A Film' && g.body.summary === 'About it.' && !['tracks', 'markers', 'versions', 'srcHeight'].some(k => k in g.body) && !/private|secret|someone/.test(JSON.stringify(g.body)) && full.tracks && full.markers.length === 1,
+      `a title’s page, for the device: what it shows (${Object.keys(g.body || {}).join(', ')}), none of its sound tracks, markers or files; the vehicle’s own answer is whole`);
+  }
   // Who it acts as: the main screen's person and profile (as a phone does), not what the device joined with.
   const svc = [...WEB.values()][0], was = svc.enabled;
   let seen = null;
@@ -319,6 +333,19 @@ await wait(300);
   ok(hr.status === 200 && seen && seen.uid === 'owner' && seen.profile === 'kids', `it browses as the main screen’s person and profile (${seen && `${seen.uid}/${seen.profile}`}), as a phone does`);
   const ses = (await tab.req('GET', '/api/remote/session?choose=watch')).body;
   ok(ses.chooser && ses.chooser.name === 'iPad' && ses.chooser.main === 'Tesla' && ses.me === null && ses.state.view === 'player', `its session: its own name there and the main screen’s (${JSON.stringify(ses.chooser)}), what plays, no phone of its own`);
+  // Who the vehicle's own pages are for, asked by the device: only what is named in server.js chooserSession, whatever a source
+  // holds; the vehicle's own answer is as it was, and with the cookie alone the device is nobody.
+  {
+    const src = await import('../lib/sources.js'), cfg = config.get().sources;
+    config.update({ sources: [...(cfg || []), { id: 'abcd1234', kind: 'xtream', name: 'My TV', server: 'http://private.host.example:8080', username: 'someone', password: 'secret-pw' }] });
+    const g = (await tab.req('GET', '/api/session?choose=watch')).body, full = (await car.req('GET', '/api/session')).body, bare = (await tab.req('GET', '/api/session')).body, text = JSON.stringify(g);
+    config.update({ sources: cfg });
+    const OK_KEYS = ['authed', 'role', 'version', 'chooser', 'sources', 'netflix', 'prime', 'appletv', ...[...WEB.keys()], 'games', 'pins', 'profile'], extra = Object.keys(g).filter(k => !OK_KEYS.includes(k));
+    const mine = (g.sources || []).find(s => s.id === 'abcd1234'), theirs = (full.sources || []).find(s => s.id === 'abcd1234');
+    ok(g.authed && g.chooser.name === 'iPad' && g.chooser.main === 'Tesla' && !extra.length && mine && mine.live && Object.keys(mine).every(k => ['id', 'kind', 'type', 'name', 'live'].includes(k)) && !/private\.host|someone|secret-pw|As"|friend|update"/.test(text),
+      `the vehicle’s pages, for the device: what they need to be drawn (${Object.keys(g).join(', ')}), a source without its account or address${extra.length ? ` (EXTRA: ${extra.join(', ')})` : ''}`);
+    ok(theirs && /someone on private\.host/.test(theirs.detail) && 'friendRequests' in full && !full.chooser && bare.authed === false && !bare.sources && src, '…the vehicle’s own answer is whole; the cookie alone gets a stranger’s');
+  }
   // Picking: Play now reaches the vehicle, which says who chose (its Undo); the others watching hear it; Up Next says who.
   const evs = new AbortController(), er2 = await tab.req('GET', '/api/remote/events?choose=watch', null, { raw: true, signal: evs.signal });
   let rheard = '';
@@ -343,7 +370,7 @@ await wait(300);
     const arr = await tab.req('POST', '/api/remote/cmd?choose=watch', { type: ['play'], sk: 'plex', id: '79' }), arrW = await tab.req('POST', '/api/watch/cmd', { type: ['toggle'] });
     await wait(150);
     ok(arr.status === 400 && arrW.status === 400 && (carHeard.join('').match(/event: cmd\n/g) || []).length === n, `a command typed ["play"] from a chooser, or ["toggle"] from the device’s own route: refused (${arr.status}, ${arrW.status}), nothing sent`); }
-  // A game on the vehicle stays its own (as at Control): a chooser can't stop or pause it. Stop names what it stops.
+  // A game on the vehicle: a chooser may stop it, whoever started it (the owner's decision), naming it; not pause it. Stop names what it stops.
   { const stops = () => (carHeard.join('').match(/event: cmd\ndata: \{"type":"stop"/g) || []).length, n = stops();
     await car.req('POST', '/api/car/state', { car: CAR, state: { view: 'game', kind: 'pc', title: 'A game' } });
     await wait(100);
@@ -352,10 +379,29 @@ await wait(300);
     await wait(100);
     const other = await tab.req('POST', '/api/remote/cmd?choose=watch', { type: 'stop', view: 'player', sk: 'plex', id: '41' }), none = await tab.req('POST', '/api/remote/cmd?choose=watch', { type: 'stop' });
     await wait(150);
-    ok(g.every(x => x.status === 403) && other.status === 409 && none.status === 409 && stops() === n, `a game on the vehicle: a chooser’s Stop and pause refused (${g.map(x => x.status)}); a film: Stop naming another title, or nothing, stops nothing (${other.status}, ${none.status})`);
+    ok(g[0].status === 409 && g[1].status === 403 && other.status === 409 && none.status === 409 && stops() === n, `a game on the vehicle: a chooser’s Stop that doesn’t name it stops nothing, its pause refused (${g.map(x => x.status)}); a film: Stop naming another title, or nothing, stops nothing (${other.status}, ${none.status})`);
     const right = await tab.req('POST', '/api/remote/cmd?choose=watch', { type: 'stop', view: 'player', sk: 'plex', id: '42' });
     await wait(150);
-    ok(right.status === 204 && stops() === n + 1, '…naming what plays, it stops it'); }
+    ok(right.status === 204 && stops() === n + 1, '…naming what plays, it stops it');
+    await car.req('POST', '/api/car/state', { car: CAR, state: { view: 'game', kind: 'pc', title: 'A game' } }); await wait(100);
+    const gs = []; for (const x of [{ kind: 'ps', title: 'A game' }, { kind: 'pc', title: 'Another' }, { kind: 'pc', title: 'A game' }]) gs.push((await tab.req('POST', '/api/remote/cmd?choose=watch', { type: 'stop', view: 'game', ...x })).status);
+    await wait(150);
+    ok(gs.join() === '409,409,204' && stops() === n + 2, `the game on the vehicle, named: stopped, one started there too; another kind or title stops nothing (${gs})`);
+    await car.req('POST', '/api/car/state', { car: CAR, state: { view: 'player', sk: 'plex', id: '42', title: 'A film', sub: 'Plex', thumb: '/api/src/plex/img?thumb=%2Flibrary%2Fmetadata%2F42%2Fthumb', state: 'playing', duration: 600, tracks: { subs: [{ id: 3, label: 'English' }], audio: [] }, sync: { t: 0.5, playing: true, rate: 1, at: Date.now() } } }); await wait(100); }
+  // Games: what a guest may start is listed (names and pictures, no PC), looked up again as it starts, and called what it is there.
+  { const games = () => [...carHeard.join('').matchAll(/event: cmd\ndata: (\{"type":"game"[^\n]*)/g)].map(m => JSON.parse(m[1])), was = config.get().ps;
+    config.update({ ps: { ...(was || {}), accountId: 'secret-account', consoles: [{ id: 'con1', name: 'PS5-123', ps5: true, ip: '192.168.1.77', regKey: 'secret-key', rpKey: 'secret-key' }] }, pcs: config.get().pcs });
+    const l = await tab.req('GET', '/api/remote/games?choose=watch'), tabOn = (await tab.req('GET', '/api/session?choose=watch')).body.games, asCar = (await car.req('GET', '/api/remote/games')).status;
+    const st = []; for (const x of [{ kind: 'pc', id: 'pc1:desktop' }, { kind: 'ps', id: 'nope' }, { kind: 'xbox', id: 'con1' }, { kind: 'constructor', id: 'con1' }, { kind: 'ps', id: 'con1', name: 'Words from the guest', where: 'x' }]) st.push((await tab.req('POST', '/api/remote/cmd?choose=watch', { type: 'game', ...x })).status);
+    await wait(150);
+    config.update({ ps: was });
+    ok(l.status === 200 && JSON.stringify(l.body) === '{"consoles":[{"kind":"ps","id":"con1","name":"PS5","sub":"PlayStation"}],"rows":[]}' && tabOn === true && asCar === 403, `the games a guest may start: a console by its name, nothing of its address, keys or account (${JSON.stringify(l.body)})`);
+    ok(st.join() === '403,403,403,403,204' && games().length === 1 && games()[0].id === 'con1' && games()[0].name === 'PS5' && !games()[0].where, `one on the list starts, by its name there; the PC’s desktop and anything unlisted refused (${st})`);
+    const { shape } = await import('../lib/guestgames.js');
+    const s = shape({ home: [{ id: 'a', name: 'Den', ps5: true }], psn: [{ id: 'b', name: 'PS5-9', remotePlay: true, home: false }, { id: 'c', name: 'x', remotePlay: false }, { id: 'd', name: 'Den', remotePlay: true, home: true }], xhome: [{ id: 'e', name: 'Series X', power: 'On' }],
+      cloud: [{ id: 'G1', name: 'One', art: 'https://a.example/1', played: 5 }, { id: 'G2', name: 'Two', art: 'javascript:x' }], geforce: [{ id: 7, name: 'Seven', available: true, playable: 'PLAYABLE', art: 'https://a.example/7' }, { id: 8, name: 'Eight', available: false, playable: 'PLAYABLE' }] });
+    ok(s.consoles.map(c => `${c.kind}:${c.id}:${c.name}`).join() === 'ps:a:Den,ps:psn:b:PS5,xhome:e:Series X' && s.rows.map(r => r.games.map(g => `${g.id} ${g.art}`)).flat().join() === 'G1 https://a.example/1?w=480,G2 ,7 https://a.example/7' && !/played|power/.test(JSON.stringify(s)),
+      'the list, from each service: consoles that can be played, each once; cloud games that can be played now; names and pictures only'); }
   const qa = await tab.req('POST', '/api/remote/queue?choose=watch', { op: 'add', sk: 'plex', id: '78', title: 'Later' });
   ok(qa.status === 200 && qa.body.queue.find(x => x.id === '78').byName === 'iPad', 'Add to Up Next: on the vehicle’s Up Next, by “iPad”');
   await car.req('POST', '/api/car/queue', { car: CAR, op: 'clear' });
@@ -683,7 +729,7 @@ for (const layer of app.router.stack) {
 const sample = (p) => p.replace(/\*(\w+)/g, 'x').replace(/[{}]/g, '').replace(/:(\w+)/g, (_, n) => (n === 'code' ? 'ZZZZ2222' : n === 'sk' || n === 'source' ? 'plex' : '1'));
 // No sign-in needed for these, for anyone: the sign-in screen, codes from the vehicle, the PC app's own token, pages.
 const PUBLIC = new Set([
-  'GET /', 'GET /index.html', 'GET /connect.html', 'GET /remote.html', 'GET /signin.html', 'GET /pc', 'GET /psn.html', 'GET /spotify.html', 'GET /tv', 'GET /netflix.html', 'GET /web.html', 'GET /admin', 'GET /admin.html', 'GET /watch', 'GET /watch.html',
+  'GET /', 'GET /index.html', 'GET /connect.html', 'GET /remote.html', 'GET /signin.html', 'GET /pc', 'GET /psn.html', 'GET /spotify.html', 'GET /tv', 'GET /stremio', 'GET /netflix.html', 'GET /web.html', 'GET /admin', 'GET /admin.html', 'GET /watch', 'GET /watch.html',
   'GET /pc/TesFlixSetup.exe', 'GET /pc/TesCastSetup.exe', 'GET /gfn-ads', 'GET /gfn-ads.js', 'GET /gfn-ads.css', 'GET /remote.webmanifest', 'GET /healthz',
   'POST /api/login', 'POST /api/logout', 'GET /api/session', 'GET /api/signin-art', 'GET /api/signin-art/:i',
   'POST /api/auth/device', 'GET /api/auth/device/:code', 'GET /api/auth/device/:code/info', 'POST /api/auth/device/:code/plex/start', 'POST /api/auth/device/:code/plex/check',

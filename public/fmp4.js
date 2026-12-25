@@ -6,8 +6,9 @@
 // `-movflags frag_keyframe+empty_moov+default_base_moof`, plus the general
 // base-offset rules, so it also copes with other fragmented-MP4 muxers.
 //
-// Supported sample entries: avc1/avc3 (H.264) and mp4a (AAC). That is what
-// the server emits; anything else is reported as unsupported.
+// Supported sample entries: avc1/avc3 (H.264), hvc1/hev1 (HEVC, passed through to
+// a vehicle whose decoder takes it) and mp4a (AAC). That is what the server emits;
+// anything else is reported as unsupported.
 
 const u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
 const i32 = (b, o) => (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
@@ -70,6 +71,18 @@ function parseEsds(b, box) {
   return { objectType, asc: b.slice(o, o + d.len) };
 }
 
+// An HEVC track's codec string (ISO/IEC 14496-15 annex E), from its hvcC at p: 'hvc1.2.4.L120.B0' for Main 10, level 4.
+// The profile space as a letter (none for 0) and the profile; the compatibility flags bit-reversed, in hex; the tier
+// (L or H) and the level; then the six constraint bytes, trailing zero bytes left off.
+export function hevcCodec(entry, b, p) {
+  const space = ['', 'A', 'B', 'C'][b[p + 1] >> 6], tier = (b[p + 1] >> 5) & 1 ? 'H' : 'L', profile = b[p + 1] & 0x1f;
+  let flags = u32(b, p + 2), rev = 0;
+  for (let i = 0; i < 32; i++) { rev = (rev << 1) | (flags & 1); flags >>>= 1; }
+  const cons = Array.from(b.subarray(p + 6, p + 12));
+  while (cons.length > 1 && cons[cons.length - 1] === 0) cons.pop();
+  return `${entry}.${space}${profile}.${(rev >>> 0).toString(16)}.${tier}${b[p + 12]}.${cons.map(x => x.toString(16).toUpperCase()).join('.')}`;
+}
+
 function parseStsd(b, stsd) {
   const entryStart = stsd.start + stsd.header + 8; // fullbox(4) + entry_count(4)
   const it = boxes(b, entryStart, stsd.start + stsd.size).next();
@@ -84,6 +97,14 @@ function parseStsd(b, stsd) {
     const p = avcC.start + avcC.header;
     const codec = 'avc1.' + hex2(b[p + 1]) + hex2(b[p + 2]) + hex2(b[p + 3]);
     return { supported: true, kind: 'video', entry: t, codec, width, height, description: b.slice(p, avcC.start + avcC.size) };
+  }
+  if (t === 'hvc1' || t === 'hev1') {
+    const width = u16(b, e.start + 32), height = u16(b, e.start + 34);
+    let hvcC = null;
+    for (const c of boxes(b, e.start + 86, e.start + e.size)) if (c.type === 'hvcC') hvcC = c;
+    if (!hvcC || hvcC.size - hvcC.header < 23) return { supported: false, entry: t };
+    const p = hvcC.start + hvcC.header;
+    return { supported: true, kind: 'video', entry: t, codec: hevcCodec(t, b, p), width, height, description: b.slice(p, hvcC.start + hvcC.size) };
   }
   if (t === 'mp4a') {
     const channels = u16(b, e.start + 24);

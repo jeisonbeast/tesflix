@@ -1,10 +1,12 @@
 // TesFlix car UI: sign-in and first-run setup, sources (Plex, Jellyfin, IPTV),
 // library, search, Live TV, the player, settings, and phones as remotes.
 import { initNav } from './nav.js';
-import { goTo, routeNow, startRoutes } from './util.js';
+import { CHOOSE, goTo, routeNow, startRoutes } from './util.js';
+import { chooseEnded, guestMay, guestService, showGuestGames, showGuestService, startGuest } from './guest.js';
 import { SERVICES, isLibraryKind, isWeb, serviceOf, signInAt } from './services.js';
 import { placeNews } from './news.js';
 import { infoSync, infoTipAway, infoTipVisit } from './info.js';
+import { askFirst, joinSync } from './join.js';
 import { showGfn, showGfnPlay } from './gfn.js';
 import { closeNetflix, prefetchNetflix, showNetflix, searchNetflix } from './netflix.js';
 import { closeWeb, searchWeb, showWeb } from './web.js';
@@ -12,7 +14,7 @@ import { closeYtv, showYtv } from './youtubetv.js';
 import { closePrime, searchPrime, showPrime } from './prime.js';
 import { closeAppleTv, searchAppleTv, showAppleTv } from './appletv.js';
 import { $, esc, enc, drawFsBtn, fsCan, fsToggle, isTesla, onFsChange, onPhone, onPhoneChange, pressMedia } from './util.js';
-import { allSections, api, forgetHome, hooks, liveSources, pref, prefs, reloadSession, sectionCache, session, sized, smooth, sourceName, sources, toast, view } from './core.js';
+import { allSections, api, forgetHome, hooks, liveSources, pref, prefs, refreshing, reloadSession, sectionCache, session, sized, smooth, sourceName, sources, toast, view } from './core.js';
 import { BRAND, ICONS, isMark, logo } from './icons.js';
 import { itemHref, playHref } from './cards.js';
 import { logoAttrs, tileClass } from './pics.js';
@@ -20,22 +22,24 @@ import { linkTimer, pairTimer, showAdd, showLibraries, showLogin, showPlexLink, 
 import { showHome } from './home.js';
 import { showCollection, showMovie, showSearch, showSection, showShow, stopWatchingEnd } from './library.js';
 import { MUSIC_ICON, closeNowPlaying, showAlbum, showArtist, showMpl, showPod } from './music.js';
-import { showYouTube, showYtSignin, ytTimer } from './youtube.js';
+import { showYouTube, showYtChannel, showYtSignin, ytTimer } from './youtube.js';
 import { showTwitch, showTwitchSignin } from './twitch.js';
 import { showStremio, showStremioSignin } from './stremio.js';
 import { showXbox } from './xbox.js';
 import { showPsn } from './playstation.js';
 import { showTv, tvTimer } from './livetv.js';
 import { showGroups, showSettings } from './settings.js';
-import { isFriend, loadProfiles, profiles, renderWhoBtn, showFriendWait, showWho, watchRequests } from './profiles.js';
-import { carId, closeSheet, connectCar, phoneTipAway, phoneTipVisit, publishState } from './phones.js';
+import { isFriend, loadProfiles, mustPick, profiles, renderWhoBtn, justPicked, pickFirst, showFriendWait, showWho, watchRequests } from './profiles.js';
+import { carId, closeSheet, connectCar, gameNear, isRear, phoneTipAway, phoneTipVisit, publishState } from './phones.js';
 import { stepAside as followStepAside } from './follow.js';
 import { gearSync, gearTipAway, gearTipVisit } from './signedout.js';
 import { closePlayer, current, minimizePlayer, nudgeVolume, openPlayer, player, report, scrubBy, scrubEnd, wirePlayer } from './playback.js';
 import { multiCommand, showMulti } from './multiview.js';
+import { initPull, pullRefresh } from './pullrefresh.js';
+import { innerPage, samePage } from './wayback.js';
 import { closeGame, game, inPip, openGame, showGameLib, showGames, showPcAdd, showPsAdd, warmGameArt } from './games.js';
 // What the shared core asks of the other parts (it loads first, so it can't import them).
-Object.assign(hooks, { carId: () => carId, signedOut: showLogin, friendWaiting: showFriendWait, homeChanged: () => showHome(true) });
+Object.assign(hooks, { carId: () => carId, signedOut: showLogin, friendWaiting: showFriendWait, homeChanged: () => showHome(true), chooseEnded });
 
 // ---- Dock: at most four tabs, by kind ----------------------------------------------
 // Home, Watch, Music, Games. Every app (a library, YouTube, Live TV, Spotify) belongs to a
@@ -114,6 +118,7 @@ const leadApp = (list, kind) => list.find(a => a.id === lastApp()[kind]) || list
 
 /** Pin or unpin an app for this person (the server keeps it, and tells their other cars). */
 export async function togglePin(id) {
+  if (CHOOSE) return false; // (a guest's dock is the vehicle's, to use as it is)
   const app = dockApps().find(a => a.id === id), had = pins().includes(id);
   if (!had && pins().length >= MAX_PINS) { toast(`Three pinned. Hold one in the ${dockWord()} to remove it.`); return false; }
   try {
@@ -244,6 +249,14 @@ onPhoneChange(() => { closeShelf(); closeFan(); });
 // Header + floating tab bar.
 let chromeActive = 'home'; // the dock tab last shown as current, to redraw the dock in place
 let dockWaiting = null;
+// Tabs and pins too wide for the screen: each icon goes over its name (style.css .dock.snug), so none is cut off.
+function fitDock() {
+  const d = $('dock');
+  d.classList.remove('snug');
+  if (!d.hidden && !onPhone() && d.scrollWidth > d.clientWidth + 1) d.classList.add('snug');
+}
+addEventListener('resize', fitDock);
+if (document.fonts) document.fonts.ready.then(fitDock);
 export function chrome(show, active) {
   if (show && active === '' && titleBack) active = titleBack.app; // (a title: its app stays the current one in the dock)
   if (show && active !== undefined) chromeActive = active;
@@ -268,7 +281,8 @@ export function chrome(show, active) {
     if (list.length === 1) tabs.push(`<a href="${list[0].href}" class="${on ? 'on' : ''}"${cur(on)}>${icon}<span class="dl">${KIND_NAME[kind]}</span></a>`);
     else tabs.push(`<a href="${leadApp(list, kind).href}" data-kind="${kind}" class="${on ? 'on' : ''}${shelfKind === kind ? ' shelf-open' : ''}"${cur(on)} aria-haspopup="true" aria-expanded="${shelfKind === kind}">${icon}<span class="dl">${KIND_NAME[kind]}</span><span class="dock-up">${UP_SVG}</span></a>`);
   }
-  if (!isFriend() || session.xbox || session.gfn || session.psn) tabs.push(`<a href="#/games" class="${active === 'games' ? 'on' : ''}"${cur(active === 'games')}>${ICONS.games}<span class="dl">Games</span></a>`); // a friend has Games once they've signed in to a cloud game service of their own
+  if (CHOOSE ? session.games : !isFriend() || session.xbox || session.gfn || session.psn) tabs.push(`<a href="#/games" class="${active === 'games' ? 'on' : ''}"${cur(active === 'games')}>${ICONS.games}<span class="dl">Games</span></a>`); // a friend has Games once they've signed in to
+  if (session.browser) tabs.push(`<a href="/browse">${ICONS.globe}<span class="dl">Browser</span></a>`); // (the browser on the server: a page of its own, its ✕ back here) a cloud game service of their own
   if (pinned.length) tabs.push('<span class="dock-sep"></span>', ...pinned.map(a => `<a href="${a.href}" class="dock-pin${a === now ? ' on' : ''}" data-app="${esc(a.id)}" draggable="false" aria-label="${esc(a.name)}, pinned"${cur(a === now)}>${a.icon}<span class="pin-name${isMark(a.icon) ? ' sr-only' : ''}">${esc(a.name)}</span></a>`));
   // Two or three pins: a phone's bar has "Pinned" in their place, which raises them (the fan); wider screens never show it.
   if (pinned.length > 1) tabs.push(`<button class="dock-fan${nowPinned ? ' on' : ''}" type="button" aria-haspopup="menu" aria-controls="fan" aria-expanded="${fanOpen}">${PINNED_ICON}<span class="dl">Pinned</span></button>`);
@@ -276,24 +290,38 @@ export function chrome(show, active) {
   $('dock').innerHTML = tabs.join('');
   $('dock').classList.toggle('fanned', pinned.length > 1);
   sizeMarks($('dock'));
+  fitDock();
   // The page's name, in the header's row on a phone (style.css shows it only there): the app's, else the tab's.
   $('bar-name').textContent = now ? now.name : ({ home: 'Home', games: 'Games', settings: 'Settings', music: 'Music' })[active] || '';
   $('settings-btn').classList.toggle('on', active === 'settings');
   gearSync(); // (what waits in Settings: a tip out of the gear names it, public/signedout.js)
   infoSync(); // (what is new, a screen following: the info (i) button, public/info.js)
+  joinSync(!!show && chromeActive === 'home'); // (another screen is on: the Join button, public/join.js)
   $('who-btn').dataset.home = active === 'home' || active === 'who' ? '1' : '';
   renderWhoBtn();
 }
 
 export let lastArt = pref.get('lastArt', null); // (kept on the car, so a page opened directly has it too)
-// The picture behind pages that have none of their own: the last one Home showed.
+// The last picture Home's billboard showed: the glow of a page with no picture of its own, opened with no page before it.
 export function rememberArt(url) { if (url !== lastArt) pref.set('lastArt', url); lastArt = url; }
+/** backdrop(HELD): the page has no picture of its own, so the glow stays as the page before left it (Settings opened
+ *  from a film keeps the film's, 2026-12-21). It used to go back to Home's first title, which tinted every such page. */
+export const HELD = Symbol('held');
+// The glow behind the page: a big blurred copy of a picture (style.css .backdrop); none for a falsy url. A new picture
+// fades in over the one showing once it has come, never a blank between them.
 export function backdrop(url) {
-  const b = $('backdrop');
-  if (!url) { b.hidden = true; b.removeAttribute('src'); return; }
+  const b = $('backdrop'), [x, y] = b.children;
+  if (url === HELD) { if (!b.hidden && b.dataset.src) return; url = lastArt; }
+  if (!url) { b.hidden = true; b.dataset.src = ''; x.classList.remove('on'); y.classList.remove('on'); return; }
   const src = url.startsWith('/') ? sized(url, 480, 270) : url; // our image proxy, or art straight from its store (Steam)
-  if (b.getAttribute('src') !== src) b.src = src;
+  if (b.dataset.src === src && !b.hidden) return;
+  b.dataset.src = src;
   b.hidden = false;
+  const old = x.classList.contains('on') ? x : y.classList.contains('on') ? y : null, img = old === x ? y : x;
+  const show = () => { if (b.dataset.src !== src) return; img.classList.add('on'); if (old && old.getAttribute('src') !== src) old.classList.remove('on'); };
+  if (old && old.getAttribute('src') === src) { img.classList.remove('on'); return; } // (back to the one still showing)
+  img.onload = show;
+  if (img.getAttribute('src') === src && img.complete) show(); else img.src = src;
 }
 
 export function message(title, text, buttons = '') {
@@ -336,13 +364,16 @@ let trailNow = null, cameFromPlayer = false;
 // A title's page (a film, a show, a collection, an album, an artist, a playlist, a podcast) has a
 // way back in the brand's place, named after the page it was opened from ("Stremio", a catalog,
 // "Search", "Home"); opened with nothing before it, it goes to the title's app. Netflix opens its
-// titles over its own page, so it needs none.
+// titles over its own page, so it needs none. The pages in public/wayback.js have the same.
 const TITLE_PAGES = /^#\/(movie|show|coll|album|artist|mpl|pod)\/([^/]+)\//;
 let titleBack = null; // {hash, name, app}
 // The name of the page being left: its heading, else what it is.
 function pageName(hash) {
   if (!hash || hash === '#/') return 'Home';
   if (hash.startsWith('#/search')) return 'Search';
+  if (hash === '#/games') return 'Games';
+  const own = view.querySelector('.yt-pl h2, .tw-head h2, #tw-body > .tw-cat'); // (a playlist, a Twitch channel or category: its name, under the app's heading)
+  if (own && innerPage(hash)) return own.textContent.trim() || 'Back';
   const h1 = view.querySelector('h1');
   if (h1) { const c = h1.cloneNode(true); c.querySelectorAll('.count').forEach(x => x.remove()); const t = c.textContent.trim(); if (t) return t.length > 40 ? `${t.slice(0, 38)}…` : t; }
   const img = view.querySelector('.title-logo');
@@ -360,11 +391,17 @@ function titleApp(kind, sk) {
 }
 /** The page the player was opened over (where leaving it goes back to). */
 export const pageBehind = () => (trail.length && trail[trail.length - 1].hash) || '#/';
+/** The page this one was opened from ('' for none). */
+export const pageBefore = () => (trail.length > 1 ? trail[trail.length - 2].hash : '');
+/** A page that hands over to the player at once (YouTube's Shorts tab) taken off the trail, so the player's ✕ goes to the one before it. */
+export function forgetPage(hash) { const i = trail.map(t => t.hash).lastIndexOf(hash); if (i < 0) return; trail.splice(i, 1); if (trailNow === hash) trailNow = null; }
 export function leavePlayer() {
   // (A player opened over its own page, as Netflix's film, YouTube TV's channel and Prime Video's and Apple TV's titles are, has that page still there underneath: it is closed, and there is no page to go back to.
   // One put into the small player carries on there instead.)
   if (current && (current.sk === 'netflix' || current.sk === 'ytv' || isWeb(current.sk))) return closePlayer();
   if (current && !current.mini && !/^#\/(play|multi)\//.test(routeNow())) return closePlayer();
+  // (A video handed over by Browser, public/browse.js: closed, back to its page there. In the small player it carries on here.)
+  try { const from = sessionStorage.getItem('tf-played-in'); if (from && current) { if (!current.mini && from === `${current.sk}/${current.id}`) { closePlayer(true); location.href = '/browse'; return; } sessionStorage.removeItem('tf-played-in'); } } catch {}
   goTo((trail.length && trail[trail.length - 1].hash) || '#/');
 }
 function restoreScroll(y) {
@@ -375,8 +412,10 @@ function restoreScroll(y) {
 }
 
 export async function route() {
-  if (session.netflix) prefetchNetflix(); // (its front page is fetched ahead, so Netflix opens at once)
+  if (session.netflix && !CHOOSE) prefetchNetflix(); // (its front page is fetched ahead, so Netflix opens at once)
   const parts = routeNow().replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  if (mustPick()) { showWho(true); return; } // (no page of the account's before a user is picked: only joining, below)
+  if (CHOOSE && !guestMay(routeNow())) { goTo('#/', true); return; } // (Settings, a sign-in, a player: none of a guest's)
   const playing = parts[0] === 'play' || parts[0] === 'multi'; // (the player's own pages: a video, a multi-view)
   // Remember this page's place before leaving it; coming back to the page before it restores that.
   const here = routeNow() || '#/';
@@ -389,13 +428,14 @@ export async function route() {
   if (!playing && here !== trailNow) {
     const i = trail.map(t => t.hash).lastIndexOf(here);
     if (i >= 0 && i >= trail.length - 2) { backTo = trail[i].y; trail.length = i + 1; }
+    else if (trail.length && samePage(trail[trail.length - 1].hash, here)) trail[trail.length - 1] = { hash: here, y: 0 };
     else { trail.push({ hash: here, y: 0 }); if (trail.length > 30) trail.shift(); }
     trailNow = here;
   }
   if (!playing) {
     const t = TITLE_PAGES.exec(here), prev = trail.length > 1 ? trail[trail.length - 2] : null;
-    const app = t ? titleApp(t[1], decodeURIComponent(t[2])) : null;
-    titleBack = !t ? null : prev ? { hash: prev.hash, name: prev.name || 'Back', app: app ? app.id : '' } : app ? { hash: app.href, name: app.name, app: app.id } : { hash: '#/', name: 'Home', app: '' };
+    const app = t ? titleApp(t[1], decodeURIComponent(t[2])) : null, inner = t ? null : innerPage(here);
+    titleBack = inner ? { ...(prev ? { hash: prev.hash, name: prev.name || 'Back' } : inner.home), app: '' } : !t ? null : prev ? { hash: prev.hash, name: prev.name || 'Back', app: app ? app.id : '' } : app ? { hash: app.href, name: app.name, app: app.id } : { hash: '#/', name: 'Home', app: '' };
   }
   stopWatchingEnd();
   clearTimeout(linkTimer); clearTimeout(pairTimer); clearTimeout(tvTimer); clearTimeout(signinTimer); clearTimeout(ytTimer);
@@ -416,6 +456,7 @@ export async function route() {
     searchHint();
     if (parts[0] !== 'search') { closeDrop(); if (document.activeElement !== $('search')) { $('search').value = ''; searchField(false); } }
     else searchField(true); // (a phone's results page keeps its field open, with what was searched in it)
+    if (CHOOSE) { const svc = guestService(parts); if (svc) return await showGuestService(svc, parts[1]); }
     if (parts[0] === 'add' && parts[1] === 'plex') return await showPlexLink();
     if (parts[0] === 'add' && parts[1] === 'spotify') return await showSpotifyAdd();
     if (parts[0] === 'add') return await showAdd(parts[1]);
@@ -446,14 +487,15 @@ export async function route() {
     if (parts[0] === 'games' && parts[1] === 'psn') return await showPsn();
     if (parts[0] === 'games' && parts[1] === 'ps') return await showPsAdd();
     if (parts[0] === 'games' && parts[1] === 'at') return await showGames({ kind: parts[2], key: parts.slice(3).join('/') });
-    if (parts[0] === 'games' && parts[1] === 'lib') return await showGameLib(parts[2]);
-    if (parts[0] === 'games') return await showGames();
+    if (parts[0] === 'games' && parts[1] === 'lib') return await showGameLib(parts[2], parts.slice(3).join('/'));
+    if (parts[0] === 'games') return await (CHOOSE ? showGuestGames() : showGames());
     if (parts[0] === 'who') return await showWho();
     if (parts[0] === 'yt-signin') return await showYtSignin();
     if (parts[0] === 'twitch-signin') return await showTwitchSignin();
     if (parts[0] === 'stremio-signin') return await showStremioSignin();
     if (parts[0] === 'stremio') return await showStremio();
     if (parts[0] === 'twitch') return await showTwitch(parts[1] || '', parts.slice(2).join('/'));
+    if (parts[0] === 'yt' && parts[1] === 'ch' && parts[2]) return await showYtChannel(parts[2], ['shorts', 'live'].includes(parts[3]) ? parts[3] : 'videos');
     if (parts[0] === 'yt') return await showYouTube(parts[1] || 'home', parts.slice(2).join('/'));
     if (parts[0] === 'lib' && parts[1] && parts[2]) return await showSection(parts[1], parts[2], parts[3], parts[4], parts[5]);
     if (parts[0] === 'coll' && parts[1] && parts[2]) return await showCollection(parts[1], parts.slice(2).join('/'));
@@ -467,7 +509,7 @@ export async function route() {
     // A visit to Home: one tip, the first that has something to say: the settings button's (public/signedout.js), then the
     // info button's (public/info.js: while the gear speaks it only turns white), then the phone button's (public/phones.js).
     // The others wait for a later visit.
-    if (arrived && chromeActive === 'home' && !$('bar').hidden) { const g = gearTipVisit(); if (!infoTipVisit(!g) && !g) phoneTipVisit(); }
+    if (!CHOOSE && arrived && chromeActive === 'home' && !$('bar').hidden) { const g = gearTipVisit(); if (!infoTipVisit(!g) && !g) phoneTipVisit(); }
     return;
   } catch (err) {
     if (err.message === 'signed out') return;
@@ -489,16 +531,27 @@ export async function boot() {
     setTimeout(() => { if (card && card.isConnected) boot(); }, 5000);
     return;
   }
+  if (CHOOSE) return startGuest(route, settingsChangedElsewhere);
   if (!session.authed) return showLogin();
   start();
 }
 // Signed in: a friend may still be waiting to be let in; an account with Plex
-// Home profiles asks who's watching the first time on this car.
+// Home profiles asks which user it is, the first time on this car (or each time: its own switch). Joining what another
+// screen plays comes before that question and needs no user (public/join.js askFirst); but with a PIN on any of them, what
+// plays is not named and joining asks for the user first, so a joined screen connects only then.
 export async function start() {
   if (isFriend() && session.friend.state !== 'on') return showFriendWait();
-  connectCar();
+  if (toPc()) return location.replace('/pc');
+  const asks = !justPicked() && (!session.profile || !session.profile.chosen || !!session.profile.ask);
+  if (!(asks && isRear)) connectCar();
   await loadProfiles();
-  if (profiles.length > 1 && (!session.profile || !session.profile.chosen || session.profile.ask)) return showWho(true);
+  if (asks && profiles.length > 1) {
+    const pin = profiles.some(p => p.protected);
+    pickFirst();
+    if (!(isRear && pin)) { connectCar(); await askFirst(pin); }
+    return showWho(true);
+  }
+  connectCar();
   searchHint();
   gamesIndex();
   warmGameArt(); // (the console panels' pictures, fetched now so the Games page opens with them)
@@ -516,13 +569,19 @@ export async function start() {
 // Phones, tablets, Windows and Mac use the Fullscreen API (util.js: with Safari's older names, which an iPad may have).
 export { isTesla };
 const fsApi = fsCan; // (never in the vehicle: util.js isTesla)
+// Sent here from /pc to sign in first (server.js): back to it once, after signing in.
+function toPc() {
+  try { if (sessionStorage.getItem('tc-to') !== 'pc') return false; sessionStorage.removeItem('tc-to'); } catch { return false; }
+  return !isFriend();
+}
 function fsArrived() {
+  if (new URLSearchParams(location.search).get('to') === 'pc') { try { sessionStorage.setItem('tc-to', 'pc'); } catch {} }
   // Back from YouTube's redirect (or our ?fs=1 marker): we're full screen in the car.
   const viaYt = (() => { try { return /(^|\.)youtube\.com$/.test(new URL(document.referrer).hostname); } catch { return false; } })();
   if (viaYt || /[?&]fs=1/.test(location.search)) { try { sessionStorage.setItem('tc-fs', '1'); } catch {} }
   if (location.search) history.replaceState(history.state, '', location.pathname);
 }
-fsArrived();
+if (!CHOOSE) fsArrived();
 const fsDone = () => { try { return sessionStorage.getItem('tc-fs') === '1'; } catch { return false; } };
 export function renderFs() {
   // Hidden in the car once the YouTube hop has made it full screen (Settings → Display can still do it again).
@@ -549,10 +608,10 @@ function teslaHop() {
 }
 onFsChange(renderFs);
 
-// Sideways rows show when there's more: the edge with more fades out, and a
-// round arrow (our glass button) on that edge moves one screenful. Every
+// Sideways rows show when there's more: a round arrow (our glass button) on
+// that edge moves one screenful. Every
 // .row and episode strip gets this as it appears, whichever page drew it.
-// A line of chips (a service's categories, a page's tabs: `chips`) gets the same, sized for a chip: a smaller arrow
+// A line of chips (a service's categories, a page's tabs: `chips`) gets the same with its edge faded out, sized for a chip: a smaller arrow
 // inside the line's own ends (a line beside a heading has no margin to put it in), a press moving most of the line's
 // width; the mouse wheel moves it along while there is more that way (at either end the page scrolls as usual), and
 // the chip that is on is brought into view as the line is drawn. A line that wraps, or fits, shows none of it.
@@ -673,7 +732,7 @@ $('search-form').onsubmit = (e) => {
 // One search box, which follows where you are: on Spotify's pages it searches Spotify, on
 // YouTube's it searches YouTube, anywhere else everything. ('netflix', 'appletv', 'prime', a web service's id, 'spotify', 'ytmusic', 'youtube', 'twitch' or '').
 const webScope = () => { const m = /^#\/w\/([a-z0-9]+)$/.exec(routeNow()); return m && isWeb(m[1]) ? m[1] : ''; };
-export const searchScope = () => routeNow() === '#/netflix' ? 'netflix' : /^#\/appletv(\/|$)/.test(routeNow()) ? 'appletv' : /^#\/prime(\/|$)/.test(routeNow()) ? 'prime' : webScope() ? webScope() : /^#\/((lib|pod|album|artist|mpl)\/spotify(\/|$)|search\/@spotify\/)/.test(routeNow()) ? 'spotify'
+export const searchScope = () => CHOOSE && guestService(routeNow().replace(/^#\/?/, '').split('/')) ? '' : routeNow() === '#/netflix' ? 'netflix' : /^#\/appletv(\/|$)/.test(routeNow()) ? 'appletv' : /^#\/prime(\/|$)/.test(routeNow()) ? 'prime' : webScope() ? webScope() : /^#\/((lib|pod|album|artist|mpl)\/spotify(\/|$)|search\/@spotify\/)/.test(routeNow()) ? 'spotify'
   : /^#\/((lib|album|artist|mpl)\/ytmusic(\/|$)|search\/@ytmusic\/)/.test(routeNow()) ? 'ytmusic'
   : /^#\/(yt(\/|$)|search\/@youtube\/)/.test(routeNow()) ? 'youtube' : /^#\/(twitch(\/|$)|search\/@twitch\/)/.test(routeNow()) ? 'twitch' : '';
 const SCOPE_NAME = { netflix: 'Netflix', appletv: 'Apple TV', prime: 'Prime Video', spotify: 'Spotify', ytmusic: 'YouTube Music', youtube: 'YouTube', twitch: 'Twitch' };
@@ -688,8 +747,8 @@ let typeTimer = null, dropSeq = 0;
 // A game never starts from Search: it opens on the Games tab, highlighted.
 let gamesCache = null, gamesAt = 0;
 export async function gamesIndex() {
-  if (isFriend()) return [];
-  if (gamesCache && Date.now() - gamesAt < 60e3) return gamesCache;
+  if (CHOOSE || isFriend()) return [];
+  if (gamesCache && !refreshing() && Date.now() - gamesAt < 60e3) return gamesCache;
   try {
     const { pcs, ps } = await api('/api/games');
     const list = [];
@@ -850,18 +909,30 @@ $('search').addEventListener('input', () => {
 $('search').addEventListener('focus', () => { const q = $('search').value.trim(); if (q.length >= 2 && $('search-drop').hidden) showDrop(q); });
 $('search').addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrop(); $('search').blur(); } });
 document.addEventListener('pointerdown', (e) => { if (!$('search-drop').hidden && !e.target.closest('.s-wrap')) closeDrop(); });
-$('search-drop').addEventListener('click', (e) => { if (e.target.closest('a')) { closeDrop(); $('search').blur(); } });
+$('search-drop').addEventListener('click', (e) => {
+  const a = e.target.closest('a');
+  if (!a) return;
+  const q = $('search').value.trim(), only = searchScope(), href = a.getAttribute('href') || '';
+  closeDrop(); $('search').blur();
+  // What is opened from the list under the box has the search's results page behind it: closing it, or Back, comes to
+  // those results (kept as they were: library.js showSearch) rather than to the page the search was typed over.
+  if (q.length < 2 || !href.startsWith('#/') || href.startsWith('#/search/') || routeNow().startsWith('#/search/') || only === 'netflix' || only === 'appletv' || a.closest('[data-gkind]')) return; // (a game starts where it is: nothing navigates under it)
+  e.preventDefault();
+  goTo(`#/search/${only ? `@${only}/` : ''}${enc(q)}`);
+  setTimeout(() => goTo(href), 0); // (after the results page has been arrived at: it is the page behind)
+});
 window.addEventListener('hashchange', () => closeDrop());
 $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) closeSheet(); });
 wirePlayer();
 // (Capture: before anything redraws, note how far down the page being left is.)
 window.addEventListener('hashchange', () => { if ($('player').hidden && trail.length && trail[trail.length - 1].hash === trailNow) { trail[trail.length - 1].y = scrollY; trail[trail.length - 1].name = pageName(trailNow); } }, true);
-window.addEventListener('hashchange', () => { placeNews(); if (session.authed) route().then(() => publishState()); });
+window.addEventListener('hashchange', () => { if (!CHOOSE) placeNews(); if (session.authed) route().then(() => publishState()); });
 startRoutes();
 boot();
 
 // Arrow keys and a controller move between cards and buttons (public/nav.js). During a
 // game the controller and keyboard belong to the game.
+let padAsked = false;
 initNav({
   mode: () => (game && !inPip() ? 'off' : !$('player').hidden ? 'player' : 'page'),
   back: () => history.back(),
@@ -878,8 +949,22 @@ initNav({
     tab: dockStep, sub: chipStep, step: (d) => pressMedia(d < 0 ? 'prev' : 'next'),
     menu: (at) => { const el = at.closest('[data-item]'), r = el && el.getBoundingClientRect(); if (el) el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 20 })); }, // (what holding it opens: watched.js)
     search: () => { const b = $('search-open'); if ($('bar').hidden) return; if (b.offsetWidth) b.click(); else $('search').focus(); },
+    refresh: () => pullRefresh(),
+  },
+  // The controller (Settings → Display → Controller, `pad`, this screen's own): 'pages' (not in a video, until someone says
+  // so), 'all' or 'off'. A game always has it, and one on another screen of the same vehicle has it from this one.
+  pad: {
+    may: (m) => !gameNear() && (prefs().pad === 'all' || (prefs().pad === 'pages' && m === 'page')),
+    pressed: (m) => {
+      if (m !== 'player' || padAsked || prefs().pad !== 'pages' || gameNear()) return;
+      padAsked = true; // (once a visit; answered by a finger only: the controller can't reach it)
+      const set = (v) => { pref.set('pad', v); toast('Settings → Display changes this'); };
+      toast('Use the controller for this video?', [{ label: 'Ignore', quiet: true, run: () => set('off') }, { label: 'Use it', run: () => set('all') }]);
+    },
   },
 });
+// Pull to refresh: the page drawn again, each service asked again (public/pullrefresh.js).
+initPull(() => (session.authed ? route() : Promise.resolve()));
 // A controller's LB and RB: the tab before or after, round the ends, pins too. Watch and Music raise their shelf, the ring on
 // the app last used there. LT and RT: the page's own tabs (its .lib-tabs, else its first line of chips with one lit).
 function dockStep(d) {

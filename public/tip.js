@@ -2,10 +2,11 @@
 // leaving the button white with a quiet cue on its icon until the tip is ended (its button used, or the tip dismissed).
 // One module for any top-bar button; the look is in style.css under "A tip out of a top-bar button".
 //
-//   const tip = buttonTip(button, { text, action, cue, stayMs, onOpen, onEnd, mark });
+//   const tip = buttonTip(button, { text, action, cue, stayMs, once, onOpen, onEnd, mark });
 //     text     what it says: a string, or a function asked each time it comes out
 //     action   optional: a dark chip at the end of the words naming what a tap does ('Sign in'); the whole tip is one tap
 //     cue      optional: the button's own icon cue, {run, rest, end} (below); the phone's morph by default
+//     once     said once: going back in, it is ended ('seen'), and the button is plain again
 //     mark     'info' for the (i): its ring and marks become the ✕ stroke for stroke (another icon turns into it)
 //   tip.show(out)   out of the button (a visit); while something else is up, or with out === false, only the white button
 //   tip.retract()   back into the button at once; the button stays white and its cue runs on
@@ -460,6 +461,7 @@ export function buttonTip(button, o) {
   };
   api.retract = () => {
     if (api.state === 'in' || api.state === 'ended') return;
+    if (opt.once && api.state === 'out') return api.end('seen');
     clearTimeout(stayT);
     if (api.state !== 'out') { settle(); hidePill(); liquid.pour(true); setState('in'); return; }
     setState('in');

@@ -11,6 +11,7 @@ The fix ships as a new image, and you're credited unless you'd rather not be.
 - Reaching another person's sign-ins, library or settings.
 - Getting in without signing in, or staying in after being signed out.
 - Making the server fetch or run something it shouldn't.
+- A website open in Browser reaching the home network, the server, or another person's profile.
 - A secret in a log, a page or an address.
 
 ## What is supported

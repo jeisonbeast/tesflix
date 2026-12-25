@@ -271,7 +271,8 @@ const of = (rects, slot) => rects.find(r => r.slot === slot);
   // Every other call of the player: the view itself, or a title a service has already opened (asked before its open), or what played coming back.
   const calls = [];
   for (const f of files) src(f).split('\n').forEach((l, i) => { for (const m of l.matchAll(/openPlayer\(([^)]*)\)/g)) if (!/function openPlayer|import /.test(l)) calls.push({ f, line: i + 1, args: m[1] }); });
-  const fine = (c) => c.f === 'playback.js' || /^'multi'/.test(c.args) || /'film'/.test(c.args) || /, (false|true), true$/.test(c.args.trim()) || c.f === 'app.js';
+  // ('xfile': an X video from its own file, opened as a library's video is: openPlayer's own first step, takeTile, asks for it. public/web.js playFile)
+  const fine = (c) => c.f === 'playback.js' || /^'multi'/.test(c.args) || /'film'/.test(c.args) || /^'xfile'/.test(c.args) || /, (false|true), true$/.test(c.args.trim()) || c.f === 'app.js';
   check(calls.every(fine), `every call of openPlayer is one that has been asked about already: ${calls.filter(c => !fine(c)).map(c => `${c.f}:${c.line} ${c.args}`).join('; ') || 'yes'} (${calls.length} calls)`);
   // A link that plays something is taken before the page moves.
   const add = src('mvadd.js');
@@ -323,6 +324,15 @@ const of = (rects, slot) => rects.find(r => r.slot === slot);
   check(heldUntil(l, { s: 20, t: 109.7, playing: true }, 'playing', 'playing', S) === null, '…a little behind where it would be (it ran short and caught up): not held');
   check(heldUntil([{ s: 10, t: 10, playing: true }, { s: 20, t: 20, playing: false }], { s: 40, t: 40, playing: true }, 'paused', 'playing', S) === 40, '…a live channel taken back to live: held until there');
   check(heldUntil([], { s: 20, t: 0, playing: false }, 'starting', 'paused', S) === null && heldUntil(l, { s: 10, t: 100, playing: true }, 'playing', 'playing', 5) === null, '…the first heard of a tile, and an anchor already kept: nothing held');
+}
+
+// ---- Every view with a playing picture skips by a double tap on its sides, as its skip buttons do (public/dtap.js) ------
+{
+  const src = (f) => fs.readFileSync(path.join(root, 'public', f), 'utf8');
+  for (const f of ['playback.js', 'follow.js', 'watch.js']) {
+    const s = src(f);
+    check(/wireDoubleTap\(/.test(s) && /go: skipBy,/.test(s) && /const skip = skipTally\(skipBy\);/.test(s), `${f}: a double tap on the picture's side skips, the way its own skip buttons do`);
+  }
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');

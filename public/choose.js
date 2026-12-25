@@ -1,7 +1,6 @@
-// Browse, for a follower at Choose (storyboard stage 7): the phone remote's own pages (public/remote.js as a chooser), over
-// this page's picture, which plays on underneath (its sound and its place are untouched). One feature at two sizes, not a
-// second browser: they browse as the main screen's person and profile, as a phone does (lib/remote.js CHOOSER), and the
-// server checks this follower's level on every request. They come back to the picture by their bar's Picture, a pick
+// Browse, for a follower at Choose: the vehicle's own pages (public/guest.js: what differs in them for a guest), over this
+// page's picture, which plays on underneath (its sound and its place are untouched). They browse as the main screen's
+// person and profile, as a phone does (lib/remote.js CHOOSER), and the server checks this follower's level on every request. They come back to the picture by their header's Back to the picture, a pick
 // played now, or this follower's level taken back (closeBrowse here too). Used by public/watch.js (`watch`, a device
 // joined by code) and public/follow.js (a signed-in following screen, by its own screen's id).
 let frame = null, onBack = null;
@@ -16,7 +15,7 @@ export function openBrowse(as, back) {
     frame.className = 'browse-layer';
     frame.title = 'Browse';
     frame.dataset.as = String(as);
-    frame.src = `/remote.html?choose=${encodeURIComponent(as)}`;
+    frame.src = `/?choose=${encodeURIComponent(as)}`;
     document.body.appendChild(frame);
   }
   frame.hidden = false;

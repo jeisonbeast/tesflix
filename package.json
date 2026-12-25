@@ -1,6 +1,6 @@
 {
   "name": "tesflix",
-  "version": "1.2.0",
+  "version": "1.5.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "description": "Self-hosted TesFlix server: plays your Plex, Jellyfin and IPTV in the Tesla browser, including in Drive.",
@@ -10,7 +10,7 @@
     "start": "node server.js",
     "licences": "node tools/licence-check.mjs",
     "names": "node tools/name-check.mjs",
-    "test": "node test/parsers-test.mjs && node test/playlist-test.mjs && node test/plex-lookup-test.mjs && node test/demux-test.mjs && node test/relay-check.mjs && node test/relay-live-check.mjs && node test/remote-test.mjs && node test/follow-test.mjs && node test/takeover-test.mjs && node test/browsers-test.mjs && node test/mirror-test.mjs && node test/multiview-test.mjs && node test/multiview-ui-test.mjs && node test/multiview-follow-test.mjs && node test/follow-sound-test.mjs && node test/watch-test.mjs && node test/phone-test.mjs && node test/routes-test.mjs && node test/profiles-test.mjs &&node test/moonlight-test.mjs && node test/games-test.mjs && node test/game-delay-test.mjs && node test/touchpad-test.mjs &&node test/notices-test.mjs && node test/signins-test.mjs && node test/tickets-test.mjs && node test/sessions-test.mjs && node test/warm-test.mjs && node test/browsermem-test.mjs && node test/devbrowse-test.mjs && node test/rollup-test.mjs && node test/live-test.mjs && node test/rename-test.mjs && node test/name-check-test.mjs && node tools/name-check.mjs && node test/devices-test.mjs && node test/devices-home-test.mjs && node test/devices-title-test.mjs && node test/run-friends.mjs && node test/run-access.mjs"
+    "test": "node tools/run-tests.mjs"
   },
   "engines": {
     "node": ">=20"

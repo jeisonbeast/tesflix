@@ -54,7 +54,27 @@ remote.answerAsk(TESLA, REAR, true);
 ok(remote.leadOf(REAR) === TESLA && config.get().screens[TESLA].followers[REAR].allowed === true, 'held to allow: it follows, and is kept as allowed');
 ok(!remote.leadOf(IPAD), 'another network: not followed');
 ok(!remote.mayFollow(TESLA, IPAD) && remote.frontOf(IPAD) === null, '…it gets nothing of the main screen: no stream (leadOf), no commands (frontOf)');
-{ const m = remote.mainsFor(IPAD); ok(m.length === 1 && m[0].asks && m[0].title === 'Tears of Steel' && m[0].thumb, '…its picker shows the title and poster, saying it asks first'); }
+{ const m = remote.mainsFor(IPAD); ok(m.length === 1 && m[0].asks && m[0].title === 'Tears of Steel' && m[0].thumb && m[0].pct === null, '…its picker shows the title and poster, saying it asks first (and no place, with no length known)'); }
+remote.setState(TESLA, { view: 'player', sk: 'plex', id: '1', title: 'Tears of Steel', thumb: '/api/src/plex/img?p=1', time: 100, duration: 400, state: 'playing', sync: { t: 100, playing: true, rate: 1, at: now } });
+ok(remote.mainsFor(IPAD)[0].pct === 25, '…and how far in it is, for the bar on its picture');
+{ const mt = tesla.saw('mains').pop(), mr = rear.saw('mains').pop(), mi = ipad.saw('mains').pop();
+  ok(mt && !mt.list.length && !mt.joined, 'a main screen with only joined screens beside it has nothing to join');
+  ok(mr.list.length === 1 && mr.list[0].name === 'Tesla' && mr.list[0].title === 'Tears of Steel' && mr.joined === TESLA && mi.list.length === 1 && mi.joined === null, 'the others hear which main screens are on and what each plays, and which one they have joined (one not allowed yet: none)');
+  const CASEY = { role: 'friend', uid: 'casey' }, A = 'scr-casey-0001', B = 'scr-casey-0002', ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/136.0 Safari/537.36';
+  for (const id of [A, B]) remote.claimCar(id, CASEY);
+  { const q = req(), r = res(); q.socket = { destroyed: true }; remote.screenStream(q, r, B, { ip: '10.2.2.2', screen: 'b', ua }); await new Promise(z => setImmediate(z)); }
+  const a = open(remote, A, { ip: '10.2.2.2', screen: 'a', ua }), last = () => a.saw('mains').pop(), b = open(remote, B, { ip: '10.2.2.2', screen: 'b', ua });
+  const idle = last(); ok(!a.saw('mains')[0].list.length, 'a page that left as it connected is not a screen that is on'); remote.setState(B, { view: 'player', sk: 'plex', id: '9', title: 'Sintel', time: 0, state: 'playing' });
+  const C = 'scr-casey-0003', third = (remote.claimCar(C, CASEY), open(remote, C, { ip: '10.9.9.9', screen: 'c', ua })); await new Promise(z => setTimeout(z, 5)); remote.setState(C, { view: 'player', sk: 'plex', id: '10', title: 'Later', time: 0, state: 'playing' });
+  ok(remote.mainsFor(A).map(m => m.title).join() === 'Later,Sintel', 'the picker: the last to start playing comes first'); third.q.emit('close');
+  const plays = last(), n = a.saw('mains').length; remote.setState(B, { view: 'player', sk: 'plex', id: '9', title: 'Sintel', time: 5, state: 'playing' }); const same = a.saw('mains').length === n; b.q.emit('close');
+  ok(idle.list.length === 1 && idle.list[0].title === '' && plays.list[0].title === 'Sintel' && plays.joined === null && same && !last().list.length, 'two main screens: each hears the other is on, what it starts playing (not its every report), and that it went off'); a.q.emit('close'); }
+{ const m = () => remote.mainsFor(IPAD)[0], base = { view: 'player', sk: 'plex', id: '1', title: 'Tears of Steel', time: 100, duration: 400, state: 'playing', sync: { t: 100, playing: true, rate: 1, at: now } };
+  remote.setState(TESLA, { ...base, art: '/api/src/plex/img?p=2' }); const a = m();
+  remote.setState(TESLA, { ...base, art: 'https://elsewhere.test/x.jpg', state: 'paused' }); const b = m();
+  remote.setState(TESLA, { ...base, live: true }); const c = m();
+  ok(a.art === '/api/src/plex/img?p=2' && a.left === 300 && !a.paused && !a.live && b.art === '' && b.paused && c.live && c.left === null, '…its wide picture (only one of this server’s), the time left, and paused or live');
+  remote.setState(TESLA, base); }
 ok(remote.mayPeek(TESLA, IPAD) && !remote.mayPeek(TESLA, THEIRS), 'a still is for screens of the same account: never another account’s');
 const theirs = open(remote, THEIRS, { ip: '10.1.1.1', screen: 'x', rear: true });
 remote.setState(THEIRS, { view: 'browse' });
@@ -250,18 +270,18 @@ ok(remote.leadOf(REAR) === TESLA, '…and follows what it plays next');
   const ch = remote.chooserScreen(REAR);
   ok(ch.lead === TESLA && ch.name === remote.nameOf(REAR) && ch.key === `s:${REAR}` && ch.kind === 'screen', `…at Choose: it picks for the main screen it follows, named as it is there (“${ch.name}”)`);
   ok(err(() => remote.chooserScreen(THEIRS)) === 'NO_FRONT', '…another person’s screen has no main screen of this one’s to pick for');
-  const yes = ['toggle', 'pause', 'resume', 'seek', 'skip', 'stop', 'hear', 'mtoggle', 'mnext', 'mprev', 'mseek', 'mstop', 'play', 'music', 'next', 'chan', 'mjump', 'mshuffle', 'mrepeat'];
-  const no = ['sub', 'audio', 'quality', 'fav', 'kbtext', 'kbkey', 'nav', 'game', 'mlist', 'mqueue', 'queue', 'nonsense'];
+  const yes = ['toggle', 'pause', 'resume', 'seek', 'skip', 'stop', 'hear', 'mtoggle', 'mnext', 'mprev', 'mseek', 'mstop', 'play', 'music', 'next', 'game', 'chan', 'mjump', 'mshuffle', 'mrepeat'];
+  const no = ['sub', 'audio', 'quality', 'fav', 'kbtext', 'kbkey', 'nav', 'mlist', 'mqueue', 'queue', 'nonsense'];
   const named = (t) => (t === 'stop' ? { type: t, view: 'player', sk: 'plex', id: '6' } : { type: t }); // (Stop names what it stops: below)
   ok(yes.filter(t => t !== 'mstop').every(t => !err(() => remote.chooserMay(ch, named(t)))) && no.every(t => err(() => remote.chooserMay(ch, { type: t })) === 'REAR_LOCKED') && remote.CHOOSER_CMDS.slice().sort().join() === yes.slice().sort().join(),
-    `its commands: Control’s and picking what plays (${yes.length}); not the main screen’s subtitles, quality or stars, the PC’s keyboard, a page or a game (${no.length} refused)`);
-  // A security review (2026-12-10): Stop names what it stops, as a following screen's and a device's do; a game on the main
-  // screen stays its own; a command's type is text.
+    `its commands: Control’s and picking what plays (${yes.length}); not the main screen’s subtitles, quality or stars, the PC’s keyboard or a page (${no.length} refused)`);
+  // A security review (2026-12-10): Stop names what it stops, as a following screen's and a device's do; a command's type is
+  // text. A game on the main screen: Stop alone, whoever started it (the owner's decision).
   ok(err(() => remote.chooserMay(ch, { type: 'stop', view: 'player', sk: 'plex', id: '5' })) === 'OTHER_TITLE' && err(() => remote.chooserMay(ch, { type: 'stop' })) === 'OTHER_TITLE' && err(() => remote.chooserMay(ch, { type: 'mstop', view: 'music' })) === 'OTHER_TITLE',
     'its Stop naming another title, or nothing, stops nothing (music’s Stop while a film plays too)');
   remote.setState(TESLA, { view: 'game', kind: 'pc', title: 'A game' });
-  ok(['stop', 'toggle', 'pause', 'resume', 'skip', 'seek'].every(t => err(() => remote.chooserMay(ch, { type: t, view: 'game', kind: 'pc', d: 10, t: 5 })) === 'REAR_LOCKED') && !err(() => remote.chooserMay(ch, { type: 'play', sk: 'plex', id: '9' })),
-    'a game on the main screen: its stop, pause, skip and seek are the main screen’s (refused); picking something else still may');
+  ok(!err(() => remote.chooserMay(ch, { type: 'stop', view: 'game', kind: 'pc', title: 'A game' })) && ['mstop', 'toggle', 'pause', 'resume', 'skip', 'seek'].every(t => err(() => remote.chooserMay(ch, { type: t, view: 'game', kind: 'pc', d: 10, t: 5 })) === 'REAR_LOCKED') && !err(() => remote.chooserMay(ch, { type: 'play', sk: 'plex', id: '9' })),
+    'a game on the main screen: stopped by its kind and title; its pause, skip and seek are the main screen’s (refused); picking something else still may');
   remote.setState(TESLA, { view: 'music', sk: 'plex', id: 's1', title: 'A song', state: 'playing' });
   ok(!err(() => remote.chooserMay(ch, { type: 'mstop', view: 'music' })), 'music on the main screen: its Stop, naming music, may');
   remote.setState(TESLA, { view: 'player', sk: 'plex', id: '6', title: 'Film' });
@@ -345,6 +365,16 @@ let mainOff = null;
   remote.setPhoneKeep(OWNER, 'idle');
   ok(remote.rightsLapsed(TESLA, now - 40 * 60e3, now - 31 * 60e3) === 'idle' && remote.rightsLapsed(TESLA, now - 40 * 60e3, now - 60e3) === '', '…kept only while used: idle half an hour, they end (“idle”); used a minute ago, they hold');
   remote.setPhoneKeep(OWNER, 'day');
+}
+// A game on one screen of the vehicle: a controller paired to it reaches the other's page too, which is told to leave it alone.
+{
+  const has = (s) => (s.saw('gaming').pop() || {}).on;
+  const was = remote.stateOf(TESLA);
+  remote.setState(TESLA, { view: 'browse' }); remote.setState(REAR, { view: 'game', kind: 'xbox', title: 'A game' });
+  ok(has(tesla) === true && has(rear) === false && !has(ipad), 'a game on the rear screen: the main screen of the same vehicle leaves the controller to it; the screen that plays it, and one that is no vehicle, are told nothing');
+  remote.setState(REAR, { view: 'browse' });
+  ok(has(tesla) === false, '…and has it back as the game ends');
+  remote.setState(TESLA, was);
 }
 const before = now;
 tesla.q.emit('close');

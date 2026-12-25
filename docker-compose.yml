@@ -17,8 +17,8 @@ services:
       # LAN address of Plex. Optional: without it the server finds Plex through your account.
       # PLEX_URL: "http://192.168.1.10:32400"
       VIDEO_ENCODER: "libx264"      # or h264_vaapi (Intel/AMD iGPU), h264_qsv, h264_nvenc
-      MAX_HEIGHT: "1080"
-      MAX_VIDEO_KBPS: "6000"
+      # MAX_HEIGHT: "1080"          # caps how tall video is sent; not set: no limit (vehicles get up to 1080p)
+      # MAX_VIDEO_KBPS: "8000"      # caps one stream; not set: each quality its own rate. Below 8000 Plex sends 720p
       # MAX_STREAMS: "4"            # videos at once; not set: no limit
       # FRIEND_STREAMS: "2"         # of those, for one friend
     # Uncomment for Intel/AMD hardware encoding with VIDEO_ENCODER=h264_vaapi:

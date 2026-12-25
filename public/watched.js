@@ -4,7 +4,7 @@ import { routeNow } from './util.js';
 import { route } from './app.js';
 import { api, homeCache, homeLoading, homeRefreshed, loadHomes, sized, toast, view } from './core.js';
 import { epCode, itemsByKey } from './cards.js';
-import { carId, closeSheet } from './phones.js';
+import { QUEUE_AT, carId, closeSheet } from './phones.js';
 
 // ---- Watched / unwatched ----------------------------------------------------------
 // Long-press a poster, an episode or a season (or ⋯ on a show page) to mark it
@@ -59,7 +59,7 @@ async function addToUpNext(it) {
   const [title, sub] = itemHeading(it);
   const art = it.type === 'episode' ? (it.thumb || it.art) : (it.poster || it.thumb);
   try {
-    await api('/api/car/queue', { body: { car: carId, op: 'add', sk: it.sk, id: it.id, title, sub, thumb: art && art.startsWith('/api/src/') ? art : '' } });
+    await api(QUEUE_AT, { body: { car: carId, op: 'add', sk: it.sk, id: it.id, title, sub, thumb: art && art.startsWith('/api/src/') ? art : '' } });
     toast('Added to Up Next');
   } catch (err) { toast(err.code === 'QUEUED' ? 'Already in Up Next' : err.message); }
 }

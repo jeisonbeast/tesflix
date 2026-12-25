@@ -3,7 +3,7 @@
 // once they sign in like a TV (a code at twitch.tv/activate), and streams then play as them.
 import { $, esc, enc } from './util.js';
 import { goTo, routeNow } from './util.js';
-import { backdrop, chrome, codeTiles, lastArt } from './app.js';
+import { HELD, backdrop, chrome, codeTiles } from './app.js';
 import { allSections, api, reloadSession, sized, toast, view } from './core.js';
 import { BRAND, ICONS } from './icons.js';
 import { setupPage, waitLine } from './setup.js';
@@ -17,7 +17,7 @@ const channelsRow = (list) => list.length ? `<h2>Channels</h2><div class="row">$
 export async function showTwitch(tab = '', arg = '') {
   await allSections();
   chrome(true, 'twitch');
-  backdrop(lastArt);
+  backdrop(HELD);
   const here = routeNow();
   const still = () => routeNow() === here && !!$('tw-body');
   const on = tab === 'cat' ? 'categories' : ['following', 'live', 'categories'].includes(tab) ? tab : '';
@@ -46,7 +46,7 @@ export async function showTwitch(tab = '', arg = '') {
     } else if (tab === 'cat' && arg) {
       const r = await api(`/api/twitch/category/${enc(arg)}`);
       if (!still()) return;
-      body.innerHTML = `<h2>${esc(r.title)}</h2>${grid(r.items)}`;
+      body.innerHTML = `<h2 class="tw-cat">${esc(r.title)}</h2>${grid(r.items)}`;
     } else if (tab === 'live') {
       const { items } = await api('/api/twitch/top');
       if (!still()) return;

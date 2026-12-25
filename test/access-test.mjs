@@ -278,7 +278,7 @@ await owner.req('POST', '/api/admin/tv/tvmine01', { share: 'all' });
 // ---- limits ------------------------------------------------------------------------------------------------------
 a = (await owner.req('GET', '/api/admin/access')).body;
 const g3 = a.people.find(p => p.username === 'guest3');
-ok(a.limits.total === null && Object.keys(a.limits.everyone).length === 0 && g3.streams === 2 && g3.height === 1080 && g3.bytes === 0, 'limits as they come: the server’s own (two videos a person, 1080p, no data limit)');
+ok(a.limits.total === null && Object.keys(a.limits.everyone).length === 0 && g3.streams === 2 && g3.height === 0 && g3.bytes === 0, 'limits as they come: the server’s own (two videos a person, no limit on the picture or on data)');
 a = (await owner.req('POST', '/api/admin/limits', { total: 6, streams: 3, height: 720, gb: 100 })).body;
 ok(a.limits.total === 6 && a.people.find(p => p.username === 'guest3').streams === 3 && a.people.find(p => p.username === 'guest3').height === 720 && a.people.find(p => p.username === 'guest3').bytes === 100e9, 'a line for everyone holds for each person');
 a = (await owner.req('POST', `/api/admin/limits/${g3.uid}`, { streams: 1, height: 480 })).body;

@@ -2,7 +2,7 @@
 // a week ahead) and Library. Each person signs in to their own account; one with no plan is told so.
 import { $, esc } from './util.js';
 import { goTo, routeNow } from './util.js';
-import { backdrop, chrome, codeTiles, lastArt } from './app.js';
+import { HELD, backdrop, chrome, codeTiles } from './app.js';
 import { api, clock, pref, reloadSession, signedOutBy, toast, view } from './core.js';
 import { BRAND } from './icons.js';
 import { setupPage, waitLine } from './setup.js';
@@ -28,7 +28,7 @@ export async function showYtv(tab, arg) {
   if (!st.signedIn) return signIn();
   if (!st.on) return noPlan(st.account);
   chrome(true, 'ytv');
-  backdrop(lastArt);
+  backdrop(HELD);
   tab = TABS.some(t => t[0] === tab) ? tab : 'home'; // (opened from the dock it starts on Home, as the other services do: it used to open on the tab last used, Live at first)
   if (tab === 'home') return homePage(arg);
   if (tab === 'library') return libraryPage();

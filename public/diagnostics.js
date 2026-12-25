@@ -2,6 +2,7 @@
 // this screen can do (play video, how fast its connection is, where the vehicle is). The detail is on /admin.
 // The car app gives it its own api() and toast() (they know about sign-in and the page).
 import { $, esc } from './util.js';
+import { hevcAsk } from './player.js';
 
 let api = null, toast = null;
 export function setup(deps) { api = deps.api; toast = deps.toast; }
@@ -53,7 +54,10 @@ export async function runDiagnostics() {
   const v = wc && await VideoDecoder.isConfigSupported({ codec: 'avc1.640028', codedWidth: 1920, codedHeight: 1080 }).then(r => r.supported).catch(() => false);
   const a = wc && await AudioDecoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2 }).then(r => r.supported).catch(() => false);
   const missing = [!window.isSecureContext && 'a secure connection (open TesFlix with https://)', !wc && 'WebCodecs, which TesFlix’s player is built on', wc && !v && 'H.264 video at 1080p', wc && !a && 'AAC sound'].filter(Boolean);
-  if ($('diag-screen')) $('diag-screen').innerHTML = row(!missing.length, 'Plays video', missing.length ? `No. This browser is missing ${missing.join(', and ')}.` : 'Yes');
+  // HEVC (H.265): a screen that decodes it gets an HEVC file as it is, so the server converts nothing (lib/ffmpeg-args.js canCopyVideo).
+  const h = v ? await hevcAsk() : 0;
+  const hevc = row(h ? true : null, 'Plays HEVC', h === 10 ? 'Yes, 8- and 10-bit. HEVC films without HDR are sent as they are.' : h ? 'Yes, 8-bit only. 10-bit HEVC films are converted first.' : 'No. HEVC films are converted first.');
+  if ($('diag-screen')) $('diag-screen').innerHTML = row(!missing.length, 'Plays video', missing.length ? `No. This browser is missing ${missing.join(', and ')}.` : 'Yes') + (v ? hevc : '');
   if (!$('diag')) return;
   // How many things need attention: counted as each part answers.
   const wrong = { server: 0, enc: null, src: null };

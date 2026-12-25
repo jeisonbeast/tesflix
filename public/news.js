@@ -88,7 +88,7 @@ export const TOUR = [
     next: () => ({}) },
   { title: 'Games, with a controller', art: ART.games, get text() { return friend() ? 'Pair a controller and play with your own Xbox, GeForce NOW or PlayStation account.' : 'Pair a controller and play from the cloud, your console or your PC.'; },
     next: () => friend() && !session.xbox && !session.gfn && !session.psn ? { label: 'Add a game service', go: '#/settings/sources' } : { label: 'Open Games', go: '#/games' } }, // (a friend with none yet is shown where to add one)
-  { title: 'Phones and other screens', art: ART.phones, text: 'A phone becomes a remote with one scan; other screens can follow what plays here.',
+  { title: 'Phones and other screens', art: ART.phones, text: 'A phone becomes a remote with one scan; other screens can join what plays here.',
     next: () => ({ label: 'Pair a phone', go: '#/settings/devices' }) },
 ];
 
@@ -98,6 +98,16 @@ export const TOUR = [
 // 2026-12-08d, and the rear screen's of 2026-12-03 were taken out on 2026-12-11: the first meant nothing to someone
 // new, the second was said again, with allowing, by 2026-12-08c.)
 export const RELEASES = [
+  { id: '2026-12-23', when: 'December 23', items: [
+    { title: 'X', service: true, svc: 'xcom', icon: ICONS.xcom, text: 'Videos and live broadcasts from your own X account. Swipe up for the next one.',
+      next: () => !session.xcomOk ? null : session.xcom ? { label: 'Open', go: '#/w/xcom', on: true } : { label: 'Add X', go: '#/w/xcom' } }, // (each person's own, friends too; hidden when the server has it off)
+    { title: 'Browser', svc: 'browser', icon: ICONS.globe, text: 'Any website on this screen, with your own favorites and start page.',
+      next: () => !session.browserOk ? null : session.browser ? { label: 'Settings', go: '#/settings/browser', on: true } : { label: 'Add Browser', go: '#/settings/sources' } }, // (offered where the server's Chrome has its sandbox: lib/devbrowse.js)
+    { title: 'Shorts, one after another', icon: ICONS.shorts, text: 'Swipe up for the next Short, with Like and Dislike beside it.',
+      next: () => has('youtube') ? { label: 'Open', go: '#/yt/shorts' } : null },
+    { title: 'Guests can pick from a tablet', icon: ICONS.tv, text: 'Set a tablet to Choose, and it browses these pages and starts films, music and games here.',
+      next: () => friend() ? null : { label: 'Devices', go: '#/settings/devices' } },
+  ] },
   { id: '2026-12-15b', when: 'December 15', items: [
     { title: 'Scores', art: ART.scores, text: 'Live scores for the leagues and teams you pick, in a strip under the picture.',
       next: () => (!session.scoresOk ? null : { label: 'Open Settings', go: '#/settings/scores' }) }, // (each person's own, friends too; hidden when the server has it off: SCORES)
@@ -115,7 +125,7 @@ export const RELEASES = [
       next: () => !session.crunchyrollOk ? null : session.crunchyroll ? { label: 'Open', go: '#/w/crunchyroll', on: true } : { label: 'Add Crunchyroll', go: '#/w/crunchyroll' } }, // (each person's own, friends too; hidden when the server has it off)
   ] },
   { id: '2026-12-08c', when: 'December 8', items: [
-    { title: 'Main and following screens', icon: ICONS.tv, text: 'Your other screens can follow what plays here, and you choose what each may do.',
+    { title: 'Main and joined screens', icon: ICONS.tv, text: 'Your other screens can join what plays here, and you choose what each may do.',
       next: () => ({ label: 'Devices', go: '#/settings/devices' }) },
   ] },
   { id: '2026-12-08b', when: 'December 8', items: [

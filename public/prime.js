@@ -9,7 +9,7 @@
 // there is no scrubber; its sign-in says so once (the browse pages no longer carry an SD marker, 2026-12-12). Its live pages (Sports, News, Live TV with its guide) are drawn by prime-live.js: free channels and
 // included events, played the same way. Signing out is in Settings → Sources.
 import { $, esc, enc, goTo, routeNow } from './util.js';
-import { backdrop, chrome, codeTiles, lastArt } from './app.js';
+import { HELD, backdrop, chrome, codeTiles } from './app.js';
 import { PLAY_DARK, api, reloadSession, session, signedOutBy, toast, view } from './core.js';
 import { BRAND } from './icons.js';
 import { askUntilRead, askWhenReady, readyLine, setupPage, waitLine } from './setup.js';
@@ -100,8 +100,8 @@ function draw() {
   page.classList.remove('pv-searching', 'pv-grid-page');
   page.innerHTML = pageHtml(d);
   fit();
-  startBillboard('pv-bb', d.featured, bbText);
-  backdrop((d.featured[0] || {}).small || lastArt);
+  startBillboard('pv-bb', d.featured, bbText, (it) => backdrop(it.small || HELD));
+  if (!d.featured.length) backdrop(HELD);
   clearInterval(liveTick); liveTick = null;
   if (d.guide) startGuide(d.guide);
   if (LIVE_TABS.includes(d.tab)) {
@@ -159,7 +159,7 @@ export async function showPrime(sub, arg) {
     chrome(true, 'prime');
     data = kept.get(tab) || null;
     if (data) { view.innerHTML = '<div class="pv pv-page" id="pv"></div>'; draw(); }
-    else { backdrop(lastArt); view.innerHTML = `<div class="pv pv-page fade-in" id="pv"><section class="bb atv-bb pv-bb atv-bb-wait">${topHtml()}</section>${skeletonRows(3)}</div>`; fit(); }
+    else { backdrop(HELD); view.innerHTML = `<div class="pv pv-page fade-in" id="pv"><section class="bb atv-bb pv-bb atv-bb-wait">${topHtml()}</section>${skeletonRows(3)}</div>`; fit(); }
   } else { chrome(false); setupPage(`<div class="sc-body sc-center">${waitLine('Getting Prime Video ready…')}</div>`, { ...opts, narrow: true }); }
   let d;
   // (The server just updated or restarted: said, and waited for here; the page opens by itself when Prime Video is ready.)
@@ -215,7 +215,7 @@ async function moreRows() {
 // ---- A row's own page: its name, and its titles as a grid, more of them as it is scrolled ----------------
 async function showRow(id, mine) {
   chrome(true, 'prime');
-  backdrop(lastArt);
+  backdrop(HELD);
   grid = null;
   const head = (t) => `<div class="lib-head atv-room-head pv-row-head"><a class="glass-btn" href="#/prime${tab === 'home' ? '' : `/${tab}`}" aria-label="Back to Prime Video">${BACK}</a><h1>${esc(t)}</h1></div>`;
   view.innerHTML = `<div class="pv pv-page pv-grid-page fade-in" id="pv">${head(rowNames.get(id) || '')}${skeletonGrid()}</div>`;

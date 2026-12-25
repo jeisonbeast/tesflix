@@ -6,7 +6,7 @@
 // the server's splitter, the same clock. Its brightness and subtitles are its own. What it may do on the vehicle is its level, set with the
 // code and changed on the vehicle (lib/watch.js): at Watch nothing (each play button wears a lock, and a tap says who has
 // the controls); at Control play or pause, skip, seek and stop, for a film or music (a game stays the vehicle's); at
-// Choose also Browse: the phone remote's pages over the picture, to pick what plays for everyone (public/choose.js).
+// Choose also Browse: the vehicle's own pages over the picture, to pick what plays for everyone (public/choose.js).
 // Its sound, for headphones: one button, off on every fresh page until the person taps it (stage 3).
 // A multi-view on the vehicle (`multi`): its tiles, as the vehicle has them, the tile heard heard (public/mvmirror.js), from
 // its state as a device is told it (tiles' titles and times only); at Control a tap on another tile hears it for everyone.
@@ -14,6 +14,7 @@
 // same markup and classes.)
 import { FrameMeter, Player, aacPlayable, audioContext, filmShift, followPlace, movedOnFrom, setMasterVolume, soundCapable, soundLines, unlockAudio } from './player.js';
 import { CaptionLayer, SubLoader } from './captions.js';
+import { there, wireDoubleTap } from './dtap.js';
 import { $, esc, enc, clean, pretty, drawFsBtn, fsCan, fsToggle, onFsChange, queueRows, queueTo, LEVEL_NAME, closeLockCard, levelChip, lockCard, pulseChip, ringedInitial, skipTally } from './util.js';
 import { PAUSE_SVG, PLAY_SVG, fmt, pref, prefs, toast } from './core.js';
 import { closeBrowse, openBrowse } from './choose.js';
@@ -160,7 +161,8 @@ async function cmd(body) {
   } catch { toast('Can’t reach TesFlix. Try again.'); }
   return false;
 }
-const skip = skipTally((d) => cmd({ type: 'skip', d: Math.max(-600, Math.min(600, d)) }));
+const skipBy = (d) => cmd({ type: 'skip', d: Math.max(-600, Math.min(600, d)) });
+const skip = skipTally(skipBy);
 // A multi-view: a tap on a tile not heard, at Control, hears it for everyone (the vehicle does, and this device follows).
 function hearTap(e) {
   const slot = mv.tileAt(e.clientX, e.clientY);
@@ -369,6 +371,17 @@ $('wv').addEventListener('click', (e) => {
   else if (f === 'rew' || f === 'fwd') skip(b, f === 'rew' ? -10 : 30); // (skips add up: util.js)
   else if (f === 'mprev' || f === 'mtoggle' || f === 'mnext') cmd({ type: f });
   showControls();
+});
+// A double tap on the picture's left or right third skips 10 s a tap, as the vehicle's player does (dtap.js); at Watch,
+// the card that says who has the controls, by the skip button of that side.
+wireDoubleTap($('wv'), {
+  pic: () => $('wv-screen'),
+  can: () => may() && !!fp && !mv && there($('wv').querySelector('[data-f="rew"]')) && $('wv-menu').hidden,
+  shown: () => !$('wv-controls').classList.contains('hide'),
+  show: (on) => { if (on) showControls(); else hideControls(); },
+  go: skipBy,
+  at: () => fp && !mv && st && st.duration ? { t: fp.currentTime + filmShift(st), d: st.duration } : null,
+  refuse: (s) => { if (fp && !mv && !may()) { lockCard($('wv').querySelector(`[data-f="${s < 0 ? 'rew' : 'fwd'}"]`), `${mainName} has the controls`); showControls(true); } },
 });
 // Browse (at Choose): the vehicle's library over the picture, which plays on underneath; Picture, or a pick played now,
 // comes back here (public/choose.js).

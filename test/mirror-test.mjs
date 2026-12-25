@@ -63,11 +63,11 @@ ok(f.headers && f.headers['x-duration'] === '20' && f.headers['content-type'] ==
 ok(mirror.find(CAR, 0.0) && mirror.find(CAR, 0.0).seq === 0, 'the very start can be joined');
 ok(!mirror.find(CAR, 60), 'a moment well past the stream isn’t found');
 ok(!mirror.find('car-nobody-001', 5), 'another vehicle has nothing');
-// A still for the picker (GET /api/car/still): one small JPEG from the newest keyframe kept, made once in 3 s.
+// A still for the picker (GET /api/car/still): one JPEG from the newest keyframe kept, made once in 3 s.
 {
   const t0 = Date.now(), jpg = await mirror.still(CAR), ms = Date.now() - t0;
   const w = jpg && jpg.length > 4 ? (() => { for (let i = 2; i + 9 < jpg.length;) { if (jpg[i] !== 0xFF) { i++; continue; } const m = jpg[i + 1]; if (m >= 0xC0 && m <= 0xC3) return jpg.readUInt16BE(i + 7); i += 2 + jpg.readUInt16BE(i + 2); } return 0; })() : 0;
-  ok(jpg && jpg[0] === 0xFF && jpg[1] === 0xD8 && w === 320, `a still of what the screen plays: a JPEG 320 px wide (${jpg ? jpg.length : 0} bytes, ${ms} ms)`);
+  ok(jpg && jpg[0] === 0xFF && jpg[1] === 0xD8 && w === 640, `a still of what the screen plays: a JPEG as wide as it plays, ${w} px (${jpg ? jpg.length : 0} bytes, ${ms} ms)`);
   const t1 = Date.now(), again = await mirror.still(CAR);
   ok(again === jpg && Date.now() - t1 < 20 && mirror.stillStats.made === 1, '…asked again within 3 s: the same one, nothing made');
   ok(await mirror.still('car-nobody-001') === null, '…a screen with nothing kept has none');

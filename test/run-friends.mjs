@@ -14,7 +14,7 @@ fs.writeFileSync(path.join(dir, 'tesflix.json'), JSON.stringify({
   // Sign-ins as the friend the test switches off (Jamie, uuid-friend1) and as someone else would have left them:
   // switched off, every one of Jamie's goes and nobody else's (checked below, after the test).
   twitch: { accounts: { 'f:uuid-friend1|zz': { access: 'x', refresh: 'x' }, 'f:uuid-friend10': { access: 'keep' } } }, // (kept under a name of Jamie's that isn't the sign-in itself, so the test's own lists are as before)
-  stremio: { accounts: { 'f:uuid-friend1|zz': { authKey: 'x' }, 'f:uuid-friend10': { authKey: 'keep' } } },
+  stremio: { accounts: { 'f:uuid-friend1|zz': { authKey: 'x' }, 'f:uuid-friend10': { authKey: 'keep' } }, own: { 'f:uuid-friend1|zz': [{ id: 'a', base: 'https://a.test/secret', name: 'A' }], 'f:uuid-friend10': [{ id: 'b', base: 'https://b.test/secret', name: 'B' }] } },
   xbox: { accounts: { 'f:uuid-friend1': { refresh: 'x' }, 'f:uuid-friend10': { refresh: 'keep' } } },
   ps: { accountId: '', consoles: [], accounts: { 'f:uuid-friend1': { psn: { refresh: 'x' } }, 'f:uuid-friend10': { psn: { refresh: 'keep' } } } },
 }));
@@ -53,7 +53,7 @@ try {
     await new Promise(r => setTimeout(r, 4500)); // (the config is saved a moment after a change, and a profile folder is removed twice)
     const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'tesflix.json'), 'utf8'));
     const left = ['twitch', 'stremio', 'xbox', 'ps'].map(k => `${k}: ${Object.keys(cfg[k].accounts).join(' ')}`).join('; ');
-    const gone = ['twitch', 'stremio', 'xbox', 'ps'].every(k => Object.keys(cfg[k].accounts).join() === 'f:uuid-friend10');
+    const gone = ['twitch', 'stremio', 'xbox', 'ps'].every(k => Object.keys(cfg[k].accounts).join() === 'f:uuid-friend10') && Object.keys(cfg.stremio.own).join() === 'f:uuid-friend10';
     const profile = !fs.existsSync(path.join(dir, 'browser', 'uuid-friend1')) && fs.existsSync(path.join(dir, 'browser', 'uuid-friend10', 'chrome', 'Cookies'));
     console.log(`${gone ? 'ok  ' : 'FAIL'} switched off, Jamie’s service sign-ins are gone and another person’s stay (${left})`);
     console.log(`${profile ? 'ok  ' : 'FAIL'} …and their Chrome profile on the server`);

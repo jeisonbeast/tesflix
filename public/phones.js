@@ -1,5 +1,6 @@
 // Phones as remotes: pairing, what the car tells them, their commands, and Up Next.
-import { $, esc, enc, LEVEL_NAME, LEVEL_SAY, PHONE_SAY, levelChip, levelSaid, levelSays, levelSeg, rowSay, showSay } from './util.js';
+import { $, esc, enc, LEVEL_NAME, LEVEL_SAY, PHONE_SAY, levelChip, levelSaid, levelSays, levelSeg, rowSay, showSay, CHOOSE } from './util.js';
+import { pickNow } from './guest.js';
 import { goTo, routeNow } from './util.js';
 import { audioUnlocked, soundHeard } from './player.js';
 import { NAMED } from './pcinput.js';
@@ -9,9 +10,10 @@ import { ICONS } from './icons.js';
 import { PHONE_SVG, noCamera, waitLine } from './setup.js';
 import { curTrack, music, musicFrom, musicPlaying, nextTrack, playMusic, prevTrack, queueTrack, renderMusic, setShuffle, startTrack, stopMusic, toggleMusic } from './music.js';
 import { holdButton } from './settings.js';
-import { channelStep, current, hasChannels, listOn, openHanded, openQueued, player, qualities, renderRepeat, setAudio, setFav, setQuality, setSub, showControls } from './playback.js';
+import { channelStep, current, hasChannels, listOn, openHanded, pickOn, ytPick, openQueued, player, qualities, renderRepeat, setAudio, setFav, setQuality, setSub, shortsMore, shortsNext, showControls } from './playback.js';
 import { closeGame, game, gameInfo, inPip, openGame } from './games.js';
-import { askEnded, askRearSignin, askScreenRole, chosenBy as followChosen, follow,followAsk, followAsked, followConn, offerFront, pointed, serverNow, setLevel, setMyName, syncClock, update as followUpdate } from './follow.js';
+import { askEnded, askRearSignin, chosenBy as followChosen, follow,followAsk, followAsked, followConn, offerFront, pointed, resumeFollow, serverNow, setLevel, setMyName, syncClock, update as followUpdate } from './follow.js';
+import { joinMains } from './join.js';
 import { chosenBy, closePlayer, musicChosen, setRear, setWatchNotice } from './playback.js';
 import { multiCommand, multiMoved, multiNow } from './multiview.js';
 import { adding } from './mvadd.js';
@@ -26,6 +28,10 @@ import { buttonTip, comeGo } from './tip.js';
 
 export let carId = pref.get('carId', null);
 if (!carId) { carId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); pref.set('carId', carId); }
+/** Where a change to Up Next goes: this screen's own, or, from a guest's pages (public/guest.js), the main screen's. */
+export const QUEUE_AT = CHOOSE ? '/api/remote/queue' : '/api/car/queue';
+/** The main screen's Up Next, as a guest's pages hear of it. */
+export function guestQueue(list) { carQueue = list; renderNext(); }
 export let carEvents = null, lastPublish = 0, publishTimer = null, remoteCount = 0, carQueue = [];
 // This tab's own id (another screen of the same browser shares the car's id: see 'busy').
 const screenId = (() => { try { let v = sessionStorage.getItem('tesflix.screen'); if (!v) { v = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now(); sessionStorage.setItem('tesflix.screen', v); } return v; } catch { return ''; } })();
@@ -60,11 +66,15 @@ function newCarId() {
 }
 
 let saidVehicle = false;
+// Another screen of this vehicle plays a game: the controller is its own, not this page's (app.js initNav).
+let gaming = false;
+export const gameNear = () => gaming;
 export function connectCar() {
   if (carEvents) return;
+  resumeFollow();
   // Once a page load: what this screen is, for the server's own record of each vehicle (POST /api/vehicle).
   if (!saidVehicle) { saidVehicle = true; api('/api/vehicle', { body: { car: carId, screen: `${innerWidth}x${innerHeight} at ${Math.round(devicePixelRatio * 100) / 100}x (screen ${screen.width}x${screen.height})`, build: myBuild(), rear: isRear, lang: navigator.language || '' } }).catch(() => {}); }
-  carEvents = new EventSource(`/api/car/events?car=${enc(carId)}&screen=${enc(screenId)}${isRear ? '&rear=1' : ''}${screenRole ? '' : '&ask=1'}${navigator.maxTouchPoints > 0 ? '&touch=1' : ''}`); // (touch: an iPad says it is a Mac; its name comes from this)
+  carEvents = new EventSource(`/api/car/events?car=${enc(carId)}&screen=${enc(screenId)}${isRear ? '&rear=1' : ''}${navigator.maxTouchPoints > 0 ? '&touch=1' : ''}`); // (touch: an iPad says it is a Mac; its name comes from this)
   // Another screen of this browser has the car's id: this one is a vehicle of its own to the server.
   carEvents.addEventListener('busy', () => {
     if (carEvents) carEvents.close();
@@ -88,8 +98,9 @@ export function connectCar() {
   carEvents.addEventListener('moved', (e) => lostPlayer(JSON.parse(e.data)));
   carEvents.addEventListener('lead', (e) => followUpdate(JSON.parse(e.data)));
   carEvents.addEventListener('front', (e) => offerFront(JSON.parse(e.data)));
+  carEvents.addEventListener('mains', (e) => joinMains(JSON.parse(e.data)));
   carEvents.addEventListener('rearsignin', (e) => askRearSignin(JSON.parse(e.data)));
-  carEvents.addEventListener('role', () => askScreenRole());
+  carEvents.addEventListener('gaming', (e) => { gaming = !!JSON.parse(e.data).on; });
   carEvents.addEventListener('followers', (e) => { const d = JSON.parse(e.data); followerCount = d.count || 0; setRear(d); devicesChanged(); if (d.count) syncClock(true).then(() => publishState(true)); });
   carEvents.addEventListener('cmd', (e) => { try { handleCmd(JSON.parse(e.data)); } catch (err) { console.warn('remote command failed', err); } });
   carEvents.addEventListener('queue', (e) => { carQueue = JSON.parse(e.data) || []; renderNext(); });
@@ -121,6 +132,7 @@ export function renderRemoteCount() {
   comeGo($('remote-count'), !!remoteCount, 260); // (scale and fade, as the (i))
   const text = remoteCount ? `${remoteCount} phone${remoteCount > 1 ? 's' : ''} connected` : 'No phones connected';
   document.querySelectorAll('.live-count').forEach(el => { el.textContent = text; });
+  const on = $('rm-on'); if (on) on.hidden = !remoteCount; // (Settings → Devices: nobody to disconnect, no row)
   // Green only when a phone is actually connected.
   document.querySelectorAll('.sc-count .dot').forEach(el => { el.className = 'dot ' + (remoteCount ? 'ok' : 'na'); });
 }
@@ -149,16 +161,16 @@ function carState() {
   if (!current || !player) return { view: 'browse', hash: routeNow() };
   // A multi-view: the tile heard, as if it alone played (its title, live or not, playing or paused, its own time).
   const mv = current.sk === 'multi' ? multiNow() : null;
-  if (mv) return { ...playerState(), title: mv.title, sub: '', thumb: mv.thumb, live: mv.live, relay: false, onAir: false, fav: null, chan: false, state: mv.state, time: mv.time, duration: mv.duration, levels: [] };
+  if (mv) return { ...playerState(), title: mv.title, sub: '', thumb: mv.thumb, art: null, live: mv.live, relay: false, onAir: false, fav: null, chan: false, state: mv.state, time: mv.time, duration: mv.duration, levels: [] };
   return playerState();
 }
 function playerState() {
   return {
     view: 'player', hash: routeNow(), sk: current.sk, id: current.id,
-    title: current.title || $('p-title').textContent, sub: current.subtitle || $('p-sub').textContent, thumb: current.thumb || null,
-    live: !!(current.live || player.live), relay: !!current.relay, onAir: !!current.onAir, fav: current.canFav ? !!current.fav : null, state: player.state, // (fav null: nothing to keep a favourite in, no star)
+    title: current.title || $('p-title').textContent, sub: current.subtitle || $('p-sub').textContent, thumb: current.thumb || null, art: current.art || null,
+    live: !!(current.live || player.live), relay: !!current.relay, onAir: !!current.onAir, fav: current.canFav ? !!current.fav : null, state: player.state, // (fav null: nothing to keep a favorite in, no star)
     chan: hasChannels(), // (a live channel opened from a list: the phone's previous and next go along it)
-    more: !!listNext() && !adding(), // (a YouTube playlist with a video after this one: the phone's next goes to it)
+    more: !!(shortsMore() || listNext() || ytPick()) && !adding(), // (a YouTube playlist with a video after this one, or YouTube's own pick: the phone's next goes to it)
     time: Math.round(player.currentTime * 10) / 10, duration: player.duration || 0,
     quality: current.quality, level: current.level, height: player.height || 0, levels: qualities(),
     subId: current.sub, audio: current.audio, tracks: current.tracks,
@@ -256,7 +268,7 @@ function handleCmd(c) {
     case 'sub': setSub(c.subId); break;
     case 'fav': setFav(c.on); break;
     case 'nav': goTo(c.hash); break;
-    case 'next': playNext(false); break;
+    case 'next': if (carQueue.length || !shortsNext()) playNext(false); break; // (Shorts and X's videos: the next of them)
     case 'chan': channelStep(c.d); break; // (channel up or down)
     case 'music': musicFrom(c).then(list => {
       if (!$('player').hidden) goTo('#/'); // a video gives way to the music
@@ -265,7 +277,12 @@ function handleCmd(c) {
     }).catch(err => toast(err.message)); break;
     // From a following screen, at "choose": songs as its list had them, and a game (its controller plays it).
     case 'mlist': if (!$('player').hidden) goTo('#/'); playMusic(c.list, c.i || 0, !!c.shuffle, true); musicChosen(songOf(c.list, c.i)); break;
-    case 'game': if (!$('player').hidden) leavePlayer(); openGame(c.kind, c.id, c.name, c.where, true); break;
+    // (From a follower at Choose. GeForce NOW's is asked for on its own page: its queue comes first, gfn.js.)
+    case 'game':
+      if (c.kind === 'gfn') { closeGame(); goTo(`#/games/gfn/play/${enc(c.id)}/${enc(c.name || '')}`); }
+      else { if (!$('player').hidden) leavePlayer(); openGame(c.kind, c.id, c.name, c.where, true); }
+      musicChosen(c.name || 'a game'); // ("iPad chose …", as for songs)
+      break;
     case 'mqueue': api(`/api/src/${c.sk}/item/${enc(c.id)}`).then(t => queueTrack(t, c.at)).catch(err => toast(err.message)); break;
     case 'mtoggle': toggleMusic(); break;
     case 'mnext': nextTrack(false); break;
@@ -286,7 +303,7 @@ function handleCmd(c) {
 // music player was given) or someone presses Next, the car plays the first item.
 export function renderNext() {
   const b = $('p-next');
-  const n = carQueue[0] || (current ? listNext() : null); // (Up Next first, then the playlist being played)
+  const n = carQueue[0] || (current ? listNext() : null); // (Up Next first, then the playlist being played. YouTube's Autoplay has its card at the end instead)
   if (b) {
     b.hidden = !n || !current;
     if (n) b.innerHTML = `<span class="pn-h">Up next</span><span class="pn-t">${esc(n.title)}</span>${n.qid ? `<span class="pn-dot" data-bg="${esc(n.byColor)}" title="${esc(n.byName)}"></span>` : ''}${ICONS.next}`;
@@ -305,7 +322,7 @@ export async function playNext(auto) {
     if (!q0 && inList() && !adding()) { if (listOn()) return true; if (!auto) toast('That was the last video'); return false; } // (a YouTube playlist: its next video, public/playback.js)
     if (auto && q0 && isOne(q0.sk) && !(await mayPlay(q0.sk, q0.title, true))) return listOn();
     const r = await api('/api/car/queue/next', { body: { car: carId } });
-    if (!r.next) { if (listOn()) return true; if (!auto) toast('Up Next is empty'); return false; }
+    if (!r.next) { if (listOn() || (!auto && pickOn())) return true; if (!auto) toast('Up Next is empty'); return false; }
     toast(`Up Next: ${r.next.title}${r.next.byName && r.next.by ? ` · from ${r.next.byName}` : ''}`);
     await playQueued(r.next);
     return true;
@@ -346,7 +363,7 @@ function renderHomeNext() {
   const clear = box.querySelector('[data-un-clear]');
   clear.onclick = () => {
     clearingQ = true; renderHomeNext();
-    undoable('Up Next cleared', () => api('/api/car/queue', { body: { car: carId, op: 'clear' } }), () => { clearingQ = false; renderHomeNext(); });
+    undoable('Up Next cleared', () => api(QUEUE_AT, { body: { car: carId, op: 'clear' } }), () => { clearingQ = false; renderHomeNext(); });
   };
   row.onclick = (e) => {
     const c = e.target.closest('[data-qid]'); if (!c) return;
@@ -357,7 +374,7 @@ function renderHomeNext() {
 }
 function removeOne(q) {
   goneQ.add(q.qid); renderHomeNext();
-  undoable(`Removed ${q.title}`, () => api('/api/car/queue', { body: { car: carId, op: 'remove', qid: q.qid } }), () => { goneQ.delete(q.qid); renderHomeNext(); });
+  undoable(`Removed ${q.title}`, () => api(QUEUE_AT, { body: { car: carId, op: 'remove', qid: q.qid } }), () => { goneQ.delete(q.qid); renderHomeNext(); });
 }
 function upNextSheet(q) {
   const card = $('sheet-card');
@@ -373,9 +390,10 @@ function upNextSheet(q) {
   card.onclick = async (e) => {
     const b = e.target.closest('[data-un]'); if (!b) return;
     closeSheet();
-    const op = (body) => api('/api/car/queue', { body: { car: carId, ...body } });
+    const op = (body) => api(QUEUE_AT, { body: { car: carId, ...body } });
     try {
-      if (b.dataset.un === 'play') { await op({ op: 'remove', qid: q.qid }); await playQueued(q); }
+      if (CHOOSE && b.dataset.un === 'play') { if (await pickNow(q)) await op({ op: 'remove', qid: q.qid }); }
+      else if (b.dataset.un === 'play') { await op({ op: 'remove', qid: q.qid }); await playQueued(q); }
       else if (b.dataset.un === 'top') await op({ op: 'move', qid: q.qid, to: 0 });
       else if (b.dataset.un === 'remove') await op({ op: 'remove', qid: q.qid });
     } catch (err) { toast(err.message); }
@@ -632,7 +650,7 @@ const tipDone = () => pref.get('phoneTipDone', false);
 const shownNow = (id) => { const el = $(id); return !!el && !el.hidden; };
 export const tipBusy = () => document.body.classList.contains('following')
   || ['toast', 'sheet', 'news', 'player', 'np', 'shelf', 'search-drop', 'fs-hop'].some(shownNow)
-  || ($('game') && !inPip()) || !!document.querySelector('body > .f-ask, body > .role-ask, body > .rear-ask, .menu:not([hidden])')
+  || ($('game') && !inPip()) || !!document.querySelector('body > .f-ask, body > .f-sheet, body > .rear-ask, .menu:not([hidden])')
   || document.activeElement === $('search');
 const tipMayShow = () => !tipDone() && !remoteCount && !document.body.classList.contains('following') && $('player').hidden && $('remote-btn').offsetParent !== null;
 function makePhoneTip() {

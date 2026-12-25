@@ -128,14 +128,14 @@ ok((await req('POST', '/api/tips/seen', { tip: 'other', names: [] })).status ===
   ok(!unbound.length && !claims.length && carOfLeft === 2, `${Object.keys(bound).length} more routes check the screen is this sign-in’s own; the two lists claim nothing; carOf is left only where a screen opens its events and claims for itself (${carOfLeft})${unbound.length ? ` (NOT: ${unbound.join(', ')})` : ''}${claims.length ? ` (CLAIM: ${claims.join(', ')})` : ''}`);
   // A follower at Choose browsing (2026-12-09, lib/remote.js CHOOSER): the phone remote's routes less naming a phone, each a
   // route of the router; nothing of the main screen's own, nothing that plays. test/watch-test.mjs walks them at each level.
-  const ch = remote.CHOOSER;
+  const ch = remote.CHOOSER, OWN_PAGES = ['GET /api/session', 'GET /api/src/:sk/item/:id', 'GET /api/src/:sk/live/guide', 'GET /api/remote/games'];
   const routeFor = (k) => { const s = k.replace(/:(\w+)/g, 'x1'); return order.some(r => new RegExp(`^${r.replace(/:\w+/g, '[^/]+')}$`).test(s)); };
-  ok(ch.length === 19 && ch.every(routeFor) && ch.every(k => remote.PHONE.includes(k)) && !ch.includes('POST /api/remote/name'), `a chooser’s list: ${ch.length} routes, each the router’s and the phone’s`);
-  const never = ['POST /api/remote/name', 'GET /api/src/plex/item/1', 'GET /api/stream/plex/1', 'POST /api/car/front', 'POST /api/car/watchers/level', 'POST /api/car/followers/level', 'GET /api/sources', 'GET /api/yt/feed/history', 'POST /api/src/plex/live/fav', 'GET /api/remote/sessionx', 'GET /api/src/plex/home/x'];
+  ok(ch.length === 23 && ch.every(routeFor) && ch.every(k => remote.PHONE.includes(k) || OWN_PAGES.includes(k)) && !ch.includes('POST /api/remote/name'), `a chooser’s list: ${ch.length} routes, each the router’s, and the phone’s but for the four the vehicle’s own pages ask`);
+  const never = ['POST /api/remote/name', 'GET /api/src/plex/item/1/x', 'GET /api/src/plex/tracks/1', 'GET /api/src/plex/next/1', 'POST /api/src/plex/progress', 'GET /api/yt/status', 'POST /api/yt/warm', 'POST /api/xfile/warm', 'POST /api/pins', 'GET /api/games', 'GET /api/games/art', 'GET /api/xbox/games', 'POST /api/games/ps/1/wake', 'GET /api/remote/games/1', 'GET /api/car/events', 'GET /api/stream/plex/1', 'POST /api/car/front', 'POST /api/car/watchers/level', 'POST /api/car/followers/level', 'GET /api/sources', 'GET /api/yt/feed/history', 'GET /api/yt/channel/UCLA_DiR1FfKNvjuUpBHmylQ', 'POST /api/src/plex/live/fav', 'GET /api/remote/sessionx', 'GET /api/src/plex/home/x'];
   const fa = async (p) => { const r = await fetch(BASE + p); return `${(/frame-ancestors [^;]+/.exec(r.headers.get('content-security-policy') || '') || [''])[0]} / ${r.headers.get('x-frame-options')}`; };
-  const [asChooser, asPhone, app] = [await fa('/remote.html?choose=watch'), await fa('/remote.html'), await fa('/')];
-  ok(asChooser === "frame-ancestors 'self' / SAMEORIGIN" && asPhone === "frame-ancestors 'none' / DENY" && app === "frame-ancestors 'none' / DENY", `the remote's pages may be framed by our own pages only as a chooser's Browse (${asChooser}); as a phone's, and every other page, by nothing (${asPhone}; ${app})`);
-  ok(!never.some(k => remote.chooserAllowed(...k.split(' '))) && remote.chooserAllowed('GET', '/api/src/plex/home') && remote.chooserAllowed('POST', '/api/remote/cmd'), `…none of ${never.length} near ones (naming itself, a title’s item, a stream, levels, other feeds, a deeper path)`);
+  const [asChooser, asGuest, asPhone, app] = [await fa('/remote.html?choose=watch'), await fa('/?choose=watch'), await fa('/remote.html'), await fa('/')];
+  ok(asGuest === "frame-ancestors 'self' / SAMEORIGIN" && asChooser === asPhone && asPhone === "frame-ancestors 'none' / DENY" && app === "frame-ancestors 'none' / DENY", `the vehicle's own pages may be framed by our own pages only as a chooser's Browse (${asGuest}); the phone remote's, asked for as one too, and every other page, by nothing (${asChooser}; ${app})`);
+  ok(!never.some(k => remote.chooserAllowed(...k.split(' '))) && remote.chooserAllowed('GET', '/api/src/plex/home') && remote.chooserAllowed('POST', '/api/remote/cmd'), `…none of ${never.length} near ones (naming itself, a song list, a stream, levels, pins, games, other feeds, a deeper path)`);
 }
 
 // Multi-view (lib/multiview.js): its routes ahead of the API's "not here", none for a stranger; a screen's second view takes
@@ -213,7 +213,7 @@ ok((await req('POST', '/api/tips/seen', { tip: 'other', names: [] })).status ===
     'POST watchers/remove', 'POST watchers/level', 'POST watchers/point', 'POST watchers/name', 'POST take'].map(k => k.replace(' ', ' /api/car/'));
   const svc = (base, gets, posts) => [...gets.map(a => `GET ${base}/${a}`), ...posts.map(a => `POST ${base}/${a}`)];
   const YES = new Set([
-    'GET /api/session', 'POST /api/news/seen', 'POST /api/tips/seen', 'POST /api/pins', 'POST /api/accounts/name', 'POST /api/vehicle', 'POST /api/client-error', 'POST /api/phone-keep', 'POST /api/card-art', 'GET /api/speed', 'POST /api/health', 'GET /api/avatar',
+    'GET /api/session', 'POST /api/news/seen', 'POST /api/tips/seen', 'POST /api/notices/clear', 'POST /api/pins', 'POST /api/accounts/name', 'POST /api/vehicle', 'POST /api/client-error', 'POST /api/phone-keep', 'POST /api/card-art', 'GET /api/speed', 'POST /api/health', 'GET /api/avatar',
     'GET /api/profiles', 'POST /api/profiles/ask', 'POST /api/profiles/switch', 'POST /api/pair', 'GET /api/pair/:code/status', ...car,
     ...svc('/api/remote', ['session', 'events'], ['queue', 'name', 'cmd']), ...svc('/api/watch', ['session', 'events', 'clock', 'mirror', 'art', 'view', 'subs/:sub'], ['cmd', 'leave']),
     'GET /api/requests', 'GET /api/requests/search', 'POST /api/requests', 'POST /api/requests/:id/cancel',
@@ -223,18 +223,18 @@ ok((await req('POST', '/api/tips/seen', { tip: 'other', names: [] })).status ===
     ...svc('/api/src/:sk', ['home', 'section/:key', 'section/:key/:what', 'search', 'children/:id', 'item/:id', 'next/:id', 'music/:key', 'music/:key/:what', 'mpl/:id', 'tracks/:id', 'img', 'subs/:id/:sub', 'live/groups', 'live/channels', 'live/guide'], ['progress', 'watched', 'live/fav']),
     'GET /api/src/tv/live/groups', 'GET /api/src/tv/live/channels', 'POST /api/plexlive/enable', // (Plex Channels: their own switch)
     'GET /api/scores', 'GET /api/scores/settings', 'POST /api/scores/settings', 'GET /api/scores/teams', 'GET /api/scores/img', 'GET /api/scores/sample', // (Scores: their own settings and strip)
-    ...svc('/api/yt', ['status', 'signin', 'music-rate/:id', 'live', 'live/:cat', 'feed/:kind'], ['signin', 'signout', 'enable', 'warm', 'music', 'music-rate', 'music-warm']),
+    ...svc('/api/yt', ['status', 'signin', 'music-rate/:id', 'live', 'live/:cat', 'feed/:kind', 'channel/:id', 'next/:id', 'related/:id', 'autoplay'], ['signin', 'signout', 'enable', 'warm', 'music', 'music-rate', 'rate', 'music-warm', 'autoplay']),
     ...svc('/api/ytv', ['status', 'signin', 'guide', 'home', 'play', 'category', 'library'], ['signin', 'signout', 'open', 'leave']),
     ...svc('/api/prime', ['signin', 'status', 'home', 'more', 'row', 'guide', 'search', 'subs'], ['signin', 'signout', 'open', 'seek', 'control', 'subs']),
     ...svc('/api/appletv', ['status', 'check', 'home', 'row', 'room', 'search', 'subs'], ['signin', 'pair', 'signout', 'open', 'leave', 'seek', 'control', 'subs']),
     ...svc('/api/netflix', ['status', 'playing', 'home', 'more', 'search', 'title/:id', 'subs'], ['pair', 'control', 'profile', 'open', 'seek', 'subs', 'leave', 'close', 'signout']),
-    ...svc('/api/web/:svc', ['status', 'playing', 'home', 'search', 'subs', 'profiles/pic/:n'], ['to-signin', 'pair', 'control', 'open', 'seek', 'subs', 'leave', 'close', 'signout', 'profiles', 'profiles/pick', 'profiles/pin', 'profiles/cancel']), // (profiles: their own sheet, public/svcwho.js)
+    ...svc('/api/web/:svc', ['status', 'playing', 'home', 'search', 'more', 'subs', 'profiles/pic/:n'], ['to-signin', 'pair', 'control', 'open', 'act', 'seek', 'subs', 'leave', 'close', 'signout', 'profiles', 'profiles/pick', 'profiles/pin', 'profiles/cancel']), // (profiles: their own sheet, public/svcwho.js)
     ...svc('/api/spotify', ['ready', 'liked/:id'], ['pair', 'liked', 'speed', 'seek', 'picture', 'release', 'signout']),
     ...svc('/api/gfn', ['status', 'signin', 'games', 'session'], ['signin', 'signout', 'session', 'ad']), 'DELETE /api/gfn/session',
     ...svc('/api/xbox', ['status', 'signin', 'games', 'consoles', 'consoles/:id/status'], ['signin', 'consoles/:id/wake', 'signout']),
-    ...svc('/api/stremio', ['signin', 'streams/:id'], ['signin', 'signout', 'stream']),
+    ...svc('/api/stremio', ['signin', 'streams/:id'], ['signin', 'signout', 'stream', 'addons/remove']),
     ...svc('/api/twitch', ['status', 'signin', 'top', 'categories', 'category/:name', 'search', 'following', 'channel/:login'], ['enable', 'signin', 'signout', 'follow']),
-    'GET /api/games/art', 'POST /api/ps/pair', 'GET /api/ps/psn', 'GET /api/ps/psn/:id/status', 'POST /api/ps/signout',
+    'GET /api/games/art', 'GET /api/remote/games', 'POST /api/xfile/warm', 'POST /api/ps/pair', 'GET /api/ps/psn', 'GET /api/ps/psn/:id/status', 'POST /api/ps/signout',
     'POST /api/multi', 'GET /api/multi/:id', 'DELETE /api/multi/:id', 'GET /api/multi/:id/stream', 'GET /api/multi/:id/events', // (a multi-view of their own, on their own screen)
     'POST /api/multi/:id/tiles', 'DELETE /api/multi/:id/tiles/:slot', 'POST /api/multi/:id/tiles/:slot', 'POST /api/multi/:id/shape', 'POST /api/multi/:id/heard',
   ]);

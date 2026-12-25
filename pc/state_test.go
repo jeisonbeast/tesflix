@@ -42,3 +42,32 @@ func TestVdf(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+// A version from before monitors could be chosen writes pc.json without them: they are still known afterwards.
+func TestMonitorsKept(t *testing.T) {
+	dataDir = t.TempDir()
+	defer func() { dataDir = newDataDir }()
+	was := "old"
+	if err := saveState(State{PCID: "p", Monitor: "m1", MonitorName: "TV", MonitorSize: [2]int{1920, 1080}, MonitorWas: map[string]*string{"output_name": &was, "dd_mode": nil}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statePath(), []byte(`{"pcId":"p","server":"https://tesflix.example.com"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := loadState()
+	if s.Monitor != "m1" || s.MonitorName != "TV" || s.MonitorSize != [2]int{1920, 1080} || len(s.MonitorWas) != 2 || *s.MonitorWas["output_name"] != "old" || s.MonitorWas["dd_mode"] != nil {
+		t.Fatalf("lost: %+v", s)
+	}
+	s.Monitor, s.MonitorName, s.MonitorSize, s.MonitorWas = "", "", [2]int{}, nil // (back to Default)
+	if err := saveState(s); err != nil {
+		t.Fatal(err)
+	}
+	if s = loadState(); s.Monitor != "" || s.MonitorWas != nil {
+		t.Fatalf("still there: %+v", s)
+	}
+	_ = os.Remove(monitorsPath())
+	_ = os.WriteFile(statePath(), []byte(`{"monitor":"m2"}`), 0o600) // (kept by a version with only the one file)
+	if s = loadState(); s.Monitor != "m2" {
+		t.Fatalf("the one file isn't read: %+v", s)
+	}
+}

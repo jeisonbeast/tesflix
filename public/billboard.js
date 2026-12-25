@@ -10,7 +10,7 @@ import { $, esc, onPhone, onPhoneChange, pressing } from './util.js';
 
 const SECS = 8;
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const bb = { id: '', items: [], text: null, idx: 0, turn: null };
+const bb = { id: '', items: [], text: null, glow: null, idx: 0, turn: null };
 
 /** A billboard's turns, as every billboard has them (Home's, the Games shelf's, a service's): every `secs` the next title,
  *  the bar under the one showing filling meanwhile. Held while a finger is down, with the player up or the page hidden, or
@@ -84,10 +84,12 @@ export function tickAt(box, e) {
 const root = () => (bb.id ? $(bb.id) : null);
 const load = (slide) => { if (slide) for (const im of slide.querySelectorAll('img[data-src]')) { im.src = im.dataset.src; im.removeAttribute('data-src'); } };
 
-/** Run the billboard drawn as #id: `items` its titles, `text(it)` the words drawn for one. */
-export function startBillboard(id, items, text) {
+/** Run the billboard drawn as #id: `items` its titles, `text(it)` the words drawn for one, `glow(it)` the page's glow
+ *  set for the one showing (app.js backdrop). */
+export function startBillboard(id, items, text, glow = null) {
   stopBillboard();
-  Object.assign(bb, { id, items: items || [], text, idx: 0 });
+  Object.assign(bb, { id, items: items || [], text, glow, idx: 0 });
+  if (glow && bb.items.length) glow(bb.items[0]);
   swipeable(root(), { next: () => showSlide(bb.idx + 1), prev: () => showSlide(bb.idx - 1), many: () => bb.items.length > 1 });
   if (root()) fitMeta(root());
   if (bb.items.length < 2) return;
@@ -102,6 +104,7 @@ export function showSlide(i) {
   if (!el || !bb.items.length) return;
   bb.idx = (i + bb.items.length) % bb.items.length;
   if (bb.turn) bb.turn.restart();
+  if (bb.glow) bb.glow(bb.items[bb.idx]);
   const slides = el.querySelectorAll('.bb-slide');
   slides.forEach((s, j) => {
     s.classList.toggle('on', j === bb.idx);

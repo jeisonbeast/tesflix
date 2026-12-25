@@ -31,6 +31,7 @@ const SAMPLES = [
   ['filepath.Join(os.Getenv("ProgramData"), "TesCast") // ProgramData\\TesCast', 'pc/state.go'],
   ['taskName = `TesCast\\Sync games`', 'pc/install.go'],
   ['oldFirewallRule = "TesCast: Sunshine"', 'pc/sunshine.go'],
+  ['oldPairName    = "TesCast"', 'pc/sunshine.go'],
   ['os.Remove(startMenuEntry("TesCast for PC.lnk"))', 'pc/install.go'],
   ['moveFromTesCast(); retireTesCast(apps)', 'pc/ui.go'],
 ];

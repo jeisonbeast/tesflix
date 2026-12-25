@@ -31,7 +31,11 @@ button, a, input { touch-action: manipulation; }
 .ph-row:last-child { border-bottom: 0; }
 .ph-row > span { flex: 0 0 92px; font-size: 17px; color: #D1D1D6; }
 .ph-row input { flex: 1; min-width: 0; height: 50px; border: 0; background: transparent; color: var(--fg); font: 400 17px var(--font); outline: none; }
-#code-row .ph-row > span { flex-basis: auto; }
+/* (The box lights up for the field typed in: an outline round the field itself is cut off by the box's round corners.) */
+.ph-row input:focus-visible { outline: none; }
+.ph-group:focus-within { border-color: rgba(255,255,255,.45); }
+.ph-row .show:focus-visible { outline-offset: -3px; }
+:is(#code-row, #f-stremio) .ph-row > span { flex-basis: auto; }
 .ph-row input.code { font-weight: 600; font-size: 20px; letter-spacing: .06em; text-align: right; text-transform: uppercase; }
 .ph-row .show { flex: 0 0 auto; border: 0; background: transparent; color: #AEAEB2; font-weight: 600; font-size: 15px; padding: 8px 0 8px 8px; }
 

@@ -39,7 +39,7 @@ const nameOf = (r) => `${String(r.id).replace(/[^\w.-]/g, '_').slice(0, 80)}:0`;
 function notices() {
   const out = [], rows = session.authed ? followersNow() : [];
   if (rows.length) {
-    const title = rows.length === 1 ? `${rows[0].name || 'A screen'} is following` : `${rows.length} screens are following`;
+    const title = rows.length === 1 ? `${rows[0].name || 'A screen'} joined` : `${rows.length} screens joined`;
     const names = rows.map(nameOf), seen = new Set((session.tipsSeen || {}).following || []);
     out.push({ id: 'follow', names, fresh: names.some(n => !seen.has(n)), n: 1, title, text: title, when: 'Now', tile: SCREEN, opens: true, open: () => goTo('#/settings/devices') });
   }
@@ -115,21 +115,25 @@ function ended(why) {
   setTimeout(infoSync, 0); // (after onOpen)
 }
 
-// Where it floats: a gap's width left of the first button shown after it, level with it.
-function place() {
-  const btn = $('info-btn'), bar = $('bar');
-  if (btn.hidden) return;
-  const gap = parseFloat(getComputedStyle(bar).columnGap) || 14;
+// Where they float, the Join button (public/join.js) and then the (i): a gap's width left of the first button shown after
+// them, level with it.
+export function placeMarks() {
+  const bar = $('bar'), gap = parseFloat(getComputedStyle(bar).columnGap) || 14;
   const next = ['search-open', 'remote-btn', 'fs-btn', 'settings-btn'].map(id => $(id)).find(el => el && el.offsetParent !== null && getComputedStyle(el).display !== 'none');
   if (!next) return;
-  const left = `${next.offsetLeft - gap - btn.offsetWidth}px`, top = `${next.offsetTop + (next.offsetHeight - btn.offsetHeight) / 2}px`;
-  if (btn.style.left !== left) btn.style.left = left;
-  if (btn.style.top !== top) btn.style.top = top;
+  let x = next.offsetLeft;
+  for (const btn of [$('join-btn'), $('info-btn')]) {
+    if (btn.hidden) continue;
+    x -= gap + btn.offsetWidth;
+    const left = `${x}px`, top = `${next.offsetTop + (next.offsetHeight - btn.offsetHeight) / 2}px`;
+    if (btn.style.left !== left) btn.style.left = left;
+    if (btn.style.top !== top) btn.style.top = top;
+  }
 }
 // The bar's other buttons move when one of them comes or goes (the profile button is away in Settings, the full-screen
 // button after the hop): the (i) keeps its place beside them, whichever of them changed and whenever.
 let placing = 0;
-const placeSoon = () => { if (!placing) placing = requestAnimationFrame(() => { placing = 0; place(); }); };
+const placeSoon = () => { if (!placing) placing = requestAnimationFrame(() => { placing = 0; placeMarks(); }); };
 if ($('bar')) new MutationObserver(placeSoon).observe($('bar'), { attributes: true, childList: true, subtree: true, attributeFilter: ['hidden', 'class', 'style'] });
 // (and when the bar itself changes width with nothing in it changed: the page's scroll bar coming or going)
 if ($('bar') && window.ResizeObserver) new ResizeObserver(placeSoon).observe($('bar'));
@@ -141,7 +145,7 @@ function arrive() {
   if (!btn.hidden && !going()) return;
   arrivedAt = performance.now();
   comeGo(btn, true);
-  place();
+  placeMarks();
 }
 const leave = () => comeGo($('info-btn'), false);
 
@@ -159,7 +163,7 @@ export function infoSync() {
   btn.setAttribute('aria-label', fresh.length ? tipText() : list.length ? list[0].title : 'What’s new');
   if (!list.length) { if (alive()) tip.end('used'); leave(); return; }
   make();
-  if (btn.hidden || going()) arrive(); else place();
+  if (btn.hidden || going()) arrive(); else placeMarks();
   placeSoon(); // (the page's own changes to the bar come after this call)
   if (!fresh.length) { if (alive()) tip.end('seen'); return; }
   if (changed) { if (tip.state === 'ended') tip.again(); }
@@ -188,5 +192,5 @@ export function infoTipVisit(out) {
 /** Home left for another page: the tip goes back into the (i) (which stays white). */
 export function infoTipAway() { if (tip && tip.state === 'out') tip.retract(); }
 
-addEventListener('resize', () => place());
+addEventListener('resize', () => placeMarks());
 document.addEventListener('tf-followers', () => infoSync());

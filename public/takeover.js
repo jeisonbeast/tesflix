@@ -11,7 +11,7 @@
 import { $, esc } from './util.js';
 import { api, hooks, session, toast } from './core.js'; // (hooks.carId: this screen's id, without importing phones.js, which imports this)
 
-const ONE = ['netflix', 'prime', 'appletv', 'ytv', 'disney', 'hbomax', 'paramount', 'hulu', 'crunchyroll', 'spotify'];
+const ONE = ['netflix', 'prime', 'appletv', 'ytv', 'disney', 'hbomax', 'paramount', 'hulu', 'crunchyroll', 'xcom', 'spotify'];
 /** Is this source one of the person's one-player services? (The test stream stands in for one where the server has it.) */
 export const isOne = (sk) => ONE.includes(sk) || (sk === 'test' && !!session.testSource);
 

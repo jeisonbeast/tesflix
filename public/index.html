@@ -10,15 +10,18 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="wall.css">
 </head>
 <body>
-<img id="backdrop" class="backdrop" alt="" aria-hidden="true" hidden>
+<div id="backdrop" class="backdrop" aria-hidden="true" hidden><img alt=""><img alt=""></div>
 
 <header class="bar" id="bar" hidden>
   <a class="brand" href="#/" aria-label="TesFlix home">
     <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#F5F5F7"></rect><path d="M12.5 9.5l10 6.5-10 6.5z" fill="#050506"></path></svg>TesFlix
   </a>
   <a class="back-pill" id="back-btn" href="#/" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg><span id="back-name">Back</span></a>
+  <!-- A guest's pages (public/guest.js): whom they choose for, and the way back to the picture. Nothing of them on the vehicle. -->
+  <span class="guest-pill" id="guest-pill" hidden><i aria-hidden="true"></i><span id="guest-name"></span></span>
   <span class="bar-name" id="bar-name"></span>
   <form class="search" id="search-form" role="search">
     <label for="search" class="sr-only">Search</label>
@@ -29,12 +32,14 @@
     </div>
     <button class="s-cancel" id="search-cancel" type="button">Cancel</button>
   </form>
+  <button class="glass-btn ii-btn join-btn" id="join-btn" type="button" aria-label="Join another screen" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5.5A2.5 2.5 0 0 1 10.5 3h8A2.5 2.5 0 0 1 21 5.5V11a2.5 2.5 0 0 1-1.5 2.3"></path><rect x="3" y="8" width="13" height="9.5" rx="2.5"></rect><path d="M7.5 21h4"></path></svg></button>
   <button class="glass-btn ii-btn" id="info-btn" type="button" aria-label="What’s new" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6"></path><path d="M12 7.5v.5"></path></svg></button>
   <button class="glass-btn s-open" id="search-open" type="button" aria-label="Search" aria-controls="search-form" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></button>
   <button class="glass-btn bt-paused" id="remote-btn" aria-label="Phones and tablets. Press to connect one, hold to disconnect all phones."><svg class="ring" viewBox="0 0 70 70" aria-hidden="true"><circle cx="35" cy="35" r="32"></circle></svg><span class="bt-ico ico" aria-hidden="true"><span class="bt-o"><i class="bt-cam"></i><i class="bt-home"></i></span></span><span class="remote-count" id="remote-count" hidden></span><span class="hold-say" role="status" aria-live="polite"><span class="tick" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></span><span id="hold-text"></span></span></button>
   <button class="glass-btn fs-btn" id="fs-btn" aria-label="Full screen" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg></button>
   <a class="glass-btn" id="settings-btn" href="#/settings" aria-label="Settings"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg></a>
   <a class="who-btn" id="who-btn" href="#/who" aria-label="Who’s watching" hidden></a>
+  <button class="back-pill guest-back" id="guest-back" type="button" aria-label="Back to the picture" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"></rect><path d="M10.5 9.5v5l4.2-2.5z" fill="currentColor"></path></svg><span>Back to the picture</span></button>
 </header>
 
 <div id="news" class="news glass" role="status" hidden></div>
@@ -46,6 +51,8 @@
 <div id="shelf" class="shelf" hidden></div>
 <div id="fan" class="fan" role="menu" aria-label="Pinned" hidden></div>
 <div id="mini" class="mini glass" hidden></div>
+<div id="pip-bin" class="mv-bin pip-bin glass" aria-hidden="true"></div>
+<div id="pip-undo" class="mv-undo pip-undo glass" role="status"><span id="pip-undo-t"></span><button type="button" id="pip-undo-b">Undo</button></div>
 <section id="np" class="np" hidden aria-label="Now playing"></section>
 <section id="player" class="player" hidden>
   <canvas id="screen" class="screen"></canvas>
@@ -56,6 +63,17 @@
   <div id="perror" class="perror" hidden></div>
   <button id="p-skip" class="p-skip glass" type="button" hidden><span class="p-skip-ring" id="p-skip-ring" hidden><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13"></circle><circle cx="16" cy="16" r="13" id="p-skip-arc"></circle></svg><b id="p-skip-n"></b></span><span id="p-skip-t">Skip Intro</span></button>
   <div id="p-upnext" class="p-upnext glass" hidden></div>
+  <!-- A Short, as YouTube's app plays them (public/shorts.js, public/playback.js renderShorts): tall in the middle over a blur of
+       itself, the ones before and after it peeking above and below, Like and Dislike beside it, arrows to move on. -->
+  <div id="p-shorts" class="p-shorts" hidden>
+    <img id="ps-bg" class="ps-bg" alt="" aria-hidden="true">
+    <div class="ps-lane" id="ps-lane"><img class="ps-peek ps-prev" id="ps-prev" alt="" aria-hidden="true"><img class="ps-peek ps-next" id="ps-next" alt="" aria-hidden="true"><div class="ps-cap" id="ps-cap"></div><div class="ps-prog" id="ps-prog" role="slider" tabindex="0" aria-label="Move through it" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="ps-track"><i></i></span><b id="ps-time" aria-hidden="true"></b></div><span class="ps-paused" id="ps-paused" aria-hidden="true" hidden></span><button class="ps-follow" id="px-follow" type="button" hidden>Follow</button></div>
+    <div class="ps-acts"><button class="ps-act" id="ps-like" type="button" aria-label="Like" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v9H4v-9zM7 11l4-7c1.5 0 2.5 1 2.2 2.6L12.6 10H19c1.1 0 2 1 1.8 2.1l-1.2 6.4c-.2.9-1 1.5-1.9 1.5H7"></path></svg><span>Like</span></button><button class="ps-act" id="ps-dis" type="button" aria-label="Dislike" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true" class="ps-down-ico"><path d="M7 11v9H4v-9zM7 11l4-7c1.5 0 2.5 1 2.2 2.6L12.6 10H19c1.1 0 2 1 1.8 2.1l-1.2 6.4c-.2.9-1 1.5-1.9 1.5H7"></path></svg><span>Dislike</span></button><button class="ps-act" id="ps-chan" type="button" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="4"></circle><path d="M4.5 20c1-3.8 4-5.5 7.5-5.5s6.5 1.7 7.5 5.5"></path></svg><span>Channel</span></button></div>
+    <!-- An X video's (public/playback.js renderX): Like and Repost with their counts, Bookmark, the number of replies; and "Next by itself". -->
+    <div class="ps-acts ps-xacts"><button class="ps-act" id="px-like" type="button" aria-label="Like" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-9.2-8.6C1.3 8.4 3.2 5 6.6 5c2 0 3.3 1.1 4.1 2.3.4.6.9.6 1.3 0C12.8 6.1 14.1 5 16.1 5c3.4 0 5.3 3.4 3.8 6.4C17.7 15.6 12 20 12 20z"></path></svg><span>Like</span></button><button class="ps-act" id="px-rt" type="button" aria-label="Repost" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h9a3 3 0 013 3v6M17 17H8a3 3 0 01-3-3V8M4 10l3-3 3 3M20 14l-3 3-3-3"></path></svg><span>Repost</span></button><button class="ps-act" id="px-save" type="button" aria-label="Bookmark" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v16l-5-3.5L7 20z"></path></svg><span>Save</span></button><div class="ps-act ps-re" id="px-re" aria-label="Replies" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"></path></svg><span></span></div></div>
+    <button class="ps-switch" id="px-next" type="button" aria-pressed="true"><span>Next by itself</span><i aria-hidden="true"></i></button>
+    <div class="ps-nav"><button class="ps-arrow" id="ps-up" type="button" aria-label="The Short before"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"></path></svg></button><button class="ps-arrow" id="ps-down" type="button" aria-label="The next Short"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button></div>
+  </div>
   <div id="controls" class="controls">
     <div class="shade" aria-hidden="true"></div>
     <button class="glass-btn round-60 p-close" id="p-back" aria-label="Close player"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
@@ -63,11 +81,13 @@
     <div class="p-under" id="p-under">
     <div class="p-tools glass">
       <button class="cap" id="p-fav" aria-label="Favorite channel" aria-pressed="false" hidden>☆</button>
-      <button class="cap" id="p-cc" aria-label="Subtitles and audio" aria-haspopup="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3.5"></rect><path d="M7 11h3M7 14.5h6M13 11h4M15.5 14.5H17"></path></svg><span id="p-cc-label">Subtitles</span></button>
+      <button class="cap" id="p-cc" aria-label="Subtitles" aria-haspopup="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3.5"></rect><path d="M7 11h3M7 14.5h6M13 11h4M15.5 14.5H17"></path></svg><span id="p-cc-label">Subtitles</span></button>
+      <button class="cap" id="p-au" aria-label="Audio" aria-haspopup="true" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12h1.5M6.5 8.5v7M10 5v14M13.5 8v8M17 10v4M20.5 12H21"></path></svg><span id="p-au-label">Audio</span></button>
       <button class="cap" id="p-pic" aria-pressed="false" hidden>Audio only</button>
       <button class="cap" id="p-speed" aria-label="Speed" aria-haspopup="true">1×</button>
       <button class="cap" id="p-q" aria-label="Quality" aria-haspopup="true">Auto</button>
-      <button class="cap" id="p-rear" aria-label="Following screens" aria-haspopup="true" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2.5"></rect><path d="M9 20h6"></path></svg><span class="rear-l"></span></button>
+      <button class="cap" id="p-rear" aria-label="Joined screens" aria-haspopup="true" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2.5"></rect><path d="M9 20h6"></path></svg><span class="rear-l"></span></button>
+      <button class="cap icon ap-sw" id="p-auto" aria-label="Autoplay" aria-pressed="false" hidden><span class="ap-trk" aria-hidden="true"><span class="ap-kn"><svg class="ap-on" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"></path></svg><svg class="ap-off" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1"></rect><rect x="14" y="4" width="5" height="16" rx="1"></rect></svg></span></span></button>
       <button class="cap icon" id="p-rep" aria-label="Repeat the playlist" aria-pressed="false" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 1l4 4-4 4"></path><path d="M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4"></path><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg></button>
       <button class="cap icon" id="p-pip" aria-label="Picture in picture"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"></rect><rect x="11.5" y="11" width="7.5" height="6" rx="1.2" fill="currentColor" stroke="none"></rect></svg></button>
       <button class="cap icon" id="p-mv" aria-label="Multi-view"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="8.2" height="7" rx="1.8" fill="currentColor" stroke="none"></rect><rect x="13.3" y="4" width="8.2" height="7" rx="1.8" fill="currentColor" stroke="none"></rect><rect x="2.5" y="13" width="8.2" height="7" rx="1.8" fill="currentColor" stroke="none"></rect><path d="M17.4 13.5v6M14.4 16.5h6"></path></svg></button>
@@ -100,6 +120,7 @@
       <div class="seek-wrap"><output id="p-bubble" class="seek-bubble glass" for="p-seek" hidden></output>
         <input id="p-seek" class="seek" type="range" min="0" max="1000" value="0" aria-label="Position"></div>
       <div class="p-times" id="p-times"><span id="p-time">0:00</span><span id="p-dur"></span></div>
+      <button class="p-more glass" id="p-more" type="button" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"></path></svg>More videos</button>
     </div>
     <section class="p-eps" id="p-eps" aria-label="Episodes" hidden></section>
     </div>
@@ -107,7 +128,7 @@
   <div id="p-menu" class="menu glass" role="menu" hidden></div>
   <pre id="p-stats" class="stats" hidden></pre>
   <!-- Scores (public/scores.js): under the picture, which ends above it while it shows (style.css #player.sc-on) -->
-  <div id="sc-strip" class="sc-strip" role="region" aria-label="Scores" hidden><div class="sc-tab" id="sc-tab"></div><div class="sc-win" id="sc-win"></div></div>
+  <div id="sc-strip" class="sc-strip" role="region" aria-label="Scores" hidden><div class="sc-pins" id="sc-pins" hidden></div><div class="sc-tab" id="sc-tab"></div><div class="sc-win" id="sc-win"></div></div>
 </section>
 
 <div id="fs-hop" class="fs-hop" hidden><div class="fs-hop-card glass"><h2>Going full screen…</h2><p>When YouTube asks, tap <b>Go To Site</b>.</p><label class="fs-hop-skip"><input type="checkbox" id="fs-hop-skip"> Don’t show this again</label></div></div>

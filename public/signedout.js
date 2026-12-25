@@ -2,7 +2,7 @@
 // In place of the red dot that said only "something".
 //
 // A service that ended the person's sign-in (lib/notices.js): "Netflix is signed out" comes out of the gear with Sign in,
-// which opens that service's own sign-in (services.js signInAt: the same page as its tile and its row in Settings); with
+// which opens its page in Settings (signing in again, or removing it: the same page as its row under Sources); with
 // several, "3 services are signed out", whose Sign in opens a short list, each with its own Sign in. For the owner, someone
 // asking to join: "Jamie wants to join" with Review, which opens Settings → People.
 //
@@ -34,9 +34,16 @@ function signedOut() {
   for (const n of session.notices || []) {
     const v = serviceOf(n.id), src = v ? null : sources().find(s => s.id === n.id);
     if (!v && !src) continue;
-    out.push({ id: n.id, name: v ? SAID[v.id] || v.name : src.name, tile: v ? svcTile(v) : kindTile(src), href: signInAt(n.id), key: `${n.id}:${n.at}` });
+    out.push({ id: n.id, name: v ? SAID[v.id] || v.name : src.name, tile: v ? svcTile(v) : kindTile(src), href: hrefOf(v, n.id), key: `${n.id}:${n.at}` });
   }
   return out;
+}
+/** Where its Sign in goes: a service's page in Settings (its source's, while it has one: YouTube's, Twitch's), else the
+ *  source's own page there (services.js signInAt). */
+function hrefOf(v, id) {
+  if (!v) return signInAt(id);
+  const src = !v.flag && sources().find(s => (v.kinds || []).includes(s.kind));
+  return src ? `#/settings/source/${encodeURIComponent(src.id)}` : `#/settings/service/${encodeURIComponent(v.id)}`;
 }
 /** Who asks to join (the owner's only): [{id, name, at, key}], oldest first. */
 const asking = () => (friend() ? [] : (session.friendAsking || []).map(f => ({ ...f, key: `${f.id}:${f.at}` })));

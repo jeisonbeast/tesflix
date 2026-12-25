@@ -438,6 +438,57 @@ lines
   const { signInRefused } = await import('../lib/youtube.js');
   check(signInRefused('Failed to refresh access token: 400') && signInRefused('Authorization server returned an error') && !signInRefused('fetch failed') && !signInRefused('Failed to refresh access token: 503') && !signInRefused('Failed to get client ID: 500'), 'youtube: only Google refusing the sign-in ends it, not a failure to reach Google');
 }
+// Qualities (lib/ffmpeg-args.js): each its own height and rate, 1080p at the 8 Mb/s Plex needs to send 1080p; the owner's
+// MAX_HEIGHT and MAX_VIDEO_KBPS cap only when set; H.264 level 5.1 above 1080p.
+{
+  const { limitsFor, kbpsFor, h264Level } = await import('../lib/ffmpeg-args.js');
+  const none = { maxHeight: 0, maxKbps: 0 };
+  const a = limitsFor(2160, none), b = limitsFor(1080, none), c = limitsFor(1440, { maxHeight: 1080, maxKbps: 0 }), d = limitsFor(2160, { maxHeight: 0, maxKbps: 10000 }), e = limitsFor(undefined, none);
+  check(a.maxHeight === 2160 && a.maxKbps === 25000 && b.maxKbps === 8000 && c.maxHeight === 1080 && c.maxKbps === 8000 && d.maxKbps === 10000 && e.maxHeight === 1080,
+    `qualities: 4K at 25 Mb/s, 1080p at 8 with no caps set; the owner's caps hold when set; nothing asked is 1080p (${JSON.stringify({ a, b, c, d, e })})`);
+  check(kbpsFor(1080, {}) === 8000 && kbpsFor(800, {}) === 8000 && kbpsFor(1080, { maxKbps: 6000 }) === 6000 && h264Level(1080) === '4.1' && h264Level(2160) === '5.1', 'qualities: a picture between two takes the rate above; H.264 5.1 only above 1080p');
+}
+// Pull to refresh (lib/who.js fresh): set for a request that carries X-TC-Fresh, and for what it starts; not otherwise.
+{
+  const who = await import('../lib/who.js');
+  const inside = await who.run(who.OWNER, async () => { await new Promise(r => setTimeout(r, 1)); return who.withValues({ x: 1 }, () => who.fresh()); }, { fresh: true });
+  check(inside === true && who.run(who.OWNER, () => who.fresh()) === false && who.fresh() === false, 'pull to refresh: a refresh request passes over what services keep, through its awaits; others don\'t');
+}
+// YouTube: a Short goes on to a Short (pickShort), and a refreshed Home leads with what wasn't shown (unseenFirst).
+{
+  const { pickShort, unseenFirst } = await import('../lib/youtube.js');
+  const s = pickShort(['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc'], 'aaaaaaaaaaa', ['bbbbbbbbbbb']);
+  check(s && s.id === 'ccccccccccc' && s.short === true && pickShort(['aaaaaaaaaaa'], 'aaaaaaaaaaa') === null, 'youtube shorts: the next Short is one YouTube\'s Shorts would play, not this one or one just played; none, nothing');
+  const v = (id) => ({ id }), r = unseenFirst({ items: ['a', 'b', 'c', 'd'].map(v), shorts: ['x', 'y'].map(v), next: 'n' }, ['a', 'c', 'x']);
+  check(r.items.map(i => i.id).join('') === 'bdac' && r.shorts.map(i => i.id).join('') === 'yx' && r.next === 'n', 'youtube refresh: videos not shown lately come first, in YouTube\'s order; the rest after');
+}
+// YouTube's Autoplay (lib/youtube.js pickNext): YouTube's own pick, else the first it suggests; never a short, a live one,
+// the video itself or one just played.
+{
+  const { pickNext } = await import('../lib/youtube.js');
+  const lock = (id, extra = {}) => ({ lockupViewModel: { contentId: id, contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', metadata: { lockupMetadataViewModel: { title: { content: 'T ' + id } } }, ...extra } });
+  const ids = ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc', 'ddddddddddd'];
+  const raw = (auto) => ({ playerOverlays: auto ? { autoplay: { autoplayVideo: { clickTrackingParams: 'x', watchEndpoint: { videoId: auto } } } } : {},
+    contents: { results: [lock('sssssssssss', { contentType: 'LOCKUP_CONTENT_TYPE_SHORT' }), lock('lllllllllll', { badge: 'BADGE_STYLE_TYPE_LIVE' }), ...ids.map(i => lock(i))] } });
+  const pick = (r, skip) => (pickNext(r, 'aaaaaaaaaaa', skip) || {}).id;
+  check(pick(raw('ccccccccccc')) === 'ccccccccccc', 'youtube autoplay: YouTube\'s own pick when it suggests one');
+  check(pick(raw('')) === 'bbbbbbbbbbb', 'youtube autoplay: else the first suggestion, not a short, a live one or the video itself');
+  check(pick(raw('ccccccccccc'), ['ccccccccccc', 'bbbbbbbbbbb']) === 'ddddddddddd', 'youtube autoplay: never one just played');
+  check(pickNext({}, 'aaaaaaaaaaa') === null, 'youtube autoplay: nothing suggested, nothing offered');
+}
+// More like this (lib/youtube.js relatedOf): the videos beside one, from the first answer and from a further page; no Shorts, not
+// the video itself, and the token for the page after.
+{
+  const { relatedOf } = await import('../lib/youtube.js');
+  const lock = (id, type = 'VIDEO') => ({ lockupViewModel: { contentId: id, contentType: `LOCKUP_CONTENT_TYPE_${type}`, metadata: { lockupMetadataViewModel: { title: { content: 'T ' + id } } } } });
+  const more = (t) => ({ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: t } } } });
+  const first = { contents: { twoColumnWatchNextResults: { results: { results: { contents: [more('comments')] } }, secondaryResults: { secondaryResults: { results: [lock('aaaaaaaaaaa'), lock('bbbbbbbbbbb'), lock('sssssssssss', 'SHORT'), lock('ccccccccccc'), more('page2')] } } } } };
+  const a = relatedOf(first, 'aaaaaaaaaaa', false);
+  check(a.items.map(v => v.id).join(',') === 'bbbbbbbbbbb,ccccccccccc' && a.token === 'page2', 'youtube more like this: its suggestions, not Shorts or the video itself, and the next page (not the comments\' page)');
+  const b = relatedOf({ onResponseReceivedEndpoints: [{ appendContinuationItemsAction: { continuationItems: [lock('ddddddddddd'), more('page3')] } }] }, 'aaaaaaaaaaa', true);
+  check(b.items.map(v => v.id).join() === 'ddddddddddd' && b.token === 'page3', 'youtube more like this: a further page, and the one after it');
+  check(relatedOf({}, 'aaaaaaaaaaa', false).items.length === 0 && relatedOf({}, 'aaaaaaaaaaa', true).token === '', 'youtube more like this: nothing suggested, nothing listed and no next page');
+}
 // The car app's shared core loads before every other part, so it may import only helpers.
 {
   const fs = await import('node:fs');
@@ -745,7 +796,7 @@ lines
     'friends: a friend may use Netflix with their own account, and nothing else under its name');
   check(friendAllowed('POST', '/api/news/seen') && friendAllowed('POST', '/api/tips/seen') && friendAllowed('GET', '/api/xbox/status') && friendAllowed('POST', '/api/xbox/signin') && friendAllowed('GET', '/api/xbox/games') && friendAllowed('GET', '/api/xbox/consoles') && friendAllowed('POST', '/api/xbox/consoles/F400000000000001/wake') && friendAllowed('GET', '/api/xbox/consoles/F400000000000001/status') && friendAllowed('POST', '/api/xbox/signout') && friendAllowed('POST', '/api/twitch/enable')
     && !friendAllowed('GET', '/api/games') && !friendAllowed('POST', '/api/games/link'), 'friends: may dismiss their own "what’s new" and sign in to their own Xbox (its consoles too), and still can’t reach the owner’s PCs and consoles');
-  check(friendAllowed('POST', '/api/yt/music') && friendAllowed('POST', '/api/yt/music-warm') && friendAllowed('POST', '/api/yt/enable') && !friendAllowed('POST', '/api/sources/youtube/remove'), 'friends: may turn their own YouTube and YouTube Music on and off, through their own switches only');
+  check(friendAllowed('POST', '/api/yt/music') && friendAllowed('POST', '/api/yt/music-warm') && friendAllowed('POST', '/api/yt/enable') && friendAllowed('POST', '/api/yt/autoplay') && friendAllowed('GET', '/api/yt/next/aqz-KE-bpKQ') && !friendAllowed('POST', '/api/sources/youtube/remove'), 'friends: may turn their own YouTube and YouTube Music on and off, through their own switches only');
 }
 {
   const svc = await import('../public/services.js');
@@ -753,12 +804,12 @@ lines
   { const unsaid = svc.SERVICES.filter(v => !svc.SHELVES.includes(v.shelf)).map(v => v.id), libs = svc.SERVICES.filter(v => v.shelf === 'libraries').map(v => v.id).sort().join(',');
     check(!unsaid.length && libs === 'jellyfin,plex' && svc.isLibraryKind('plex') && svc.isLibraryKind('jellyfin') && !svc.isLibraryKind('xtream') && !svc.isLibraryKind('spotify'), `services: each says which shelf group it is in (Your libraries: a Plex or Jellyfin server's; everything else Streaming services)${unsaid.length ? ': missing ' + unsaid.join(', ') : ''}`); }
   { const { LOGOS } = await import('../public/icons.js'); const bad = Object.entries(LOGOS).filter(([, l]) => !(l.f > 0 && l.mid >= 0 && l.mid <= 1 && /^<svg class="mark" [^>]*viewBox="[-\d. ]+"/.test(l.svg)) || /<script|\son[a-z]+=|href=|<image|foreignObject/i.test(l.svg)).map(([k]) => k);
-    const none = svc.SERVICES.filter(v => v.type !== 'games' && v.shelf === 'services' && v.id !== 'iptv' && !LOGOS[v.id]).map(v => v.id);
+    const none = svc.SERVICES.filter(v => v.type !== 'games' && v.shelf === 'services' && v.id !== 'iptv' && !v.plain && !LOGOS[v.id]).map(v => v.id);
     check(!bad.length && !none.length, `services: every streaming service has its logo in icons.js LOGOS, plain shapes with its f and mid${bad.length || none.length ? ': ' + [...bad, ...none].join(', ') : ''}`); }
   check(['plex', 'jellyfin', 'xtream', 'm3u', 'streams', 'youtube', 'ytmusic', 'spotify', 'twitch', 'stremio'].every(k => svc.serviceOfKind(k)) && svc.serviceOfKind('ytmusic').type === 'music' && svc.inType(svc.serviceOf('plex'), 'music') && !svc.inType(svc.serviceOf('gfn'), 'watch'), 'services: every kind of source belongs to a service, and each has its type');
   { const { CHECKS } = await import('../lib/servicecheck.js'); const none = svc.SERVICES.filter(v => v.flag && !(CHECKS[v.id] && CHECKS[v.id].on && CHECKS[v.id].check)).map(v => v.id), loose = svc.SERVICES.filter(v => !v.flag && !v.kinds && !v.device).map(v => v.id);
     check(!none.length && !loose.length, `services: every one is asked “is it working?” in Diagnostics (a source, a device, or a check in lib/servicecheck.js)${none.length || loose.length ? `: missing ${[...none, ...loose].join(', ')}` : ''}`); }
-    { const bare = (await import('../public/services.js')).SERVICES.filter(v => v.flag && !(v.manage && /^[/]api[/][a-z/]+[/]signout$/.test(v.signout || ''))).map(v => v.id); check(!bare.length, 'services: every one that is a sign-in has the same page in Settings, to open it or sign out' + (bare.length ? ' (missing: ' + bare.join(', ') + ')' : '')); }
+    { const bare = (await import('../public/services.js')).SERVICES.filter(v => v.flag && !v.plain && !(v.manage && /^[/]api[/][a-z/]+[/]signout$/.test(v.signout || ''))).map(v => v.id); check(!bare.length, 'services: every one that is a sign-in has the same page in Settings, to open it or sign out' + (bare.length ? ' (missing: ' + bare.join(', ') + ')' : '')); }
   check(svc.problems([{ id: 'New1', name: 'N', what: 'w', type: 'video', kinds: ['x'], flag: 'y', add: {} }]).length >= 4, 'services: a bad entry is told what is wrong with it');
   { // (a serial number that starts with a zero byte it doesn't need: one in 256 of the random ones)
     const crypto = (await import('node:crypto')).default, x509 = await import('../lib/games/x509.js'), was = crypto.randomBytes;
@@ -816,7 +867,7 @@ lines
       'sign-in form: the line under the heading is left out when it only says the heading again');
     check(sf.renewIn(600) === 540000 && sf.renewIn(60) === 30000 && sf.renewIn(0) === 540000 && sf.renewIn('x') === 540000 && sf.renewIn(undefined) === 540000,
       'sign-in form: the vehicle’s QR code is made again a minute before its ten minutes run out (half a minute at least)');
-    check(sf.newDevice('Hulu') === 'Hulu will see a new device and may ask if it’s you.', 'sign-in form: one line under the form');
+    check(sf.newDevice('Hulu') === 'Hulu may ask if it’s you.', 'sign-in form: one line under the form');
   }
   check(JSON.stringify(nf.boxesOf([{ x: 10.4, y: 20, w: 300, h: 50, k: 'email' }, { x: 1, y: 1, w: 2, h: 2, k: 'text' }, null, { x: 5, y: 5, w: 99999, h: 40, k: '<b>' }])) === JSON.stringify([{ x: 10, y: 20, w: 300, h: 50, k: 'email' }, { x: 5, y: 5, w: 1280, h: 40, k: 'text' }]) && nf.boxesOf('x').length === 0,
     'netflix: where its text boxes are is checked and kept inside the screen before a viewer is told');
@@ -1374,6 +1425,108 @@ lines
     check(sound, 'hulu: what it runs inside Hulu’s page is sound JavaScript');
   }
   {
+    // X's videos and live broadcasts, read off the page showing (lib/x-home.js).
+    const xh = await import('../lib/x-home.js');
+    { // whose account it is: the @name in X's side bar, and nothing off X or where it isn't shown
+      const who = (host, href, foot) => new Function('location', 'document', `return ${xh.WHO_JS}`)({ hostname: host }, { querySelector: (q) => (/Profile/.test(q) ? (href ? { getAttribute: () => href } : null) : foot ? { textContent: foot } : null) });
+      check(who('x.com', '/some_one', '') === '@some_one' && who('x.com', '', 'Some One@some_one') === '@some_one' && who('x.com', '/i/flow/login', '') === '' && who('x.com', '', '') === '' && who('example.com', '/some_one', '') === '', 'x: the account’s @name is read off its side bar');
+    }
+    const now = Date.parse('2026-12-20T12:00:00Z');
+    const art = 'https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/a.jpg';
+    const r = xh.homeOf(JSON.stringify({
+      live: [{ href: '/i/broadcasts/1AbCdEfGhIj', name: 'Launch channel', text: 'Live from the pad', art }],
+      videos: [
+        { href: '/someone/status/1234567890/video/1', name: 'Some One', text: 'A clip', art, dur: '1:06', when: '2026-12-20T09:00:00Z' },
+        { href: '/someone/status/1234567890/video/1', name: 'Some One', text: 'The same again', art },
+        { href: 'https://evil.test/x', name: 'Bad', text: 'elsewhere', art },
+        { href: '/other/status/9876543210/video/1', name: 'Other', text: '', art: 'https://evil.test/a.jpg', dur: 'soon', when: 'never' },
+      ] }), now);
+    check(r && r.rows.map(x => x.title).join() === 'Live,Videos' && r.rows[1].items.length === 2, 'x: a Live row and a Videos row; the same post once, a link elsewhere dropped');
+    check(r.rows[1].items[0].sub === '1:06 · Some One · 3h' && r.rows[0].items[0].sub === 'Launch channel' && r.rows[0].items[0].live === true && r.rows[0].items[0].by === 'Launch channel' && !r.rows[1].items[0].live, 'x: a video says its length, who posted it and how long ago; a broadcast that it is live');
+    check(r.rows[1].items[1].art === '' && r.rows[1].items[1].title === 'Other’s video' && r.rows[1].items[1].sub === 'Other', 'x: a picture from elsewhere, a length and a time that aren’t ones, left out; a post with no words named by who posted it');
+    check(r.hero.length === 2 && r.hero[0].id === '/i/broadcasts/1AbCdEfGhIj' && r.hero[1].id === '/someone/status/1234567890/video/1', 'x: the billboard is its live broadcasts with a picture, then its videos with one');
+    const v = (n, w, h) => ({ href: `/p${n}/status/${1000000 + n}/video/1`, name: `P${n}`, text: `Clip ${n}`, art, w, h });
+    const shaped = xh.homeOf({ videos: [v(1, 720, 1280), v(2, 1920, 1080), v(3, 800, 450), v(4, 1080, 1080)] });
+    const tallOnly = xh.homeOf({ videos: [v(5, 720, 1280), v(6, 1080, 1350)] });
+    check(shaped.hero.map(h => h.title).join() === 'P2' && !shaped.hero[0].tall && tallOnly.hero.length === 1 && tallOnly.hero[0].title === 'P5' && tallOnly.hero[0].tall === true,
+      'x: only a wide picture big enough leads the billboard; with none, the first video’s, said to be tall (drawn whole, not stretched)');
+    check(xh.homeOf('not json') === null && xh.homeOf({}).rows.length === 0, 'x: an answer that isn’t one gives nothing');
+    let sound = true; for (const js of [xh.READ_JS, xh.TAP_JS, xh.ARRIVED_JS, xh.MORE_JS, ...xh.ACTS.map(xh.actJs)]) { try { new Function('return ' + js); } catch { sound = false; } }
+    check(sound, 'x: what it runs inside X’s page is sound JavaScript');
+    // X's own answers, as its page receives them (TAP_JS): the posts with a video kept, a repost as the post itself, an advertisement left out.
+    const vm = await import('node:vm');
+    const user = (sn, name) => ({ user_results: { result: { core: { screen_name: sn, name } } } });
+    const vid = (id, sn, name, text, w, h, ms) => ({ __typename: 'Tweet', rest_id: id, core: user(sn, name), legacy: { full_text: `${text} https://t.co/abc123`, created_at: 'Sun Dec 20 19:24:58 +0000 2026',
+      extended_entities: { media: [{ type: 'video', media_url_https: `https://pbs.twimg.com/amplify_video_thumb/${id}/img/a.jpg`, original_info: { width: w, height: h }, video_info: { duration_millis: ms, variants: [
+      { content_type: 'application/x-mpegURL', url: `https://video.twimg.com/amplify_video/${id}/pl/a.m3u8` },
+      { content_type: 'video/mp4', bitrate: 14000000, url: `https://video.twimg.com/amplify_video/${id}/vid/avc1/3840x2160/k.mp4` },
+      { content_type: 'video/mp4', bitrate: 2176000, url: `https://video.twimg.com/amplify_video/${id}/vid/avc1/1280x720/m.mp4` },
+      { content_type: 'video/mp4', bitrate: 10368000, url: `https://video.twimg.com/amplify_video/${id}/vid/avc1/1920x1080/h.mp4?tag=16` }] } }] } } });
+    const entry = (eid, result) => ({ entryId: eid, content: { itemContent: { tweet_results: { result } } } });
+    const answer = (entries) => ({ data: { home: { home_timeline_urt: { instructions: [{ entries }] } } } });
+    const first = answer([
+      entry('tweet-1', vid('111111', 'alpha', 'Alpha', 'First clip', 1920, 1080, 65000)),
+      entry('promoted-tweet-2-abc', vid('222222', 'brand', 'Brand', 'Buy this', 1280, 720, 15000)),
+      entry('tweet-3', { __typename: 'Tweet', rest_id: '333333', core: user('gamma', 'Gamma'), legacy: { full_text: 'Words only' } }),
+      entry('tweet-4', { __typename: 'TweetWithVisibilityResults', tweet: { __typename: 'Tweet', rest_id: '444444', core: user('delta', 'Delta'), legacy: { full_text: 'RT', retweeted_status_result: { result: vid('555555', 'echo', 'Echo', 'Reposted clip', 720, 1280, 9000) } } } }),
+    ]);
+    const next = answer([entry('tweet-6', vid('666666', 'fox', 'Fox', 'Later clip', 1280, 720, 30000)), entry('tweet-7', vid('111111', 'alpha', 'Alpha', 'First clip', 1920, 1080, 65000))]);
+    const queue = [first, next];
+    const ctx = { location: { pathname: '/home', search: '' }, document: { addEventListener() {} }, setTimeout, Promise, JSON, Date, Math, String, Set, Array, Object, decodeURIComponent,
+      fetch: async () => { const j = queue.shift(); return { clone: () => ({ json: async () => j }) }; } };
+    ctx.window = ctx;
+    ctx.XMLHttpRequest = function () {}; ctx.XMLHttpRequest.prototype = { open() {}, send() {}, addEventListener() {} };
+    vm.createContext(ctx);
+    vm.runInContext(xh.TAP_JS, ctx);
+    await ctx.window.fetch('https://x.com/i/api/graphql/AbC123/HomeTimeline', { body: '{"variables":{"count":20}}' });
+    await new Promise(r => setTimeout(r, 0));
+    const run1 = JSON.parse(JSON.stringify(ctx.__tfX.runs['home:0'] || null)); // (as it was: the next page adds to the same list)
+    await ctx.window.fetch('https://x.com/i/api/graphql/AbC123/HomeTimeline', { body: '{"variables":{"count":20,"cursor":"DAABCgAB"}}' });
+    await new Promise(r => setTimeout(r, 0));
+    const run2 = ctx.__tfX.runs['home:0'];
+    check(run1 && run1.posts.map(x => x.href).join() === '/alpha/status/111111/video/1,/echo/status/555555/video/1' && run1.posts[0].text === 'First clip' && run1.posts[0].secs === 65 && run1.posts[0].w === 1920 && run1.posts[1].name === 'Echo',
+      'x: from X’s own answer, the posts with a video in order, a repost as the post itself, its link at the end and advertisements and words-only posts left out');
+    check(run2 && run2.posts.length === 3 && run2.posts[2].href === '/fox/status/666666/video/1', 'x: its next page (asked with a cursor) adds to the tab’s, the same post not twice');
+    check(run1 && run1.posts[0].f === 'https://video.twimg.com/amplify_video/111111/vid/avc1/1920x1080/h.mp4?tag=16', 'x: each video’s own file kept from X’s answer, the sharpest of 1080 lines at most (not 4K, not its playlist)');
+    {
+      const xf = await import('../lib/xfiles.js');
+      const got = xh.homeOf({ live: [], videos: [{ href: '/alpha/status/111111/video/1', name: 'Alpha', text: 'First clip', art: 'https://pbs.twimg.com/a.jpg', f: run1.posts[0].f, secs: 65, w: 1920, h: 1080 },
+        { href: '/beta/status/222333/video/1', name: 'Beta', text: 'Read off the page', art: '', f: 'https://evil.example/x.mp4' }] });
+      const items = got.rows.flatMap(r => r.items);
+      xh.homeOf({ live: [], videos: [{ href: '/gamma/status/333444/video/1', name: 'Gamma', text: 'Counted', art: '', f: 'https://video.twimg.com/amplify_video/333444/vid/avc1/720x1280/c.mp4', secs: 9, w: 720, h: 1280, sn: 'gamma', lk: 2600, rp: 55, re: 5, liked: true, rted: false, saved: true, fol: false, av: 'https://evil.example/a.png' }] });
+      const gx = (xf.get('333444') || {}).x || {};
+      check(gx.sn === 'gamma' && gx.likes === 2600 && gx.reposts === 55 && gx.replies === 5 && gx.liked === true && gx.saved === true && gx.following === false && gx.avatar === '', 'x: a video’s counts, what the person has done with it and whom they follow kept for the player; a picture not X’s left out');
+      const wv = await import('../lib/webvideo.js');
+      const asPage = wv.rowsRead(got).flatMap(r => r.items), heroes = wv.heroesRead({ hero: [{ id: '/alpha/status/111111/video/1', title: 'Alpha', art: '', about: '', file: true }] });
+      check(asPage[0].file === true && !asPage[1].file && heroes[0].file === true, 'x: the page’s rows and billboard keep which videos play from their own file (left out before, every one was recorded)');
+      check(items[0].file === true && !items[1].file && xf.get('111111') && xf.get('111111').secs === 65 && !xf.get('222333'), 'x: a video with its own X file is marked to play from it and kept for the player; an address not X’s is not');
+    }
+    // A live broadcast whose post names it only in its card, with no link in its words.
+    queue.push(answer([entry('tweet-8', { __typename: 'Tweet', rest_id: '888888', core: user('launches', 'Launches'), legacy: { full_text: 'Watch the launch https://t.co/zzz', entities: { urls: [] } },
+      card: { legacy: { binding_values: [{ key: 'broadcast_id', value: { string_value: '1LyxBqKnmZXJN', type: 'STRING' } }, { key: 'thumbnail_image_original', value: { image_value: { url: 'https://pbs.twimg.com/card_img/1/a.jpg' } } }] } } })]));
+    ctx.location.pathname = '/launches';
+    await ctx.window.fetch('https://x.com/i/api/graphql/AbC123/UserTweets', { body: '{}' });
+    await new Promise(r => setTimeout(r, 0));
+    const sx = ((ctx.__tfX.runs['p:/launches'] || {}).posts || [])[0];
+    // The "Live on X" box beside the page: broadcasts on now; ended and locked ones, and a Space, left out; on Home alone.
+    const lv = (id, more = {}) => ({ live_content: { livevideo: { id, state: 'RUNNING', is_locked: false, status: `Show ${id}`, user_display_name: 'Host', image_url: 'https://prod-fastly-a.video.pscp.tv/Transcoding/v1/live_thumbnail/x.jpg?a=b', ...more } } });
+    queue.push({ threads: [lv('AAAAAA1'), lv('BBBBBB2', { state: 'ENDED' }), lv('CCCCCC3', { is_locked: true }), { live_content: { audiospace: { broadcast_id: 'DDDDDD4' } } }, lv('1LyxBqKnmZXJN')] });
+    ctx.location.pathname = '/home';
+    await ctx.window.fetch('https://x.com/i/api/fleets/v1/fleetline?only_spaces=true');
+    await new Promise(r => setTimeout(r, 0));
+    const lb = ctx.__tfX.live, readAs = async (p) => { ctx.location.pathname = p; ctx.scrollTo = () => {}; ctx.document.documentElement = { scrollHeight: 1 }; ctx.document.querySelectorAll = () => []; const st = ctx.setTimeout; ctx.setTimeout = (f) => st(f, 0); const r = xh.homeOf(await vm.runInContext(xh.READ_JS, ctx)); ctx.setTimeout = st; return ((r.rows.find(x => x.title === 'Live') || {}).items || []).map(x => x.id); };
+    const homeLive = await readAs('/home'), launchLive = await readAs('/launches');
+    check(lb.map(x => x.href).join() === '/i/broadcasts/AAAAAA1,/i/broadcasts/1LyxBqKnmZXJN' && lb[0].name === 'Host' && lb[0].text === 'Show AAAAAA1' && homeLive.join() === lb.map(x => x.href).join() && launchLive.join() === '/i/broadcasts/1LyxBqKnmZXJN',
+      `x: the "Live on X" box’s broadcasts join Home’s Live row, each once; ended, locked and sound-only ones left out; a topic’s page keeps its own (${homeLive}; ${launchLive})`);
+    check(xh.pic(lb[0].art) === lb[0].art && xh.pic('https://prod-x.video.pscp.tv.evil.example/a.jpg') === '' && xh.pic('http://prod-fastly-a.video.pscp.tv/a.jpg') === '', 'x: a live broadcast’s own picture is shown, and only from X’s servers');
+    queue.push(answer([entry('tweet-9', vid('999999', 'codes', 'Codes', 'a &gt; b &amp; c &lt; d', 1280, 720, 9000))]));
+    ctx.location.pathname = '/codes';
+    await ctx.window.fetch('https://x.com/i/api/graphql/AbC123/UserMedia', { body: '{}' });
+    await new Promise(r => setTimeout(r, 0));
+    check((((ctx.__tfX.runs['p:/codes'] || {}).posts || [])[0] || {}).text === 'a > b & c < d', 'x: its words as written, not as X sends them (&gt; was shown)');
+    check(sx && sx.k === 'l' && sx.href === '/i/broadcasts/1LyxBqKnmZXJN' && sx.name === 'Launches' && sx.art === 'https://pbs.twimg.com/card_img/1/a.jpg', 'x: a live broadcast named only in its post\u2019s card is a live one too, its card\u2019s picture its art');
+  }
+  {
     // Crunchyroll's pages, asked for from inside its page as its own app asks (lib/crunchyroll-home.js).
     const cr = await import('../lib/crunchyroll-home.js');
     const vm = await import('node:vm');
@@ -1683,12 +1836,13 @@ lines
   const bb = { id: 'tt0903747', type: 'series', name: 'Breaking Bad', releaseInfo: '2008–2013', description: 'A teacher.', genres: ['Drama', 'Crime'], poster: 'https://images.test/p.jpg', background: 'https://images.test/b.jpg', logo: 'https://images.test/l.png', runtime: '49 min',
     videos: [{ id: 'tt0903747:1:2', season: 1, episode: 2, title: 'Cat’s in the Bag…', released: '2008-01-27T00:00:00.000Z', thumbnail: 'https://images.test/e2.jpg' }, { id: 'tt0903747:1:1', season: 1, episode: 1, title: 'Pilot', released: '2008-01-20T00:00:00.000Z' },
       { id: 'tt0903747:0:1', season: 0, episode: 1, title: 'Extra', released: '2009-01-01T00:00:00.000Z' }, { id: 'tt0903747:2:1', season: 2, episode: 1, name: 'Seven Thirty-Seven', released: '2009-03-08T00:00:00.000Z' }, { id: 'tt0903747:9:1', season: 9, episode: 1, title: 'Not out yet', released: '2099-01-01T00:00:00.000Z' }] };
-  const show = st.itemOf(bb);
-  check(show.id === 'series|tt0903747' && show.type === 'show' && show.year === 2008 && show.duration === 49 * 60 && show.genres.join() === 'Drama,Crime' && /^\/api\/src\/stremio\/img\?u=https%3A%2F%2Fimages\.test%2Fp\.jpg&s=[\w-]{22}$/.test(show.poster) && show.bg.includes('b.jpg') && show.logo, 'stremio: a title (its id keeps its type, the year, the length, pictures through the server)');
+  const show = st.itemOf(bb), pic = (u) => st.unseal(new URL(u, 'http://x').searchParams.get('u'));
+  check(st.itemOf(bb).poster === show.poster && st.unseal(`${new URL(show.poster, 'http://x').searchParams.get('u')}A`) === '' && st.unseal('') === '' && st.unseal(Buffer.from('https://x.test/a.jpg').toString('base64url')) === '', 'stremio: a picture’s address is the same each time, and one that isn’t ours or was changed opens to nothing');
+  check(show.id === 'series|tt0903747' && show.type === 'show' && show.year === 2008 && show.duration === 49 * 60 && show.genres.join() === 'Drama,Crime' && /^\/api\/src\/stremio\/img\?u=[\w-]+$/.test(show.poster) && pic(show.poster) === 'https://images.test/p.jpg' && pic(show.bg) === 'https://images.test/b.jpg' && show.logo, 'stremio: a title (its id keeps its type, the year, the length, pictures through the server)');
   const seasons = st.seasonsOf(bb);
   check(seasons.map(x => x.title).join() === 'Specials,Season 1,Season 2' && seasons[1].id === 'series|tt0903747|#1', 'stremio: seasons from the episodes’ numbers, ones not out yet left out');
   const eps = st.episodesOf(bb, 1);
-  check(eps.map(e => e.index).join() === '1,2' && eps[0].id === 'series|tt0903747|tt0903747:1:1' && eps[0].showId === 'series|tt0903747' && eps[0].grandparent === 'Breaking Bad' && eps[1].thumb.includes('e2.jpg') && st.episodesOf(bb, 2)[0].title === 'Seven Thirty-Seven', 'stremio: a season’s episodes in order, each knowing its show');
+  check(eps.map(e => e.index).join() === '1,2' && eps[0].id === 'series|tt0903747|tt0903747:1:1' && eps[0].showId === 'series|tt0903747' && eps[0].grandparent === 'Breaking Bad' && pic(eps[1].thumb) === 'https://images.test/e2.jpg' && st.episodesOf(bb, 2)[0].title === 'Seven Thirty-Seven', 'stremio: a season’s episodes in order, each knowing its show');
   check(st.seasonsOf({ id: 'c', type: 'channel', name: 'C', videos: [{ id: 'v1', title: 'One' }] }) === null && st.episodesOf({ id: 'c', type: 'channel', name: 'C', videos: [{ id: 'v1', title: 'One' }] }, null).length === 1, 'stremio: videos without seasons are listed as they are');
   const p = st.parseId('series|tt0903747|tt0903747:1:2'), ps = st.parseId('series|tt0903747|#2'), pm = st.parseId('movie|tt1254207');
   let refused = 0; for (const bad of ['', 'movie', 'Movie|tt1', '../x|y', `movie|${'x'.repeat(400)}`]) { try { st.parseId(bad); } catch { refused++; } }
@@ -2014,6 +2168,76 @@ lines
   globalThis.fetch = realFetch;
   fs.rmSync(config.settings.configDir, { recursive: true, force: true }); config.settings.configDir = was;
 }
+// Add-ons added by their manifest link (lib/stremio.js addAddon): with no Stremio account, and beside one. Made-up add-ons, no network.
+{
+  const os = await import('node:os'), path = await import('node:path'), config = await import('../lib/config.js');
+  const st = await import('../lib/stremio.js'), src = await import('../lib/sources.js'), whoM = await import('../lib/who.js');
+  const was = config.settings.configDir, realFetch = globalThis.fetch;
+  config.settings.configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tesflix-stremio-own-'));
+  config.load();
+  const refusal = async (fn) => { try { await fn(); return ''; } catch (e) { return `${e.status} ${e.message}`; } };
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const seen = []; let down = false, apiDown = false, put = null, manifests = 0;
+  globalThis.fetch = async () => json({}); await st.signOut(); // (what the test before kept in memory goes)
+  const LINK = 'http://192.168.1.9:3000/stremio/uuid-1/s3cret/manifest.json';
+  const own = { id: 'own', name: 'Mine', resources: ['stream', { name: 'meta', types: ['movie'], idPrefixes: ['own'] }], types: ['movie'] };
+  const account = { id: 'acc', name: 'Account', resources: ['stream', 'meta'], types: ['movie'], idPrefixes: ['tt'], catalogs: [] };
+  globalThis.fetch = async (u, o) => {
+    u = String(u); seen.push(u);
+    if (u.startsWith('https://v3-cinemeta.strem.io/manifest.json')) return json({ id: 'cinemeta', name: 'Cinemeta', resources: ['catalog', 'meta'], types: ['movie'], catalogs: [{ id: 'top', type: 'movie', name: 'Popular' }] });
+    if (u.startsWith('https://v3-cinemeta.strem.io/catalog/')) return json({ metas: [{ id: 'tt7', type: 'movie', name: 'Film' }] });
+    if (u.startsWith('https://v3-cinemeta.strem.io/meta/')) return json({ meta: { id: 'tt7', type: 'movie', name: 'Film', poster: 'https://images.test/p.jpg' } });
+    if (u === LINK) { manifests++; if (down) throw new Error('down'); return json(own); }
+    if (u.startsWith(LINK.replace('manifest.json', 'stream/'))) return json({ streams: [{ name: 'Mine', url: 'http://192.168.1.9:3000/a.mkv' }] });
+    if (u.startsWith(LINK.replace('manifest.json', 'meta/'))) return json({ meta: { id: 'own1', type: 'movie', name: 'Own film', poster: LINK.replace('manifest.json', 'poster.jpg') } });
+    if (u === 'https://setup.test/manifest.json') return json({ ...own, behaviorHints: { configurationRequired: true } });
+    if (u === 'https://page.test/manifest.json') return new Response('<html>', { status: 200 });
+    if (u === 'https://gone.test/manifest.json') return json({}, 404);
+    if (u === 'https://acc.test/stream/movie/tt7.json') return json({ streams: [{ name: 'Account', url: 'https://cdn.test/b.mkv' }] });
+    if (u.startsWith('https://api.strem.io/')) {
+      if (apiDown) throw new Error('down');
+      if (u.endsWith('addonCollectionGet')) return json({ result: { addons: [{ transportUrl: 'https://acc.test/manifest.json', manifest: account }] } });
+      if (u.endsWith('datastorePut')) put = JSON.parse(o.body);
+      return json({ result: [] });
+    }
+    throw new Error(`no network in this test: ${u}`);
+  };
+  check(st.baseOf(' stremio://a.test/x/manifest.json ') === 'https://a.test/x' && st.baseOf('http://192.168.1.9:3000/manifest.json') === 'http://192.168.1.9:3000', 'stremio link: Stremio’s own stremio:// is https, and an address at home is read as it is');
+  const said = [];
+  for (const u of ['', 'a.test/manifest.json', 'file:///etc/manifest.json', 'https://a.test/stremio/configure', 'https://a.test/x', 'https://u:p@a.test/manifest.json', 'https://setup.test/manifest.json', 'https://page.test/manifest.json', 'https://gone.test/manifest.json']) said.push(await refusal(() => st.addAddon(u)));
+  check(said.every(x => x.startsWith('400 ')) && /setup page/.test(said[3]) && /isn’t set up yet/.test(said[6]) && !st.inUse(), 'stremio link: what isn’t a manifest link, an add-on not set up, a page and a 404 are refused, and nothing is kept');
+  const added = await st.addAddon(LINK);
+  const info = src.publicInfo(src.get('stremio'));
+  check(added.name === 'Mine' && st.inUse() && !st.signedIn() && src.all().some(x => x.id === 'stremio') && info.signedIn === false && info.noWatched && info.addons[0].host === '192.168.1.9:3000' && !JSON.stringify([added, info]).includes('s3cret'), 'stremio link: Stremio is a source without an account; pages get the add-on’s name and host, never its link');
+  const h = await st.home();
+  const s1 = await st.chosenStream('movie|tt7');
+  check(h.browse[0].items[0].title === 'Film' && !h.continue.length && s1.url === 'http://192.168.1.9:3000/a.mkv' && !seen.some(u => u.startsWith('https://api.strem.io/')), 'stremio link: without an account, titles come from Cinemeta, the add-on’s stream plays, and Stremio is never asked');
+  check(await refusal(() => st.progress('movie|tt7', 'stopped', 100, 1000)) === '' && /^400 Sign in/.test(await refusal(() => st.setWatched('movie|tt7', true))) && !seen.some(u => u.startsWith('https://api.strem.io/')), 'stremio link: without an account, what is watched is kept nowhere');
+  const before = manifests;
+  await whoM.withValues({ fresh: true }, () => Promise.all(Array.from({ length: 12 }, () => st.home())));
+  check(manifests === before, 'stremio link: a page of many reads doesn’t ask for the manifest again and again');
+  const friend = whoM.make('friend', '88', null);
+  check(/^400 .*home network/.test(await whoM.run(friend, () => refusal(() => st.addAddon(LINK)))) && !whoM.run(friend, () => st.inUse()), 'stremio link: a friend’s can’t be on the home network, and the owner’s aren’t a friend’s');
+  config.update({ stremio: { ...config.get().stremio, accounts: { owner: { authKey: 'key-0123456789', email: 'a@b.c' } } } });
+  const both = await st.streams('movie|tt7');
+  check(both.map(s => s.addon).join() === 'Mine,Account', 'stremio link: beside an account, streams of the add-ons added here come first');
+  await st.progress('movie|own1', 'stopped', 100, 1000);
+  check(put && put.changes[0].name === 'Own film' && !JSON.stringify(put).includes('s3cret'), 'stremio link: progress saved to Stremio doesn’t carry the add-on’s link in a picture’s address');
+  await st.signOut();
+  check(!st.signedIn() && st.inUse() && config.get().stremio.own.owner.length === 1, 'stremio link: signing out of Stremio leaves the add-ons added here');
+  config.update({ stremio: { ...config.get().stremio, accounts: { owner: { authKey: 'key-0123456789', email: 'a@b.c' } } } });
+  apiDown = true;
+  check((await st.chosenStream('movie|tt7')).addon === 'Mine', 'stremio link: with Stremio not answering, the add-ons added here still play');
+  apiDown = false;
+  for (let i = 0; i < 9; i++) config.update({ stremio: { ...config.get().stremio, own: { owner: [...config.get().stremio.own.owner, { id: `x${i}`, base: `https://x${i}.test`, name: 'X' }] } } });
+  const full = await refusal(() => st.addAddon('https://acc2.test/manifest.json'));
+  check(full.startsWith('400') && (await st.addAddon(LINK)).id === added.id && config.get().stremio.own.owner.length === 10, 'stremio link: added again, it is the same one');
+  st.removeAddon(added.id);
+  check(!config.get().stremio.own.owner.some(a => a.id === added.id), 'stremio link: one is removed');
+  st.forget('nobody');
+  globalThis.fetch = realFetch;
+  fs.rmSync(config.settings.configDir, { recursive: true, force: true }); config.settings.configDir = was;
+}
 // The guides' scrolling sums (public/glide.js): a mouse drag's speed as it is let go, its glide, flicks adding up, the
 // middle button's speed, and when the button back to the top shows.
 {
@@ -2070,7 +2294,7 @@ lines
   const iptvM = await import('../lib/iptv.js');
   check(JSON.stringify(iptvM.airsOf(more, (T + 1800) * 1000, (T + 9000) * 1000)) === JSON.stringify([{ b: (T + 1800) * 1000, e: (T + 7200) * 1000, t: 'Late Film', y: 1999 }, { b: (T + 7200) * 1000, e: (T + 9000) * 1000, t: 'The Show', se: 5, ep: 12 }]),
     'live tv: the grid’s programmes for a stretch, those overlapping it, with what is said under each name');
-  // Each person's own: their token, their favourites; nothing of the token in what the page is sent; failures said by side and step.
+  // Each person's own: their token, their favorites; nothing of the token in what the page is sent; failures said by side and step.
   const was = config.settings.configDir, realFetch = globalThis.fetch;
   config.settings.configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tesflix-plexlive-'));
   config.load();
@@ -2130,7 +2354,7 @@ lines
   check(far.channels.length === 1 && asks.slice(before2).filter(a => a.path === '/grid').length <= spAsks.length + 4, 'plex channels: a stretch is two days at most an ask, from a day back at most');
   whoM.run(owner, () => pl.toggleFavorite(ids[0], true));
   const favs = [await whoM.run(owner, () => pl.liveGroups(pl.source())), await whoM.run(friend, () => pl.liveGroups(pl.source()))];
-  check(favs[0].favorites === 1 && favs[1].favorites === 0, 'plex channels: favourites are each person’s own');
+  check(favs[0].favorites === 1 && favs[1].favorites === 0, 'plex channels: favorites are each person’s own');
   const sent = JSON.stringify([og, fg, list, gd, again, favs, await whoM.run(owner, () => pl.search('channel 1'))]);
   check(!/tok-(owner|friend)/.test(sent) && !sent.includes('X-Plex-Token'), 'plex channels: nothing the page is sent carries a token');
   // Only within the guide's window: a moment far off asks Plex for nothing (and keeps nothing).
@@ -2200,6 +2424,99 @@ lines
     null, 'nope', { id: '../x', competitions: [] },
   ] };
   const b = sc.parseBoard(board, NFL);
+  {
+    // Pinned teams (two shown at a time), a team's colour, who has the ball and the down; a pinned team's game; its moments.
+    const one = sc.parseBoard({ events: [{ id: '700', date: '2026-12-20T18:00Z', competitions: [{ status: { type: { state: 'in', shortDetail: 'Q3 4:12' } }, situation: { possession: '3', shortDownDistanceText: '2nd & 7 at CHI 34', lastPlay: { text: 'Pass for 12 yards' } },
+      competitors: [{ homeAway: 'away', score: '17', team: team('3', 'CHI', 'Chicago Bears', { color: 'C83803' }) }, { homeAway: 'home', score: '14', team: team('9', 'GB', 'Green Bay', { color: 'nothex' }) }] }] }] }, NFL).games[0];
+    check(one.teams[0].color === 'c83803' && one.teams[1].color === '' && one.poss === '3' && one.down === '2nd & 7 at CHI 34' && one.last === 'Pass for 12 yards', 'scores: a team’s colour (only one that is a colour), who has the ball, the down and the last play');
+    const kept = sc.clean({ teams: ['1', '2', '3'].map(id => ({ league: 'nfl', id, abbr: 'T' + id, name: 'Team ' + id, pin: true })) });
+    check(kept.teams.map(t => t.pin).join() === 'true,true,true', 'scores: any favorite may be pinned');
+    const pin = (id, state, start = 0) => ({ league: 'nfl', id, game: { state, start } });
+    const four = [pin('1', 'post'), pin('2', 'pre', 300), pin('3', 'in'), pin('4', 'pre', 100)];
+    const shownAt = (turn, held, n) => sv.pinsShown(four, turn, held, n).map(p => p.id).join();
+    check([0, 1, 2, 3, 4].map(t => shownAt(t)).join() === '3,4,2,1,3' && shownAt(0, ['nfl|1']) === '1' && shownAt(0, [], 2) === '3,4' && shownAt(1, [], 2) === '2,1' && shownAt(0, ['nfl|1'], 2) === '1,3',
+      'scores: pinned cards take turns, one at a time (two with the strip to themselves), in play first, then the soonest to start, then finished; one with a moment first, whatever the turn');
+    const same = { id: 'g', state: 'in' };
+    check(sv.pinsShown([{ league: 'nfl', id: '1', game: same }, { league: 'nfl', id: '2', game: { ...same } }], 0, [], 2).length === 1, 'scores: two pinned teams playing each other are one card');
+    const day = new Date('2026-12-20T15:00:00');
+    check(sv.playsToday({ state: 'in', start: 0 }, day) && sv.playsToday({ state: 'pre', start: new Date('2026-12-20T19:00:00').getTime() }, day) && sv.playsToday({ state: 'post', start: new Date('2026-12-20T09:00:00').getTime() }, day)
+      && !sv.playsToday({ state: 'pre', start: new Date('2026-12-21T19:00:00').getTime() }, day) && !sv.playsToday({ state: 'post', start: new Date('2026-12-19T19:00:00').getTime() }, day) && !sv.playsToday(null, day),
+      'scores: a pinned team’s card only on a day it plays: being played, or starting or ended today; not for tomorrow’s game or yesterday’s, nor with none');
+    check(sc.LEAGUES.some(l => l.id === 'wnba' && l.path === 'basketball/wnba') && sc.LEAGUES.every(l => sv.sportOf(l.id)) && sv.sportOf('wnba') === 'basketball',
+      'scores: the WNBA is offered, and plays as basketball; every league offered has its sport');
+    const gg = (id, state) => ({ id, state, teams: [{ id: 'a' + id }, { id: 'b' + id }] });
+    check(sv.scored([gg('1', 'post'), gg('2', 'pre'), gg('3', 'in'), gg('4', 'post'), gg('5', 'in')], 'nfl', [], false).map(x => x.id).join() === '3,5,1,4', 'scores: the moving strip has scores only: games being played, then those ended; none not yet started');
+    const mk = [{ left: 0, w: 100, id: 'nfl' }, { left: 500, w: 100, id: 'nhl' }, { left: 900, w: 100, id: 'nba' }];
+    const tt = (x) => { const r = sv.tabAt(mk, x, 1200); return `${r.id}${r.next ? `>${r.next}:${r.p.toFixed(2)}` : ''}`; };
+    check([tt(-150), tt(-490), tt(-500), tt(-550), tt(-600), tt(-650), tt(-50), tt(-1150)].join() === 'nfl,nfl,nfl,nfl>nhl:0.50,nhl,nhl,nba>nfl:0.50,nba',
+      'scores: the league box keeps its name until the next league’s marker reaches it, is pushed while the marker goes in behind it, and names it once it is wholly behind; coming round to the first');
+    const opts = sc.clean({ gameDays: true, pinsOnly: 'yes', pages: 'playing' }), bad = sc.clean({ pages: 'sometimes' }, opts);
+    check(sc.clean({}).gameDays === false && sc.clean({}).pinsOnly === false && sc.clean({}).pages === 'off' && opts.gameDays === true && opts.pinsOnly === false && opts.pages === 'playing' && bad.pages === 'playing',
+      'scores: only on game days, pinned teams only and on pages too: off to start with; a value that isn’t one keeps what was there');
+    const g = (id, state, start, a = '1') => ({ id, state, start, teams: [{ id: a }, { id: '99' }] });
+    check(sc.pinGame([g('p', 'post', 1), g('n', 'pre', 9), g('l', 'in', 5)], '1').id === 'l' && sc.pinGame([g('p', 'post', 1), g('n2', 'pre', 9), g('n1', 'pre', 7)], '1').id === 'n1'
+      && sc.pinGame([g('a', 'post', 1), g('b', 'post', 3)], '1').id === 'b' && sc.pinGame([g('x', 'in', 1, '5')], '1') === null, 'scores: a pinned team’s game is the one being played, else the next, else the last; none when it has none');
+    const at = (state, a, b2, last = '', x = {}) => ({ id: 'G', state, last, x, teams: [{ id: '3', abbr: 'CHI', score: String(a) }, { id: '9', abbr: 'GB', score: String(b2) }] });
+    const m = (lg, b1, a1, o = {}) => { const r = sv.momentOf(lg, b1, a1, o); return r ? (r.soft ? `soft${r.t}` : `${r.text}@${r.t}${r.big ? '!' : ''}`) : '-'; };
+    const td = { t: 0, at: Date.now() - 60e3 };
+    check([m('nfl', at('in', 17, 14), at('in', 23, 14)), m('nfl', at('in', 23, 14), at('in', 24, 14)), m('nfl', at('in', 23, 14), at('in', 23, 17)), m('nfl', at('in', 24, 14), at('in', 26, 14), { td }), m('nfl', at('in', 24, 14), at('in', 24, 16), { td })].join() === 'TOUCHDOWN@0!,EXTRA POINT@0,FIELD GOAL@1,TWO-POINT@0,SAFETY@1',
+      'scores: football’s moments, either team’s: a touchdown, an extra point, a field goal, a two-point conversion soon after its own touchdown, a safety');
+    check([m('nhl', at('in', 1, 1), at('in', 2, 1)), m('epl', at('in', 0, 0), at('in', 0, 1)), m('mlb', at('in', 1, 1), at('in', 2, 1, 'Smith homers to left')), m('mlb', at('in', 1, 1), at('in', 3, 1)), m('cvb', at('in', 1, 1), at('in', 1, 2))].join() === 'GOAL@0!,GOAL@1!,HOME RUN@0!,2 RUNS@0,SET WON@1!',
+      'scores: a goal, a home run, runs and a set won');
+    check([m('nba', at('in', 88, 90), at('in', 91, 90, 'makes 26-foot three point jumper')), m('nba', at('in', 88, 90), at('in', 88, 92)), m('nba', at('in', 88, 90), at('in', 91, 90, 'makes free throw 1 of 1')), m('nba', at('in', 88, 90), at('in', 93, 90))].join() === 'THREE@0,soft1,soft0,soft0',
+      'scores: a three-pointer; another basket, a basket with its free throw and more than one at once only a bounce');
+    const missed = { pid: '2', play: 'Field Goal Missed', by: 0 }, red = (n) => ({ ev: Array.from({ length: n }, () => ({ m: 55, t: 1, red: true })) });
+    check([m('nfl', { ...at('in', 7, 7, '', { pid: '1' }), poss: '3' }, at('in', 7, 7, '', missed)), m('nfl', at('in', 7, 7, '', missed), at('in', 7, 7, '', missed)), m('epl', at('in', 1, 1, '', red(0)), at('in', 1, 1, '', red(1))), m('cvb', at('in', 1, 1, '', { q: 3, pt: [4, 4] }), at('in', 1, 1, '', { q: 3, pt: [4, 5] }))].join() === 'NO GOOD@0,-,RED CARD@1,soft1',
+      'scores: a missed field goal once, a red card, a volleyball point');
+    check([m('nfl', at('in', 24, 14), at('post', 24, 14)), m('nfl', at('in', 10, 14), at('post', 10, 14)), m('epl', at('in', 1, 1), at('post', 1, 1)), m('nfl', at('pre', 0, 0), at('in', 7, 0)), m('nfl', at('in', 7, 0), at('in', 0, 0))].join() === 'CHI WINS@0!,GB WINS@1!,FINAL@0,-,-',
+      'scores: who won at the end; nothing for a game just starting or a score taken back');
+    const hid = sv.momentOf('nhl', at('in', 1, 1), at('in', 2, 1), { hide: true });
+    check(hid.text === 'SCORE' && hid.s === 'plain' && hid.quiet && m('nfl', at('in', 7, 7, '', { pid: '1' }), at('in', 7, 7, '', missed), { hide: true }) === '-' && m('nba', at('in', 88, 90), at('in', 91, 90), { hide: true }) === '-',
+      'scores: with spoilers kept out of sight every score looks the same and says not whose; a miss and a basket nothing');
+    const hf = (d, a = 7) => ({ ...at('in', a, 7), detail: d });
+    check(m('nfl', hf('0:04 - 2nd'), hf('Halftime')) === 'HALFTIME@0' && m('nba', hf('0:04 - 2nd'), hf('Halftime', 9), { hide: true }) === 'HALFTIME@0' && m('epl', hf("45'+2'"), hf('HT')) === 'HALFTIME@0' && m('nfl', hf('Halftime'), hf('Halftime')) === '-' && m('nhl', hf('0:01 - 1st'), hf('Halftime')) === '-'
+      && m('nfl', hf('0:04 - 2nd'), hf('Halftime', 14)) === 'TOUCHDOWN@0!', 'scores: halftime once, as it begins, with spoilers hidden too; a score at the gun is shown instead');
+    // The ball: who has it, and its going over.
+    const ball = (poss, play = '') => ({ ...at('in', 7, 7, '', { play }), poss });
+    check(sv.ballSide(ball('9')) === 1 && sv.ballSide(ball('')) === null && JSON.stringify(sv.turnOf('nfl', ball('3'), ball('9', 'Punt'))) === '{"from":0,"to":1,"kick":true,"word":""}' && sv.turnOf('nfl', ball('3'), ball('9', 'Pass Interception Return')).word === 'INTERCEPTION'
+      && sv.turnOf('nfl', ball('3'), ball('3')) === null && sv.turnOf('nfl', ball(''), ball('9', 'Kickoff'), 0).from === 0 && sv.turnOf('nfl', ball(''), ball('9')) === null, 'scores: the ball goes over with a kick or a turnover, from the side that last had it');
+    // The card's middle and its line, from answers in the source's shape.
+    const L = (id) => sc.LEAGUES.find(l => l.id === id);
+    const live = (lg, sit, status, a, h, more = {}) => { const bd = sc.parseBoard({ events: [{ id: '900', date: '2026-12-20T18:00Z', competitions: [{ status: { type: { state: 'in', shortDetail: status.d }, displayClock: status.c || '', period: status.q }, situation: sit, ...more, competitors: [{ homeAway: 'away', score: a.s, linescores: a.l, team: team('3', 'CHI', 'Chicago', { color: '0b1c3a', alternateColor: 'e64100' }) }, { homeAway: 'home', score: h.s, linescores: h.l, team: team('9', 'GB', 'Green Bay', { color: '204e32' }) }] }] }] }, L(lg)); sc.remember(L(lg), bd, status.now); return bd.games[0]; };
+    const nflAt = (poss, words, yl, down, play, a = 7) => live('nfl', { possession: poss, possessionText: words, yardLine: yl, distance: 7, downDistanceText: down, isRedZone: false, awayTimeouts: 2, homeTimeouts: 3, lastPlay: { id: '77', type: { text: play }, team: { id: poss } } }, { d: '9:40 - 4th', c: '9:40', q: 4 }, { s: String(a) }, { s: '3' });
+    const f1 = nflAt('3', 'CHI 40', 60, '2nd & 7 at CHI 40', 'Rush'), f2 = nflAt('3', 'GB 18', 18, '1st & 10 at GB 18', 'Pass Reception'), l1 = sv.lineOf('nfl', f1), l2 = sv.lineOf('nfl', f2);
+    check(f1.x.spot === 40 && f1.x.start === 40 && f2.x.spot === 82 && f2.x.start === 40 && f1.x.to.join() === '2,3' && l1.dot === 40 && l1.fd === 47 && l1.fills.length === 0 && l2.fills[0].x === 40 && l2.fills[0].w === 42 && l2.fills[0].c === 0 && l2.red === 1 && l2.fd === 89,
+      `scores: football’s line: the away team’s goal at the left, the drive from where it began, the first-down mark, the red zone (${JSON.stringify([f1.x, l2])})`);
+    const f3 = nflAt('9', 'GB 25', 25, '1st & 10 at GB 25', 'Kickoff', 14), l3 = sv.lineOf('nfl', f3), goal = nflAt('9', 'CHI 5', 95, '1st & Goal at CHI 5', 'Pass Reception', 14);
+    check(f3.x.start === 75 && l3.fd === 68 && l3.red === null && sv.lineOf('nfl', goal).fd === null && sv.lineOf('nfl', goal).red === 0, 'scores: the home team plays to the left; its drive starts anew; no first-down mark with goal to go');
+    check(sv.midOf('nfl', f1).clk === '4th 9:40' && sv.midOf('nfl', f1).sub === '2nd & 7 at CHI 40', 'scores: the clock with its quarter first, and the down');
+    // (As the source answered after a real kickoff, 2026-12-21: the down and the place, but not who has the ball; and at a coin toss.)
+    const ko = live('nfl', { down: 1, yardLine: 31, distance: 10, downDistanceText: '1st & 10 at GB 31', possessionText: 'GB 31', lastPlay: { id: '80', type: { text: 'Kickoff' }, team: { id: '9' }, end: { yardLine: 31, team: { id: '9' } } } }, { d: '9:49 - 1st', c: '9:49', q: 1 }, { s: '14' }, { s: '3' });
+    const toss = live('nfl', { down: 0, yardLine: 0, distance: 0, lastPlay: { type: { text: 'Coin Toss' }, end: { team: { id: '9' } } } }, { d: '15:00 - 1st', q: 1 }, { s: '0' }, { s: '0' });
+    check(ko.poss === '9' && ko.x.spot === 69 && ko.x.start === 69 && toss.poss === '' && toss.x.spot === null, 'scores: after a kickoff, who has the ball from the play itself; at a coin toss, no ball on the field');
+    const cfb = live('cfb', { possession: '3', yardLine: 30, homeTimeouts: 0, awayTimeouts: 0 }, { d: 'x', q: 1 }, { s: '0' }, { s: '0' });
+    check(cfb.x.to === null && cfb.x.spot === 70, 'scores: timeouts only where the source counts them; the yard line alone also places the ball');
+    const mlb = live('mlb', { balls: 1, strikes: 2, outs: 1, onFirst: true }, { d: 'Bot 3rd', q: 3 }, { s: '2', l: [{ value: 0 }, { value: 2 }, { value: 0 }] }, { s: '1', l: [{ value: 1 }, { value: 0 }, { value: 0 }] }), lm = sv.lineOf('mlb', mlb), mm = sv.midOf('mlb', mlb);
+    check(mlb.poss === '9' && mm.sub === '1-2' && mm.count.outs === 1 && mm.count.on.join() === 'true,false,false' && lm.marks.map(e => `${e.c}:${e.x.toFixed(1)}`).join() === '0:13.9,1:8.3' && lm.dot.toFixed(1) === '30.6' && sv.lineOf('mlb', mlb, true).marks.length === 0,
+      `scores: baseball’s team at bat, count, outs and runners; a block for each half inning with a run, none with spoilers hidden (${JSON.stringify(lm.marks)})`);
+    const nhl = (clock, q, a, h) => live('nhl', {}, { d: `${clock} - ${q}`, c: clock, q }, { s: String(a) }, { s: String(h) });
+    nhl('12:00', 1, 0, 0); nhl('10:00', 1, 0, 1); nhl('8:00', 2, 1, 1); const h4 = nhl('7:00', 2, 1, 0);
+    check(h4.x.goals.map(e => `${e.t}@${e.m}`).join() === '0@32' && h4.x.at === 33 && sv.lineOf('nhl', h4).marks.length === 1 && sv.lineOf('nhl', h4, true).marks.length === 0, `scores: hockey’s goals remembered with when they came, one taken back gone (${JSON.stringify(h4.x)})`);
+    check(JSON.stringify(sc.goalsOf({ plays: [{ scoringPlay: true, team: { id: '3' }, period: { number: 2 }, clock: { displayValue: '9:30' } }, { scoringPlay: false }, { scoringPlay: true, team: { id: '9' }, period: { number: 4 }, clock: { displayValue: '2:00' } }, null] }, '3', 20, 3)) === '[{"m":30.5,"t":0},{"m":63,"t":1}]' && sc.goalsOf(null, '3', 20, 3).length === 0, 'scores: the goals from before anyone watched, from the game’s own plays');
+    const nba = live('nba', { lastPlay: { id: '5', type: { text: 'Jump Shot' }, scoreValue: 2, team: { id: '9' }, probability: { homeWinPercentage: 1, awayWinPercentage: 0 } } }, { d: '5:21 - 4th', q: 4 }, { s: '90' }, { s: '95' });
+    check(sv.midOf('nba', nba).sub === 'GB by 5 · GB 99% to win' && sv.midOf('nba', nba, true).sub === '' && sv.lineOf('nba', nba).dot === 62 && sv.lineOf('nba', nba, true).dot === null, 'scores: basketball’s lead, its chance to win and the pull towards the leader; none of it with spoilers hidden');
+    const epl = live('epl', {}, { d: "61'", c: "61'", q: 2 }, { s: '1' }, { s: '0' }, { details: [{ clock: { displayValue: "45'+2'" }, team: { id: '3' }, scoringPlay: true }, { clock: { displayValue: "55'" }, team: { id: '9' }, redCard: true }, { clock: {}, team: { id: '3' }, scoringPlay: true }, 'x'] });
+    check(epl.x.ev.length === 2 && sv.lineOf('epl', epl).marks.map(e => `${e.c}@${e.x}`).join().startsWith('0@50,red@61') && sv.midOf('epl', epl).sub === 'GB down to 10', 'scores: soccer’s goals and red cards on the match’s line; one without a time left out');
+    check([null, 'x', 7, []].every(j => { const g2 = sc.parseBoard({ events: [{ id: '1', competitions: [{ status: { type: { state: 'in' } }, situation: j, details: j, competitors: [{ homeAway: 'away', linescores: j, team: team('3', 'A', 'A') }, { homeAway: 'home', team: team('9', 'B', 'B') }] }] }] }, L('mlb')).games[0]; return g2 && sv.lineOf('mlb', g2) && sv.midOf('mlb', g2); }), 'scores: an answer without these, or with something else there, still draws');
+    const cs = sv.colorsOf([{ color: '0b1c3a', alt: 'e64100' }, { color: '002a5c', alt: 'c60c30' }]), near = sv.colorsOf([{ color: 'c8102e', alt: '1d428a' }, { color: 'ce1141', alt: '000000' }]), none = sv.colorsOf([{}, {}]);
+    check(cs[0] === '#e64100' && near[0] !== near[1] && none[0] !== none[1] && [...cs, ...near, ...none].every(c => /^#[0-9a-f]{6}$/.test(c)), `scores: each team in a color that can be seen, the two told apart (${[cs, near, none]})`);
+    const art = await import('../public/scoreballs.js'), odd2 = /NaN|undefined|Infinity/;
+    check(sc.LEAGUES.every(l => art.ballSvg(art.KIND[sv.sportOf(l.id)]).startsWith('<svg')) && Object.keys(art.KIND).every(k => [0, .13, .5, .87].every(t => !odd2.test(art.ballArt(k, t)))) && Object.values(art.SCENES).every(q => [0, .3, .62, 1].every(t => !odd2.test(q.draw(t, 'soccer')))),
+      'scores: every league has its ball, and every ball and scene draws at any moment');
+    const fw = (s, t) => art.fireworks(s, t, ['#111111', '#222222', '#ffffff']);
+    check(['half', 'win'].every(s => [0, 300, 700, 1500, 2600].every(t => !odd2.test(fw(s, t))) && /<path/.test(fw(s, 900)) && fw(s, 5000) === '') && art.waveAt(0, 3).land === 0 && art.waveAt(3300, 8).land === 1 && art.waveAt(3300, 8).up === 0 && art.waveAt(810, 0).up > .99,
+      'scores: the fireworks burst and burn out; a celebrated word lands, waves and stands still at the end');
+  }
   check(b.id === 'nfl' && b.name === 'NFL' && b.logo === 'https://a.espncdn.com/i/teamlogos/leagues/500-dark/nfl.png', 'scores: a league is our own id and name, with the logo drawn for dark backgrounds');
   check(b.games.map(g => `${g.id}:${g.state}`).join() === '401:post,402:in,403:pre,406:post', `scores: final, in-progress and upcoming games kept; the same game twice, an unknown state, one team and nonsense left out (${b.games.map(g => g.id).join()})`);
   check(b.games[0].teams.map(t => `${t.abbr} ${t.score}`).join(' @ ') === 'MIN 10 @ NE 9' && b.games[0].detail === 'Final' && b.games[0].start === Date.parse('2026-12-14T18:00Z'), 'scores: the away team first, each with its score; the status line and start time');
@@ -2216,14 +2533,14 @@ lines
   const d = sc.clean({});
   check(d.on === false && d.leagues.join() === 'nfl,nba,nhl' && d.move === 'scroll' && d.spoilers === true && d.favFirst === true && d.teams.length === 0, 'scores settings: off until turned on; three leagues to start with, scrolling, spoilers shown');
   const c = sc.clean({ on: 'yes', leagues: ['mls', 'xfl', 'nfl', 'nfl', 7], move: 'sideways', spoilers: false, teams: [{ league: 'nfl', id: '16', abbr: 'MIN', name: 'Minnesota Vikings', extra: 1 }, { league: 'nfl', id: '16', abbr: 'MIN' }, { league: 'xfl', id: '1' }, { league: 'nba', id: '../1' }, 'x'] }, { ...sc.DEFAULTS, on: true });
-  check(c.on === true && c.leagues.join() === 'nfl,mls' && c.move === 'scroll' && c.spoilers === false && JSON.stringify(c.teams) === '[{"league":"nfl","id":"16","abbr":"MIN","name":"Minnesota Vikings"}]',
+  check(c.on === true && c.leagues.join() === 'nfl,mls' && c.move === 'scroll' && c.spoilers === false && JSON.stringify(c.teams) === '[{"league":"nfl","id":"16","abbr":"MIN","name":"Minnesota Vikings","pin":false}]',
     `scores settings: only known leagues (in the strip’s order) and well-formed teams, each once; a field that isn’t right keeps what was there (${JSON.stringify(c)})`);
-  check(sc.clean({ teams: Array.from({ length: 50 }, (_, i) => ({ league: 'nba', id: String(i), abbr: 'X' })) }).teams.length === 30 && sc.clean({ move: 'page' }).move === 'page', 'scores settings: thirty favourite teams at most; the page movement');
+  check(sc.clean({ teams: Array.from({ length: 50 }, (_, i) => ({ league: 'nba', id: String(i), abbr: 'X' })) }).teams.length === 30 && sc.clean({ move: 'page' }).move === 'page', 'scores settings: thirty favorite teams at most; the page movement');
   // What the strip works out.
   const favs = [{ league: 'nfl', id: '12' }, { league: 'nba', id: '16' }];
   check(sv.ordered(b.games, 'nfl', favs, true).map(g => g.id).join() === '402,401,403,406' && sv.ordered(b.games, 'nfl', favs, false).map(g => g.id).join() === '401,402,403,406' && sv.ordered(b.games, 'nba', favs, true).map(g => g.id).join() === '401,402,403,406',
-    'scores strip: with Favourites first a favourite’s games lead its own league (a team of that id in another league doesn’t count); off, as they came');
-  check(sv.isFav(favs, 'nfl', { id: '12' }) && !sv.isFav(favs, 'nba', { id: '12' }) && !sv.isFav([], 'nfl', { id: '12' }), 'scores strip: a favourite is a team of that league');
+    'scores strip: with Favorites first a favorite’s games lead its own league (a team of that id in another league doesn’t count); off, as they came');
+  check(sv.isFav(favs, 'nfl', { id: '12' }) && !sv.isFav(favs, 'nba', { id: '12' }) && !sv.isFav([], 'nfl', { id: '12' }), 'scores strip: a favorite is a team of that league');
   check(sv.blurred({ state: 'in' }, false) && !sv.blurred({ state: 'post' }, false) && !sv.blurred({ state: 'pre' }, false) && !sv.blurred({ state: 'in' }, true), 'scores strip: spoilers off blurs only games still being played');
   check(sv.loser(b.games[0]) === 1 && sv.loser(b.games[1]) === -1 && sv.loser({ state: 'post', teams: [{ score: '2' }, { score: '2' }] }) === -1 && sv.loser({ state: 'post', teams: [{ score: '' }, { score: '3' }] }) === -1, 'scores strip: the team that lost a game that is over (none for a draw, a game on, a missing score)');
   const marks = [{ left: 0, id: 'nfl' }, { left: 900, id: 'nba' }, { left: 1500, id: 'nhl' }];
@@ -2330,6 +2647,48 @@ lines
     const from = [...px].findIndex(v => v > 128);
     check(sq.w === 200 && sq.h === 200 && small.w === 128 && small.h === 128 && wide.w === 512 && wide.h === 288 && from > 74 && from < 82, `card picture: a poster becomes a square, cut from a little above its middle (its white band begins at ${from} of 200, 100 of 300 before), and a wide one keeps its shape`);
   }
+}
+{
+  // A YouTube channel's page (lib/ytchannel.js), in the shape seen 2026-12-22.
+  const { headOf, linesOf, ID } = await import('../lib/ytchannel.js');
+  const pic = 'https://yt3.googleusercontent.com/abc=s900-c-k-c0x00ffffff-no-rj', tab = (title) => ({ tabRenderer: { title } });
+  const page = (over = {}) => ({ contents: { tabs: ['Home', 'Videos', 'Live', 'Playlists'].map(tab) }, metadata: { channelMetadataRenderer: { title: 'A  Channel', description: 'About it', avatar: { thumbnails: [{ url: pic }] }, ...over } },
+    header: { pageHeaderRenderer: { content: { pageHeaderViewModel: { banner: { imageBannerViewModel: { image: { sources: [{ url: 'https://yt3.googleusercontent.com/small', width: 1060 }, { url: 'https://yt3.googleusercontent.com/wide', width: 1707 }] } } },
+      metadata: { contentMetadataViewModel: { metadataRows: [{ metadataParts: [{ text: { content: '@AChannel' } }, { text: { content: '15.2M6.2K', attachmentRuns: [{ startIndex: 5, length: 0 }] } }] }] } } } } } } });
+  const h = headOf(page());
+  check(h.title === 'A Channel' && h.avatar === pic && h.banner.endsWith('/wide') && h.handle === '@AChannel' && h.subs === '15.2M' && h.tabs.join() === 'videos,live', 'YouTube channel: its name, pictures, handle, subscribers (not run into the number of videos) and only the lists it has');
+  check(headOf(page({ avatar: { thumbnails: [{ url: 'https://elsewhere.example/a.png' }] } })).avatar === '' && headOf({}).title === '' && ID.test('UCabcdefghijklmnopqrstuv') && !ID.test('UC../../x'), 'YouTube channel: a picture from anywhere else is left out, an empty answer has no name, and only a channel’s id is one');
+  const row = (id, parts, more = {}) => ({ lockupViewModel: { contentId: id, metadata: { lockupMetadataViewModel: { metadata: { contentMetadataViewModel: { metadataRows: [{ metadataParts: parts }] } } } }, ...more } });
+  const l = linesOf([row('a', [{ text: { content: '32K' }, leadingIcon: { name: 'PLAY_ARROW_OUTLINED' } }, { text: { content: '12h ago' } }]), row('b', [{ text: { content: '70 watching' } }]), row('c', [{ text: { content: 'Scheduled' } }], { contentImage: { badge: { text: 'UPCOMING' } } })]);
+  check(l.get('a') === '32K views · 12h ago' && l.get('b') === '70 watching' && l.get('c') === null, 'YouTube channel: a video’s line says its views and age, or how many watch; one not on yet is left out');
+}
+{ // Is a newer build out? A server on the dev image is measured against the newest dev build, any other against latest.
+  const { spawnSync } = await import('node:child_process');
+  const asks = (channel) => spawnSync(process.execPath, ['--input-type=module', '-e', `
+    const seen = [];
+    globalThis.fetch = async (u) => { seen.push(String(u)); return { ok: true, json: async () => /token/.test(u) ? { token: 't' } : /manifests/.test(u) ? { config: { digest: 'd' } } : { config: { Env: ['TESFLIX_BUILD=abcdef0123'] } } }; };
+    const u = await import('./lib/update.js'), b = await u.latestBuild();
+    console.log(b, seen.find(x => /manifests/.test(x)).split('/').pop());`], { env: { ...process.env, TESFLIX_CHANNEL: channel }, encoding: 'utf8' }).stdout.trim();
+  const got = [asks('dev'), asks('release'), asks('')];
+  check(got.join() === 'abcdef0 dev,abcdef0 latest,abcdef0 latest', `the update check asks about the image this server is on (${got.join(', ')})`);
+}
+{ // The covers behind a PC's panel (public/wall.js spread): each once before any is up again, and no two copies side by side.
+  const { spread } = await import('../public/wall.js');
+  const wall = (n) => spread(Array.from({ length: n }, (_, i) => `c${i}`), 10, 7);
+  const near = (w) => Math.min(...w.flatMap((u, i) => w.map((v, j) => (j > i && u === v ? Math.hypot(i % 10 - j % 10, Math.floor(i / 10) - Math.floor(j / 10)) : 99))));
+  check([12, 30, 60, 90].every(n => new Set(wall(n)).size === Math.min(n, 70) && wall(n).every(Boolean)) && near(wall(12)) >= 2 && near(wall(60)) > 3, `every cover is up, its copies apart (12 games: ${near(wall(12)).toFixed(1)}, 60: ${near(wall(60)).toFixed(1)})`);
+  check(spread([], 2, 2).join() === ',,,', 'no covers: nothing up');
+}
+{ // Which pages have a way back in the brand's place (public/wayback.js), and where it goes with nothing before them.
+  const { innerPage, samePage } = await import('../public/wayback.js');
+  const home = (h) => { const p = innerPage(h); return p ? p.home.hash : ''; };
+  const inner = { '#/games/lib/abc123abc123': '#/games', '#/games/lib/xbox': '#/games', '#/yt/ch/UC1': '#/yt', '#/yt/pl/PL1': '#/yt', '#/twitch/ch/one': '#/twitch', '#/twitch/cat/Chess': '#/twitch',
+    '#/lib/stremio/movie%2Ftop': '#/stremio', '#/lib/plex/2/genre/31/Comedy': '#/lib/plex/2/genres' };
+  const wrong = Object.entries(inner).filter(([h, to]) => home(h) !== to).map(([h]) => h);
+  check(!wrong.length, `an inner page has a way back to its own app${wrong.length ? `: not ${wrong.join(', ')}` : ''}`);
+  const none = ['', '#/', '#/games', '#/games/pc', '#/games/gfn/play/1/One', '#/yt', '#/yt/live/news', '#/twitch/live', '#/lib/plex/2', '#/lib/plex/2/genres', '#/movie/plex/5'].filter(home);
+  check(!none.length, `an app's own pages and tabs have none${none.length ? `: ${none.join(', ')}` : ''}`);
+  check(samePage('#/yt/ch/UC1/videos', '#/yt/ch/UC1/shorts') && !samePage('#/yt/ch/UC1', '#/yt/ch/UC12') && !samePage('#/games', '#/games'), 'a channel’s tabs are one page, another channel is not');
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

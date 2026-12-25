@@ -27,12 +27,13 @@ One Docker container on your home server. The vehicle opens its address in the T
 
 ## Features
 
-- **Watch:** Plex, Jellyfin, Netflix, Prime Video, Apple TV, Disney+, HBO Max, Paramount+, Hulu, Crunchyroll, YouTube, YouTube TV, Twitch, Stremio and Live TV.
+- **Watch:** Plex, Jellyfin, Netflix, Prime Video, Apple TV, Disney+, HBO Max, Paramount+, Hulu, Crunchyroll, YouTube, YouTube TV, Twitch, X, Stremio and Live TV.
 - **Music:** Plex, Jellyfin, YouTube Music and Spotify. The steering wheel buttons and the vehicle's Now Playing card work.
 - **Games:** your PC through Sunshine, PS5 and PS4 Remote Play, Xbox Cloud Gaming and your own Xbox, and GeForce NOW. Gamepad or on-screen touch controller.
 - **Multi-view:** up to four films, channels or services on screen at once, with the sound of the one you choose.
 - **Scores:** live scores for the leagues and teams you pick, in a strip under the picture. Each person turns it on in Settings.
-- **Live TV:** a week's guide with categories and favourites, from your provider's login, a playlist, a stream link or Plex's free channels.
+- **Browser:** any website, for each person who adds it.
+- **Live TV:** a week's guide with categories and favorites, from your provider's login, a playlist, a stream link or Plex's free channels.
 - **Player:** one player for everything, with skip intro, next episode, subtitles, audio tracks, quality and speed.
 - **People:** each person signs in to their own services. Friends you share Plex with get their own TesFlix.
 - **Access:** on the admin page, choose who may sign in (the people you share Plex with, only the people you invite, or anyone with a Plex account), let them in without waiting, invite people by email through your own mail server, take requests for titles and hand them to Overseerr, back the whole server up to one file and restore it, let the people you haven’t shared Plex with watch it through one account with a watch history of their own, set how many videos, how good a picture and how much data each person gets, share a Live TV source with everyone or the people and channel groups you choose, and give the server your own name, colour and logo.
@@ -43,7 +44,7 @@ Prime Video, Apple TV, Disney+ and HBO Max play in standard definition: those se
 
 Anyone in the vehicle scans the code on the screen and their phone becomes a remote: browse, play, and add to one Up Next for everyone.
 
-A rear screen, tablet or laptop signed in as the same person can follow the main screen, in step. The main screen decides what each one may do.
+A rear screen, tablet or laptop signed in as the same person can join the main screen, in step. The main screen decides what each one may do.
 
 Details: [Phones and screens](docs/phones-and-screens.md).
 

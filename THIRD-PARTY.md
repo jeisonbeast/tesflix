@@ -55,6 +55,7 @@ Each is the service's trademark, shown only to name its service. The drawings we
 | HBO Max | "HBO Max May 2025 (Horizontal).svg" | [Wikimedia Commons](https://upload.wikimedia.org/wikipedia/commons/7/7e/HBO_Max_May_2025_%28Horizontal%29.svg) | public domain (text logo) | white (black in the file) | 0.87 | 0.51 |
 | Paramount+ | "Paramount+ logo.svg" | [Wikimedia Commons](https://upload.wikimedia.org/wikipedia/commons/4/4e/Paramount%2B_logo.svg) | public domain (text logo) | white (#0064FF in the file) | 1.60 | 0.57 |
 | Crunchyroll | "Crunchyroll 2024.svg", fetched 2026-12-10 | [Wikimedia Commons](https://upload.wikimedia.org/wikipedia/commons/d/d9/Crunchyroll_2024.svg) | public domain (text logo) | #FF5E00 | 1.21 | 0.49 |
+| X | x | [Simple Icons](https://simpleicons.org) | CC0 | white | 1.25 | 0.50 |
 | Twitch | "Twitch logo 2019.svg", from Twitch's brand assets | [Wikimedia Commons](https://upload.wikimedia.org/wikipedia/commons/c/ce/Twitch_logo_2019.svg) | public domain (text logo) | #9146FF, white | 1.13 | 0.35 |
 | YouTube TV | "YouTube TV logo 2024.svg" | [Wikimedia Commons](https://upload.wikimedia.org/wikipedia/commons/f/fc/YouTube_TV_logo_2024.svg) | public domain (text logo) | #FF0000, lettering white for dark | 0.98 | 0.51 |
 | Spotify | "Spotify logo with text.svg" | [Wikimedia Commons](https://upload.wikimedia.org/wikipedia/commons/2/26/Spotify_logo_with_text.svg) | public domain (text logo) | #1ED760 | 1.58 | 0.51 |

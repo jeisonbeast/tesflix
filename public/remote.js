@@ -1,25 +1,8 @@
 // Phone remote: browse the car's library, control what the car plays, and
 // share an Up Next queue with everyone else in the car.
-//
-// The same pages are how a follower at Choose picks what plays (lib/remote.js CHOOSER): opened as
-// /remote.html?choose=watch (a watch-along device, public/watch.js) or ?choose=<its screen's id> (a signed-in following
-// screen, public/follow.js), over its picture (public/choose.js), laid out for a tablet (body.chooser, remote.css). It
-// browses as the main screen's person, as a phone does; its bar's Picture, a pick played now, or its level taken back
-// returns it to the picture. Every request says so (`choose`): the server checks its level on each one.
 import { ICONS } from './icons.js';
 import { logoAttrs, tileClass } from './pics.js'; // (pictures that fail, and Live TV logos' tiles, as on the vehicle)
-import { $, esc, enc, clean, continueOrder, LEVEL_NAME, levelChip, pretty, pulseChip, skipTally } from './util.js';
-const CHOOSE = (new URLSearchParams(location.search).get('choose') || '').slice(0, 64);
-const chooseUrl = (p) => (CHOOSE ? `${p}${p.includes('?') ? '&' : '?'}choose=${encodeURIComponent(CHOOSE)}` : p);
-if (CHOOSE) document.body.classList.add('chooser');
-let chooserMe = null; // {name, main}: this follower's name on the main screen, and the main screen's
-/** Back to the picture (Picture, a pick played now, Choose taken back, the main screen gone). */
-function toPicture(why) {
-  if ($('sheet') && !$('sheet').hidden) closeSheet();
-  closeNp();
-  if (window.parent !== window) window.parent.postMessage({ tc: 'picture', why }, location.origin);
-  else location.href = CHOOSE === 'watch' ? '/watch' : '/';
-}
+import { $, esc, enc, clean, continueOrder, LEVEL_NAME, levelChip, pretty, pulseChip, skipTally, sleep } from './util.js';
 const fmt = (s) => {
   s = Math.max(0, Math.floor(s || 0));
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0');
@@ -48,7 +31,7 @@ let me = null;
 let area = 'home'; // the bar: home, watch, music or search
 // A phone at Queue (lib/remote.js PHONE_LEVELS, set on the vehicle): what plays is shown, not controlled; a card's tap adds it
 // to Up Next instead of playing it. The server refuses the rest whatever this page does.
-const limited = () => !CHOOSE && !!me && me.level === 'queue';
+const limited = () => !!me && me.level === 'queue';
 
 let toastTimer = null;
 function toast(text) {
@@ -62,11 +45,9 @@ async function api(path, opts = {}) {
   const init = { credentials: 'same-origin', headers: {} };
   if (opts.body) { init.method = 'POST'; init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
   if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) init.signal = AbortSignal.timeout(30000); // never wait for ever on a dead connection
-  const r = await fetch(chooseUrl(path), init);
+  const r = await fetch(path, init);
   if (r.status === 204) return null;
   const j = await r.json().catch(() => ({}));
-  // (Choosing: no longer at Choose, removed, or the main screen gone: back to the picture, which says why.)
-  if (CHOOSE && (r.status === 401 || j.code === 'REAR_LOCKED' || j.code === 'NO_FRONT')) { toPicture('level'); throw new Error('not paired'); }
   if (r.status === 401) { showJoin(j.error); throw new Error('not paired'); }
   // The vehicle's own access ended (a friend switched off, or whose Plex sign-in ended): said plainly, and not asked again.
   if (r.status === 403 && /^FRIEND_/.test(j.code || '') && j.code !== 'FRIEND_DENIED') { showJoin('This vehicle isn’t signed in to TesFlix any more. Once it is, scan its code again.'); throw new Error('not paired'); }
@@ -77,7 +58,6 @@ async function api(path, opts = {}) {
 async function cmd(type, extra = {}) {
   try {
     await api('/api/remote/cmd', { body: { type, ...extra } });
-    if (CHOOSE && (type === 'play' || type === 'music' || type === 'next')) toPicture('picked'); // (played now, for everyone: back on the picture of it)
     return true;
   }
   catch (err) { if (err.code === 'IN_USE' && err.inUse) takeAsk(type, extra, err.inUse); else if (err.message !== 'not paired') toast(err.message); return false; }
@@ -163,7 +143,7 @@ function setBackdrop(url) {
 // ---- Now playing -------------------------------------------------------------------
 
 const playing = () => state.view === 'player' || state.view === 'music';
-const gameOn = () => !CHOOSE && state.view === 'game' && (!state.kind || state.kind === 'pc'); // (the keyboard: a PC's game or desktop; not for a follower choosing)
+const gameOn = () => state.view === 'game' && (!state.kind || state.kind === 'pc'); // (the keyboard: a PC's game or desktop)
 const musicOn = () => state.view === 'music';
 const nowTime = () => playing() && state.state === 'playing' ? Math.min(state.duration || Infinity, state.time + (Date.now() - stateAt) / 1000) : (state.time || 0);
 let seeking = false;
@@ -206,7 +186,7 @@ function renderState() {
     const ch = !!s.live && !!s.chan; // (a live channel opened from a list: previous and next channel in place of -10 s and Up Next)
     $('r-rew').hidden = !!s.live && !ch;
     $('r-fwd').hidden = !!s.live || musicOn(); // (music has next and previous instead)
-    $('r-fav').hidden = !s.live || !!s.relay || typeof s.fav !== 'boolean' || !!CHOOSE; // (choosing: Control's and Choose's, not the person's stars)(a title played live from the server is not a channel: no star and no LIVE; fav null: nothing keeps a favourite)
+    $('r-fav').hidden = !s.live || !!s.relay || typeof s.fav !== 'boolean'; // (a title played live from the server is not a channel: no star and no LIVE; fav null: nothing keeps a favorite)
     $('live-pill').hidden = !s.live || (!!s.relay && !s.onAir); // (a relayed channel or event is on the air: LIVE, as on the vehicle)
     $('r-fav').classList.toggle('on', !!s.fav);
     $('r-fav').setAttribute('aria-pressed', String(!!s.fav));
@@ -222,7 +202,7 @@ function renderState() {
       $('r-cc').setAttribute('aria-label', m ? 'Queue' : 'Subtitles, audio and quality');
     }
     $('r-next').disabled = m || ch ? false : !queue.length && !s.more;
-    $('r-cc').style.visibility = (m ? (s.queue || []).length < 2 : !!CHOOSE) ? 'hidden' : ''; // (one song: nothing to pick from, shuffle or repeat; choosing, a film's subtitles and quality stay the main screen's; its place kept so Play stays centred)
+    $('r-cc').style.visibility = m && (s.queue || []).length < 2 ? 'hidden' : ''; // (one song: nothing to pick from, shuffle or repeat; its place kept so Play stays centred)
   }
   renderTime();
   const asked = document.querySelector('#sheet-card [data-playing]'); // (the question open while something else starts: it names what plays now)
@@ -252,7 +232,7 @@ const FWD_ICO = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" str
 const NEXT_ICO = '<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 5.5v13l9.5-6.5zM16.5 5.5h2.5v13h-2.5z"></path></svg>';
 function renderMini() {
   const act = playing() || gameOn(), off = state.view === 'offline';
-  const on = act || off || queue.length > 0 || !!CHOOSE; // (choosing: always, for its Picture)
+  const on = act || off || queue.length > 0;
   if ($('mini').hidden === on) { $('mini').hidden = !on; document.body.classList.toggle('mini-on', on); }
   if (!on) return;
   const m = musicOn(), s = state;
@@ -262,9 +242,8 @@ function renderMini() {
   $('mini-fwd').hidden = !playing() || (!!s.live && !m) || limited();
   $('mini-q').hidden = act || !queue.length;
   $('mini-q').innerHTML = `Up Next<b>${queue.length}</b>`;
-  $('mini-back').hidden = !CHOOSE;
   if (!act) {
-    $('mini-t').textContent = off ? 'The vehicle’s screen is off' : CHOOSE && s.view === 'game' ? s.title || 'A game' : 'Nothing playing';
+    $('mini-t').textContent = off ? 'The vehicle’s screen is off' : 'Nothing playing';
     $('mini-s').textContent = off ? 'Open TesFlix in the vehicle.' : '';
     $('mini-img').hidden = true;
     $('mini-open').setAttribute('aria-label', off ? 'The vehicle’s screen is off' : 'Up Next');
@@ -282,7 +261,6 @@ function renderMini() {
   $('mini-open').setAttribute('aria-label', limited() ? `${s.title || 'Now playing'}: open` : `${s.title || 'Now playing'}: open the controls`);
 }
 $('mini-play').onclick = () => cmd(musicOn() ? 'mtoggle' : 'toggle');
-$('mini-back').onclick = () => toPicture('picture');
 $('mini-fwd').onclick = (e) => musicOn() ? cmd('mnext') : skip(e.currentTarget, 30);
 $('mini-open').onclick = () => { if (playing() || gameOn()) openNp(); else if (queue.length) $('upnext').click(); };
 $('mini-q').onclick = () => $('upnext').click();
@@ -369,8 +347,7 @@ $('r-cc').onclick = () => {
     closeSheet();
   });
 };
-// (Choosing: Stop names what it shows, as a following screen's does; the server stops only that: lib/remote.js chooserMay.)
-$('r-stop').onclick = () => { cmd(musicOn() ? 'mstop' : 'stop', CHOOSE ? { view: state.view, sk: state.sk, id: state.id } : {}); };
+$('r-stop').onclick = () => { cmd(musicOn() ? 'mstop' : 'stop'); };
 // The car's music queue: tap a song to play it; shuffle and repeat.
 const NOW_BARS = '<span class="q-now" aria-hidden="true"><i></i><i></i><i></i></span>';
 function musicQueue() {
@@ -390,17 +367,12 @@ function musicQueue() {
 const initial = (name) => (String(name || '?').replace(/^Phone\s+/i, '').trim()[0] || '?').toUpperCase();
 const avatar = (p) => `<span class="av" data-bg="${esc(p.color)}">${esc(initial(p.name))}</span>`;
 function renderPhones() {
-  if (CHOOSE) { // (choosing: the main screen it picks for, and its own level there, as on its picture)
-    if (chooserMe) { $('car-label').textContent = chooserMe.main; $('avs').innerHTML = levelChip('choose'); $('who').setAttribute('aria-label', `${chooserMe.main}, Choose`); }
-    return;
-  }
   // (This phone's level first, as a follower's chip shows its own: Queue grey, Control cyan.)
   if (me && $('lvl').dataset.l !== me.level) { $('lvl').dataset.l = me.level; $('lvl').innerHTML = levelChip(me.level); }
   $('avs').innerHTML = phones.slice(0, 4).map(avatar).join('');
   $('who').setAttribute('aria-label', `${phones.length} phone${phones.length === 1 ? '' : 's'} connected${me ? `, ${LEVEL_NAME[me.level] || ''}` : ''}`);
 }
 $('who').onclick = () => {
-  if (CHOOSE) return; // (a follower's name and level are the main screen's to set)
   openSheet(`<div class="sh-head"><h2>In the vehicle</h2><button class="rm-chip" data-close>Done</button></div>
     ${phones.map(p => `<div class="who-row">${avatar(p)}<b>${esc(p.name)}</b>${me && p.pid === me.pid ? '<span>You</span>' : ''}</div>`).join('')}
     <form class="name-form" id="name-form"><input id="my-name" maxlength="20" placeholder="Your name" value="${esc(me && !/^Phone \d+$/.test(me.name) ? me.name : '')}" aria-label="Your name" autocomplete="nickname"><button type="submit">Save</button></form>
@@ -734,7 +706,7 @@ let homes = [];
 let wallScroll = 0;
 function libs() {
   const out = [];
-  sections.forEach((s, i) => out.push({ key: `sec${i}`, label: s.title, via: s.title === s.source ? 'Your library' : s.source, group: s.type === 'music' ? 'music' : 'watch', kind: s.type === 'music' ? 'square' : s.type === 'live' ? 'chan' : 'poster', sec: s }));
+  sections.forEach((s) => out.push({ key: `sec:${s.sk}/${s.key}`, label: s.title, via: s.title === s.source ? 'Your library' : s.source, group: s.type === 'music' ? 'music' : 'watch', kind: s.type === 'music' ? 'square' : s.type === 'live' ? 'chan' : 'poster', sec: s }));
   if (sources.some(x => x.kind === 'youtube')) out.push({ key: 'yt', label: 'YouTube', via: 'Recommended, subscriptions', group: 'watch', kind: 'wide' });
   const live = sources.filter(s => s.live);
   if (live.length) out.push({ key: 'tv', label: 'Live TV', via: live.map(s => s.name).join(', '), group: 'watch', kind: 'chan' });
@@ -847,14 +819,38 @@ function showWalls(g) {
   renderState();
 }
 
+// Each source's Home, asked all at once. The page is drawn once the libraries have answered (at most LIBS_MS), not
+// after the slowest: a service read through the server's Chrome (`slow`: Prime Video, X, Apple TV…) can take 3 to 10 s.
+// Each Home that comes later fills in where it belongs (homeLanded), a loading row standing in for it meanwhile.
+const LIBS_MS = 4000;
+let homesLeft = 0, drawn = false, landTimer = 0, homesAsk = 0;
 async function loadSources() {
-  homes = await Promise.all(sources.map(s => api(`/api/src/${s.id}/home`).then(h => ({ s, h })).catch(() => ({ s, h: null }))));
+  const ask = ++homesAsk, list = sources.map(s => ({ s, h: null }));
+  homes = list; homesLeft = sources.length; drawn = false;
+  const asks = sources.map((s, i) => api(`/api/src/${s.id}/home`).catch(() => null).then(h => { if (ask !== homesAsk) return; list[i] = { s, h }; homesLeft--; if (drawn) homeLanded(); })); // (asked again meanwhile: the older answers let go)
+  await Promise.race([Promise.all(asks.filter((_, i) => !sources[i].slow)), sleep(LIBS_MS)]);
+  readHomes();
+  drawn = true;
+}
+function readHomes() {
   sections = [];
   for (const { s, h } of homes) if (h && h.sections) for (const sec of h.sections) sections.push({ sk: s.id, key: sec.key, title: sec.title, source: s.name, type: sec.type });
   const cont = continueOrder(homes).map(x => x.it);
   const art = cont.find(it => it.art || it.thumb);
   firstArt = art ? sized(art.art || art.thumb, 720, 405) : '';
   if (!playing()) setBackdrop(firstArt);
+}
+// A Home that came late: the libraries read again and what shows drawn again if it is made from them (Home, the walls),
+// several close together drawn once. A page opened from a card is left as it is.
+function homeLanded() {
+  clearTimeout(landTimer);
+  landTimer = setTimeout(() => {
+    readHomes();
+    if (stack.length) return;
+    if (area === 'home' && tab === 'home') showHome().catch(() => {});
+    else if ((area === 'watch' || area === 'music') && !tab) showWalls(area);
+    else renderNav();
+  }, 250);
 }
 
 const browse = () => $('browse');
@@ -868,7 +864,7 @@ async function showTab() {
     if (tab === 'search') return showSearch();
     if (tab === 'yt') return await showYt();
     if (tab.startsWith('src:')) return await showBrowse(tab.slice(4));
-    const sec = sections[Number(tab.slice(3))];
+    const sec = sections.find(s => tab === `sec:${s.sk}/${s.key}`); // (by name, not place: a library whose Home came late is put among the others)
     if (sec) return await showSection(sec);
   } catch (err) { if (err.message !== 'not paired') browse().innerHTML = `<p class="err">${esc(err.message)}</p>`; }
 }
@@ -932,7 +928,8 @@ async function showHome() {
   if (live.length) favs = (await api(`/api/src/tv/live/channels?group=${enc(':fav')}`).catch(() => ({ channels: [] }))).channels;
   const html = rail('Continue Watching', cont).replace('<section class="fade-in">', '<section class="fade-in" data-cw>')
     + rows.map(r => rail(r.title, r.items, 'wide')).join('')
-    + rail('Your Channels', favs.map(c => ({ ...c, kind: 'chan' })), 'chan');
+    + rail('Your Channels', favs.map(c => ({ ...c, kind: 'chan' })), 'chan')
+    + (homesLeft > 0 ? WAIT_HTML : ''); // (a service still being read: its rows come in its place)
   browse().innerHTML = html || '<p class="muted">Pick a library above.</p>';
   renderState();
 }
@@ -1235,10 +1232,8 @@ async function showTv(group) {
 
 function listen() {
   if (events) events.close();
-  events = new EventSource(chooseUrl('/api/remote/events'));
-  events.addEventListener('state', (e) => { const was = state; state = JSON.parse(e.data); stateAt = Date.now(); renderState(); if (CHOOSE) sayNew(was, state); });
-  // Choosing: who chose what the main screen plays now (another follower: the later pick wins), said once as it starts.
-  events.addEventListener('chosen', (e) => { if (CHOOSE) try { chosen = { by: String(JSON.parse(e.data).by || ''), at: Date.now() }; } catch {} });
+  events = new EventSource('/api/remote/events');
+  events.addEventListener('state', (e) => { state = JSON.parse(e.data); stateAt = Date.now(); renderState(); });
   events.addEventListener('queue', (e) => { queue = JSON.parse(e.data) || []; renderQueue(); });
   // Settings changed (a source or library added or removed…): refresh the tabs, and leave a tab that's gone.
   events.addEventListener('settings', async () => {
@@ -1248,7 +1243,7 @@ function listen() {
       await loadSources();
       for (const k in wallArt) delete wallArt[k];
       // A library that's gone: back to its side's wall.
-      if ((area === 'watch' || area === 'music') && (!tab || !libOf(tab))) { tab = null; stack = []; showArea(); }
+      if ((area === 'watch' || area === 'music') && (!tab || !(libOf(tab) || (homesLeft > 0 && sources.some(x => tab.startsWith(`sec:${x.id}/`)))))) { tab = null; stack = []; showArea(); } // (a Home still on its way: its libraries aren't known gone)
       else renderNav();
     } catch {}
   });
@@ -1256,31 +1251,19 @@ function listen() {
   // This phone's level, set on the vehicle (also sent as the stream opens): its controls come or go at once, the chip pulses.
   events.addEventListener('level', (e) => {
     let lv = ''; try { lv = JSON.parse(e.data).level; } catch {}
-    if (!me || CHOOSE || (lv !== 'queue' && lv !== 'control') || lv === me.level) return;
+    if (!me || (lv !== 'queue' && lv !== 'control') || lv === me.level) return;
     me.level = lv;
     if (lv === 'queue' && $('sheet-card').querySelector('[data-how], [data-sub], [data-qi], [data-take]')) closeSheet(); // (a question or a picker that acts on what plays)
     renderState(); renderQueue(); renderPhones();
     pulseChip($('lvl').firstElementChild);
     toast(lv === 'control' ? 'The vehicle gave you Control' : 'The vehicle set you to Queue');
   });
-  events.addEventListener('kicked', (e) => { let why = ''; try { why = (JSON.parse(e.data) || {}).why || ''; } catch {} if (CHOOSE) { if (events) { events.close(); events = null; } return toPicture('level'); } showJoin(why === 'idle' ? 'This phone was idle for 30 minutes, so the vehicle let it go. Scan the code on the vehicle to reconnect.' : 'This phone was disconnected. Scan the code on the vehicle to reconnect.'); });
+  events.addEventListener('kicked', (e) => { let why = ''; try { why = (JSON.parse(e.data) || {}).why || ''; } catch {} showJoin(why === 'idle' ? 'This phone was idle for 30 minutes, so the vehicle let it go. Scan the code on the vehicle to reconnect.' : 'This phone was disconnected. Scan the code on the vehicle to reconnect.'); });
   events.onerror = () => {
     if (!events || events.readyState !== EventSource.CLOSED) return;
-    if (CHOOSE) { events = null; setTimeout(() => api('/api/remote/session').then(listen, () => {}), 3000); return; } // (refused: still at Choose? If not, back to the picture)
     setTimeout(listen, 3000);
   };
 }
-// Choosing: something new on the main screen, while this follower browses: one short line (it can tap Picture). A pick by
-// another follower names who chose it; this one's own pick has already taken it back to the picture.
-let chosen = null;
-const shownId = (s) => (s && (s.view === 'player' || s.view === 'music') ? `${s.view}:${s.sk}/${s.id}` : '');
-const shownKind = (s) => (s && s.view === 'player' ? shownId(s) : s && s.view === 'music' ? 'music' : '');
-function sayNew(was, now) {
-  const c = chosen && Date.now() - chosen.at < 20e3 ? chosen : null;
-  if (shownId(now) && shownId(now) !== shownId(was) && c) { chosen = null; if (!chooserMe || c.by !== chooserMe.name) toast(`${c.by} chose ${now.title || 'something'}`); return; }
-  if (shownKind(now) && shownKind(now) !== shownKind(was)) toast(`${chooserMe ? chooserMe.main : 'The vehicle'} is playing ${now.title || 'something'}`);
-}
-
 // The server didn't answer (no signal, or it's updating): say so, and keep trying.
 let offlineTimer = null;
 function showOffline() {
@@ -1299,7 +1282,6 @@ async function start() {
   $('join').hidden = true; $('app').hidden = false;
   sources = s.sources || [];
   me = s.me;
-  chooserMe = s.chooser || null;
   queue = s.queue || [];
   phones = s.phones || [];
   state = s.state || { view: 'offline' }; stateAt = Date.now();
@@ -1312,8 +1294,8 @@ async function start() {
 (async () => {
   const hash = new URLSearchParams(location.hash.slice(1));
   const code = clean(hash.get('c'));
-  history.replaceState(null, '', location.pathname + location.search); // keep the code out of history (`choose` stays: public/choose.js)
-  if (code.length === 8 && !CHOOSE) {
+  history.replaceState(null, '', location.pathname + location.search); // keep the code out of history
+  if (code.length === 8) {
     try { await join(code); } catch (err) { showJoin(err.message); $('join-code').value = pretty(code); return; }
   }
   start();

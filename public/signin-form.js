@@ -55,7 +55,7 @@ export const renewIn = (expiresIn) => { const s = Number(expiresIn); return s > 
 /** The line under the form of a service that plays in standard definition only here (services.js `sd`): said there, once. */
 export const SD_LINE = 'Plays in standard definition.';
 /** The one line under the form: what the person needs to know (the service sees the server, a new device to it). */
-export const newDevice = (name) => `${name} will see a new device and may ask if it’s you.`;
+export const newDevice = (name) => `${name} may ask if it’s you.`;
 /** The form's place in a sign-in card of the app (ids from `p`), and its parts for ownForm(). */
 export const formHtml = (p) => `<p class="nfp-step" id="${p}-step" aria-live="polite"></p><div id="${p}-notes"></div><form class="nfp-form" id="${p}-form" novalidate></form><p class="err" id="${p}-err" role="alert"></p>`;
 export const formParts = (p) => ({ step: document.getElementById(`${p}-step`), notes: document.getElementById(`${p}-notes`), form: document.getElementById(`${p}-form`), err: document.getElementById(`${p}-err`) });
@@ -65,6 +65,14 @@ const fade = (el) => { if (!el) return; el.classList.remove('nfp-in'); void el.o
 // The eye on a password box (the app's line icons): open to show what is typed, struck through to hide it again.
 const EYE = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"></path><circle cx="12" cy="12" r="2.8"></circle></svg>';
 const EYE_OFF = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"></path><circle cx="12" cy="12" r="2.8"></circle><path d="M4 4l16 16"></path></svg>';
+// The service's own words on a step: its errors always; its other lines only on a step that isn't the email or password
+// (a code: where it was sent; a choice: what is being chosen), two at most. Under an email or a password box they say what
+// the account is or who owns the service, and are left out.
+const quiet = (form) => {
+  const all = (Array.isArray(form.notes) ? form.notes : []).map(lineOf).filter(Boolean), fields = form.fields || [];
+  const need = !fields.some(f => f.kind === 'email' || f.kind === 'password');
+  return [...all.filter(x => x.error), ...(need ? all.filter(x => !x.error).slice(0, 2) : [])];
+};
 const lineOf = (x) => (typeof x === 'string' ? { text: x, error: false, near: 0 } : x && typeof x === 'object' && x.text ? x : null);
 let forms = 0;
 
@@ -141,7 +149,7 @@ export function ownForm({ el, url, name, title = '', done, stuck, again }) {
       const first = el.form.querySelector('input');
       if (first) first.focus({ preventScroll: true });
     }
-    lines(form.notes);
+    lines(quiet(form));
   }
   // While the server types into the service's page and waits for its answer: the button pressed turns into the app's
   // small spinner, and nothing in the form can be changed or pressed (the boxes keep the keyboard up).

@@ -3,13 +3,14 @@
 // Escape or B goes back. The controller's other buttons: LB and RB the tab at the foot of the page before and after, LT
 // and RT the page's own tabs, the right stick scrolls (and slides a row) and leaves the ring where it is, X a card's menu
 // and Y the search. Over a video: the right stick is the volume and moves through it, LB and RB the one before and after.
-// Usage: initNav({ mode, back, player, page }).
+// Usage: initNav({ mode, back, player, page, pad }).
 //   mode()    'page' (move between things), 'player' (keys drive the video) or 'off'
 //             (a game is on screen: the controller and keys belong to it)
 //   back()    go back a page
 //   player    { toggle(), skip(seconds), close(), step(d), volume(points), scrub(part), scrubbed() }
 //   page      { tab(d), sub(d), menu(card), search(), step(d), gaming() } (step: the song before or after, over the full
-//             music player; gaming: a game is going on in the small window)
+//             music player; gaming: a game is going on in the small window: it has the controller, and the page none of it)
+//   pad       { may(mode), pressed(mode) } (whether the controller may move this now; pressed: it was used where it may not)
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"])';
 
 const visible = (el) => {
@@ -23,7 +24,7 @@ const visible = (el) => {
 // What can take the focus right now: only the top layer (a sheet, a menu, the player's
 // controls), otherwise the page with its top bar and dock.
 function layer() {
-  for (const sel of ['.pin-sheet', '#sheet:not([hidden])', '#p-menu:not([hidden])', '#np:not([hidden])', '#player:not([hidden])']) {
+  for (const sel of ['.pin-sheet', '.f-sheet', '#sheet:not([hidden])', '#p-menu:not([hidden])', '#np:not([hidden])', '#p-moresheet:not([hidden])', '#player:not([hidden])']) {
     const el = document.querySelector(sel);
     if (el) return el;
   }
@@ -89,7 +90,7 @@ function move(dir) {
   if (up && up.contains(at) && (dir === 'left' || dir === 'right')) return focus(next(at, dir, list.filter(el => up.contains(el)))) || true;
   // (The Games page's shelf is walked the same way: left and right go from case to case.)
   const cases = at.closest('.g-devs');
-  if (cases && (dir === 'left' || dir === 'right')) return focus(next(at, dir, list.filter(el => cases.contains(el) && !el.closest('.g-ticks')))) || true;
+  if (cases && (dir === 'left' || dir === 'right')) return focus(next(at, dir, list.filter(el => cases.contains(el)))) || true;
   return focus(next(at, dir, list));
 }
 
@@ -112,13 +113,19 @@ function glideBy(x, y, dt) {
 
 const typing = (el) => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(el.type)));
 
-export function initNav({ mode, back, player, page }) {
+export function initNav({ mode, back, player, page, pad }) {
   let from = null; // (the card whose menu X opened: the ring goes back to it)
   const act = (what) => {
     const m = mode();
     if (m === 'off') return false;
     const at = document.activeElement;
     const onControl = at && at !== document.body && layer().contains(at);
+    // More like this open over the video (its button still chosen): B puts it away first, as the keyboard's Escape does
+    // (morelike.js), and the keys move about it rather than skipping the video under it.
+    if (m === 'player' && !onControl && document.querySelector('#p-moresheet:not([hidden])')) {
+      if (what === 'back') { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return true; }
+      return move(what);
+    }
     if (m === 'player' && !onControl) {
       // Nothing chosen: the keys drive the video. Up or down brings the controls into reach.
       if (what === 'ok') return player.toggle(), true;
@@ -139,13 +146,16 @@ export function initNav({ mode, back, player, page }) {
       const tab = shelfUp() && document.querySelector('#dock .shelf-open');
       if (tab) { tab.click(); focus(tab); return true; }
       if (at && at !== document.body) at.blur();
-      const sheet = document.querySelector('.pin-sheet, #sheet:not([hidden]), #p-menu:not([hidden])');
+      const sheet = document.querySelector('.pin-sheet, .f-sheet, #sheet:not([hidden]), #p-menu:not([hidden]), #p-moresheet:not([hidden])');
       if (sheet) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); if (from) setTimeout(() => { if (from && from.isConnected && layer() === document.body) focus(from); from = null; }, 80); return true; }
       if (m === 'player') return player.close(), true;
       back();
       return true;
     }
-    return move(what);
+    const moved = move(what);
+    // Up with nothing above, at the top of a page: the page is pulled to refresh (public/pullrefresh.js).
+    if (!moved && what === 'up' && layer() === document.body && scrollY <= 0 && page.refresh) page.refresh();
+    return moved;
   };
 
   // Keyboard
@@ -165,12 +175,12 @@ export function initNav({ mode, back, player, page }) {
     if (typing(at)) return;
     if (e.key === ' ' && mode() === 'player' && (!at || at === document.body)) { if (act('ok')) e.preventDefault(); return; }
     if (e.key === 'Backspace') { if (act('back')) e.preventDefault(); return; }
-    if (e.key === 'Escape' && mode() === 'player' && !document.querySelector('.pin-sheet, #sheet:not([hidden]), #p-menu:not([hidden])')) { if (act('back')) e.preventDefault(); }
+    if (e.key === 'Escape' && mode() === 'player' && !document.querySelector('.pin-sheet, #sheet:not([hidden]), #p-menu:not([hidden]), #p-moresheet:not([hidden])')) { if (act('back')) e.preventDefault(); }
   });
 
   // Controller: D-pad or left stick moves (repeating while held), A opens, B goes back.
   let held = '', heldAt = 0, repeatAt = 0, wasA = false, wasB = false, polling = false;
-  let was = [], lastAt = 0, scrubbing = false;
+  let was = [], lastAt = 0, scrubbing = false, anyWas = true; // (anyWas: something on it was held a moment ago)
   // (A stick at rest isn't quite at nothing: up to STILL is nothing, and it starts from nothing there.)
   const STILL = 0.2, past = (v) => (Math.abs(v) < STILL ? 0 : Math.sign(v) * (Math.abs(v) - STILL) / (1 - STILL));
   // (The buttons and stick below go by the standard layout. A pad laid out some other way can have a trigger where the stick
@@ -206,7 +216,16 @@ export function initNav({ mode, back, player, page }) {
     if (mode() === 'off' || document.hidden) { held = ''; wasA = wasB = true; was = Array(8).fill(true); if (scrubbing) { scrubbing = false; player.scrubbed(); } return; } // (true: a button held as a game ends doesn't fire here)
     const p = pads[0], b = (i) => !!(p.buttons[i] && p.buttons[i].pressed), ax = p.axes || [];
     const dir = b(14) || ax[0] < -0.6 ? 'left' : b(15) || ax[0] > 0.6 ? 'right' : b(12) || ax[1] < -0.6 ? 'up' : b(13) || ax[1] > 0.6 ? 'down' : '';
-    const now = performance.now();
+    const now = performance.now(), any = !!dir || p.buttons.some(x => x && x.pressed), pressed = any && !anyWas;
+    anyWas = any;
+    // It isn't this page's: a game in the small window has it, or it isn't to be used here (a passenger's, playing another
+    // game on the rear screen: a paired controller reaches every page that is open). What is held as that ends doesn't fire.
+    if (page.gaming() || !pad.may(mode())) {
+      held = dir; repeatAt = now + 380; wasA = wasB = true; was = Array(8).fill(true);
+      if (scrubbing) { scrubbing = false; player.scrubbed(); }
+      if (pressed && !page.gaming()) pad.pressed(mode());
+      return;
+    }
     if (dir) document.body.classList.add('pad-on');
     if (dir !== held) { held = dir; heldAt = now; repeatAt = now + 380; if (dir) act(dir); }
     else if (dir && now >= repeatAt) { repeatAt = now + 140; act(dir); }
@@ -215,7 +234,7 @@ export function initNav({ mode, back, player, page }) {
     if (bb && !wasB) act('back');
     wasA = a; wasB = bb;
     document.body.classList.toggle('pad-ps', PS.test(p.id));
-    if (!isLaid(p) || page.gaming()) { was = Array(8).fill(true); return; } // (a game in the small window has the controller: aiming in it isn't the page's to scroll by)
+    if (!isLaid(p)) { was = Array(8).fill(true); return; }
     for (const i of [2, 3, 4, 5, 6, 7]) { const on = b(i) || ((p.buttons[i] || {}).value || 0) > 0.5; if (on && !was[i]) extra(i); was[i] = on; }
     rightStick(ax[2] || 0, ax[3] || 0, dt);
   };

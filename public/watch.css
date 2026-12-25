@@ -8,6 +8,8 @@
 .wa-now img { width: 96px; aspect-ratio: 16 / 9; border-radius: 10px; object-fit: cover; flex: 0 0 auto; }
 .wa-now > span { font-size: 16px; font-weight: 600; color: #D1D1D6; min-width: 0; }
 .wa .rm-join-card .rm-field[hidden] { display: none; }
+.wa-signin { align-self: center; padding: 10px 16px; font-size: 16px; font-weight: 600; color: var(--fg-2); text-decoration: none; }
+.wa-signin:active { color: var(--fg); }
 @media (min-width: 700px) { .wa .rm-join { max-width: 460px; } }
 
 /* Nothing to show a picture of: a quiet card in the middle. */

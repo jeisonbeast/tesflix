@@ -3,7 +3,7 @@
 // (games.js). The owner's consoles linked at home with the code are their own page (showPsAdd).
 import { $, esc } from './util.js';
 import { routeNow } from './util.js';
-import { backdrop, chrome, lastArt } from './app.js';
+import { HELD, backdrop, chrome } from './app.js';
 import { allSections, api, reloadSession, toast } from './core.js';
 import { PAD_SVG, glAccount, glDev } from './games.js';
 import { pairInto, setupPage, waitLine } from './setup.js';
@@ -11,7 +11,7 @@ import { pairInto, setupPage, waitLine } from './setup.js';
 export async function showPsn() {
   await allSections();
   chrome(false);
-  backdrop(lastArt);
+  backdrop(HELD);
   const opts = { close: '#/settings/sources' };
   const here = () => routeNow() === '#/games/psn';
   setupPage(`<div class="sc-body sc-center">${waitLine('Checking PlayStation…')}</div>`, { ...opts, narrow: true });

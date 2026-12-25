@@ -13,7 +13,6 @@ For a home server with Plex and an Intel or AMD integrated GPU:
 | `ALLOWED_USERS` | your Plex username | who gets full access |
 | Device `/dev/dri` | `/dev/dri` | gives TesFlix the GPU |
 | `VIDEO_ENCODER` | `h264_vaapi` | converts on the GPU |
-| `MAX_VIDEO_KBPS` | `6000`, or lower on a slow upload | each vehicle uses up to this much of your home upload |
 | `PUBLIC_URL` | your address, such as `https://tesflix.example.com` | QR codes and links use it |
 
 Then open Settings → Diagnostics: the Converting video row should be green.
@@ -22,9 +21,9 @@ No GPU? Skip `/dev/dri` and `VIDEO_ENCODER`. TesFlix converts on the CPU.
 
 ## Who converts video
 
-Video the vehicle can play is passed straight through.
+Video the vehicle can play is passed straight through: H.264, and HEVC (H.265) when the vehicle's decoder supports it. Passed-through HEVC is SDR, 8- or 10-bit, up to 1080p and within the quality's bitrate. A server with a weak CPU and an HEVC library then converts nothing. Settings → Diagnostics → Plays HEVC says whether a screen decodes it.
 
-- **Plex** converts its own titles the vehicle can't play (HEVC, 4K, high bitrate). It uses your GPU if hardware transcoding is on in Plex (Settings → Transcoder; needs Plex Pass). `VIDEO_ENCODER` doesn't affect it.
+- **Plex** converts its own titles the vehicle can't play (HDR, 4K, high bitrate, HEVC on a vehicle without the decoder). It uses your GPU if hardware transcoding is on in Plex (Settings → Transcoder; needs Plex Pass). `VIDEO_ENCODER` doesn't affect it.
 - **TesFlix** converts some IPTV channels (interlaced, or not H.264), Jellyfin titles, some YouTube videos, and anything Plex refuses. `VIDEO_ENCODER` chooses how.
 
 Plex and TesFlix can share an integrated GPU.
@@ -41,17 +40,17 @@ Plex and TesFlix can share an integrated GPU.
 
 - **Friends** stay out of `ALLOWED_USERS`. Share your Plex server with them, switch them on in Settings → People, and send them your address. Or invite them by email, make the server private or open it: see [Access](#access-invites-and-live-tv-for-everyone). They sign in to their own services (Plex, YouTube, Netflix, Spotify, cloud games and the rest) and get nothing of yours but the Plex libraries you share. In Settings → Sources a friend chooses which Plex libraries show for them and names their own servers. Switching one off signs their vehicles out and deletes their saved sign-in.
 - **Only an owner uses your services.** Nobody else can be added to them: everyone else signs in as a friend, and signs in to each service themselves. A request to join shows the Plex username, email and Plex ID it came from, with Approve and Decline.
-- **Sign-ins end** after 90 days without use, and after a year in any case. Settings → People lists them under each person, each with Sign out. A screen is shown by its browser, main or following screen, its size, and a short ID (such as `3FA9C1`); the admin page gives the same ID wherever it names a screen.
+- **Sign-ins end** after 90 days without use, and after a year in any case. Settings → People lists them under each person, each with Sign out. A screen is shown by its browser, main or joined screen, its size, and a short ID (such as `3FA9C1`); the admin page gives the same ID wherever it names a screen.
 
 ### Converting video
 
 | Setting | Default | What it does |
 |---|---|---|
 | `VIDEO_ENCODER` | `libx264` | How TesFlix converts. See below. |
-| `MAX_HEIGHT` | `1080` | Converted video is no taller. `720` saves data and work. |
-| `MAX_VIDEO_KBPS` | `6000` | The most one stream uses. Keep it × the number of vehicles under your home upload. |
+| `MAX_HEIGHT` | no limit | Set it to cap how tall video is sent, such as `1080`. Vehicles get up to 1080p either way; tablets and computers with bigger screens can choose 1440p or 4K. |
+| `MAX_VIDEO_KBPS` | no limit | Set it to cap what one stream uses of your home upload. Each quality has its own rate: 1080p 8 Mb/s, 1440p 14, 4K 25, 720p 3.5. Below 8000, Plex sends 720p when 1080p is asked for. |
 | `MAX_STREAMS` | no limit | Videos playing at once, across every vehicle and friend. Set a number on a small server: each video TesFlix converts itself uses the CPU or GPU. |
-| `FRIEND_STREAMS` | `2` | How many one friend may have at once: a main screen and a following one. `0` for no limit. |
+| `FRIEND_STREAMS` | `2` | How many one friend may have at once: a main screen and a joined one. `0` for no limit. |
 | `MAX_MULTIVIEWS` | `4` | Multi-views at once, across every vehicle and friend. Each is the work of several videos, and counts as one of `MAX_STREAMS`. Lower it on a small server; `0` turns multi-view off. |
 | `PLEX_TRANSCODE` | `1` | `0`: TesFlix converts Plex titles itself. For troubleshooting. Not for a server shared with you: its own Plex always converts what it won't let the vehicle play as it is. |
 
@@ -84,7 +83,7 @@ Diagnostics tests the one in use and, if it fails, names the ones that work; the
 |---|---|---|
 | `PUID` / `PGID` | `99` / `100` | The user TesFlix runs as (Unraid's nobody:users). `/config` is handed to it at start. Diagnostics shows which. |
 | `REPO_URL` | the project's page | Where the version and build hash link to, in Settings → About and on the admin page. |
-| `UPDATE_CHECK` | `1` | Asks the image registry daily whether a newer build is out, and says so in About and Diagnostics. Nothing about your server is sent. `0` turns it off. Updating is always yours to do. |
+| `UPDATE_CHECK` | `1` | Asks the image registry daily whether a newer build is out (of `latest`, or of `dev` on the dev image), and says so in About and Diagnostics. Nothing about your server is sent. `0` turns it off. Updating is always yours to do. |
 | `SPOTIFY` | on | `0` removes Spotify from this server. |
 | `NETFLIX` | on | `0` removes Netflix from this server. |
 | `YOUTUBETV` | on | `0` removes YouTube TV from this server. |
@@ -95,6 +94,10 @@ Diagnostics tests the one in use and, if it fails, names the ones that work; the
 | `PARAMOUNTPLUS` | on | `0` removes Paramount+ from this server. See [Disney+, HBO Max, Paramount+, Hulu and Crunchyroll](#disney-hbo-max-paramount-hulu-and-crunchyroll). |
 | `HULU` | on | `0` removes Hulu from this server. See [Disney+, HBO Max, Paramount+, Hulu and Crunchyroll](#disney-hbo-max-paramount-hulu-and-crunchyroll). |
 | `CRUNCHYROLL` | on | `0` removes Crunchyroll from this server. See [Disney+, HBO Max, Paramount+, Hulu and Crunchyroll](#disney-hbo-max-paramount-hulu-and-crunchyroll). |
+| `XCOM` | on | `0` removes X from this server. Its videos and live broadcasts play in the vehicle's player, with each person's own account. |
+| `BROWSER` | on | `0` removes [Browser](#browser). |
+| `BROWSER_UDP_PORT` | `8771` | The UDP port Browser's picture arrives on. Map it in Docker and forward it on the router. Without it Browser uses TesFlix's own address. |
+| `BROWSER_PUBLIC_IP` | found | The address the vehicle sends to for that port, if the server doesn't find it. |
 | `WATCHALONG` | on | A tablet or phone in the vehicle can show what the vehicle's screen is playing: the phone button's sheet has a Watch along side with its own code. See [Watch along](#watch-along). `0` turns it off: its page and its addresses answer 404. |
 | `SCORES` | on | Live sports scores in a strip under the player's picture, for each person who turns them on in Settings → Playback → Scores. The server reads ESPN's public scoreboard (unofficial, no account) for the leagues people pick, one league at most every 20 seconds and only while someone's strip is showing; nothing about anyone is sent. `0` turns it off: no Settings page, no button, and its addresses answer 404. |
 | `BROWSER_MEMORY_GB` | `8` | How much memory the server's hidden browsers may use at the most, in GB. Some services only play on their own web page, so TesFlix opens that page in a browser on the server and sends the picture and sound on: one browser for each person and each such service they use, about 0.75 GB each while it runs (8 GB: 10 browsers). It starts when they open the service (or as they arrive: see `WARM`) and stops an hour after it was last used, so the figure is for the busiest moment. Nobody using them costs nothing. At the limit, a browser nobody is playing or signing in on is closed for the new one: first one started as someone arrived that they haven't opened, then the one used least recently; with all of them playing, the person is asked about one of their own, or, when other people's fill it, asked to try again in a while. A person playing a film and music at once needs about 1.5 GB; four services at once, about 3 GB, so the default 8 GB holds two people with four each and room for two more browsers. Raise it, or `BROWSERS_MAX`, for more people at once. Each film recorded without a graphics card also takes about one processor core. The admin page's Server view shows what they really use. |
@@ -111,16 +114,17 @@ Diagnostics tests the one in use and, if it fails, names the ones that work; the
 | Playback → Games | Auto, Best (1080p at 60, about 15 Mb/s), Balanced (720p at 60, about 8) or Data saver (720p at 30, about 4; Xbox stays at 60). Also in the menu during a game. Auto asks for the best and fits the picture to the connection as you play: smaller when the connection falls behind (down to 360p), back up when it has room, without a pause. GeForce NOW fits its own picture. Kept per vehicle. |
 | Playback → Skip intros automatically | Where your server has found a show's intro, a ring counts three seconds and skips it. Tap anywhere else to keep watching. Off, the Skip Intro button still shows. |
 | Playback → Skip credits automatically | The same for the credits. Off unless you turn it on: the credits then show a **Skip Credits** button to tap. When an episode has ended, the next one starts after a count of ten seconds; **Play now** goes at once and a tap elsewhere stops the count. |
+| Playback → Subtitles | **Other languages** (the start): subtitles in your language for speech that isn't in it. A film in another language has them all the way through; a film in your language shows only its forced track, for the scenes in another language, when it has one. **Always**: your language in full. **Off**: none. **Language** chooses which. Kept per screen; a choice from CC applies to that video. Subtitles stored as pictures (a Blu-ray's) are drawn into the video by Plex while it plays, which has Plex convert that film; where a text copy of the same track exists, the text one is used. |
 | Diagnostics | “Is everything working?” One line says so, or how many things need attention, and those are marked red: the server and its start-up checks, the way of converting video in use, and each service. A PC or console that is off is grey, not red. |
 | Diagnostics → This screen | Whether this screen can play video, a 6-second speed test from the server to it, and whether its browser gives the vehicle's position. An owner also has a row at the foot that opens the admin page. |
 | Admin page (`/admin`, owners only) → Server | The detail Diagnostics leaves out: every start-up check, each way of converting video, the hidden browsers' memory over 7 days (each service's usual and high, by what it was doing, measured each minute and kept 30 days in `<config>/stats`), and each build the server has run beside the one before it (failures a day, how much went smoothly, a video's first picture, over its first three days). |
 | Admin page → Today | What needs you, then this week against the week before: watched, went smoothly, a video's first picture, times something failed, each with its last 14 days. |
 | Admin page → Problems | Times something failed each day for 30 days, the picked problem's service in red, builds marked; each problem's own days. |
 | Admin page → Speed | How long things take to start, each judged in words against this server's own 30 days and against what its kind should take; the requests that kept people waiting, by name and by how long they took. 7 or 30 days. The figures come from the log summed up a day at a time (`<config>/stats`, kept 62 days). |
-| Admin page → Sessions | Watched each day by kind, when people watch in the week (everyone together), and how video went on each kind of vehicle; then each video, sitting of music and game, kept 30 days: who, what, on which screen, how long it played (not how long its player was open: a pause, the time after its end and a sleeping screen are left out), and how it went. A row opens to what happened along it (playing, a lower picture, stalled, paused), the counts, and for a game its full record. “Rough” is more than 1% of pictures dropped, a stall over two seconds, a reconnect or an end by an error; for a game, a freeze over two seconds or more than five breaks in the sound. |
-| What's new | After an update that adds something, an **(i)** button comes into the top bar, white, and on Home it opens into a short message, "New: Apple TV". Tapping it opens a few slides, each with a picture and a button for where to go. It also says when a screen is following this one. It stays white until you open or dismiss the message, and leaves when there is nothing left to say. Someone signing in for the first time gets a welcome tour on Home in its place. Settings → About keeps the tour and the three newest updates; the (i) shows everything since you last looked. |
-| Display → This screen | Its **Name** (from its browser: “Tesla” for a vehicle's main screen, “Tesla rear” for its rear screen, “iPad”, “Mac”…; tap to change it), and whether it is the **Main** screen or a **Following** one. A following screen also has **Follows**, which opens the list of your main screens to choose from. |
-| Devices → Screens | This screen, then any screen asking to follow it (**Hold to allow**, or **Not now**), then each screen allowed to follow it: following, on its own or off, on this network or another; what it may do (**Watch**, **Control**: play, pause, stop and games; **Choose**: also pick what plays); **Stop** while it follows (on its own until this title ends) and **Remove** (it must ask again). The player's tools show the same: the follower's name, or how many, with each one's level. |
+| Admin page → Sessions | Watched each day by kind, when people watch in the week (everyone together), and how video went on each kind of vehicle; then each video, sitting of music and game, kept 30 days: who, what, on which screen, how long it played (not how long its player was open: a pause, the time after its end and a sleeping screen are left out), and how it went. A row opens to what happened along it (playing, a lower picture, stalled, paused), the counts, and for a game its delay, where the delay comes from, and its full record. “Rough” is more than 1% of pictures dropped, a stall over two seconds, a reconnect or an end by an error; for a game, a freeze over two seconds, more than five breaks in the sound, a usual delay over 100 ms, or more than 20% of its pictures lost on the way. |
+| What's new | After an update that adds something, an **(i)** button comes into the top bar, white, and on Home it opens into a short message, "New: Apple TV". Tapping it opens a few slides, each with a picture and a button for where to go. It also says when a screen has joined this one. It stays white until you open or dismiss the message, and leaves when there is nothing left to say. Someone signing in for the first time gets a welcome tour on Home in its place. Settings → About keeps the tour and the three newest updates; the (i) shows everything since you last looked. |
+| Display → This screen | Its **Name** (from its browser: “Tesla” for a vehicle's main screen, “Tesla rear” for its rear screen, “iPad”, “Mac”…; tap to change it), and whether it is the **Main** screen or a **Joined** one. A joined screen also has **Joined to**, which opens the list of your main screens to choose from. |
+| Devices → Screens | This screen, then any screen asking to join it (**Hold to allow**, or **Not now**), then each screen allowed to join it: joined, on its own or off, on this network or another; what it may do (**Watch**, **Control**: play, pause, stop and games; **Choose**: also pick what plays); **Stop** while it is joined (on its own until this title ends) and **Remove** (it must ask again). The player's tools show the same: the follower's name, or how many, with each one's level. |
 | Devices → Watch along, Phone remotes | Tablets and phones that show the picture with a code (not signed in), each with what it may do (**Watch**, **Control** or **Choose**), its name and Remove. Phones used as remotes, each with what it may do (**Queue**: add to Up Next and reorder or remove what is coming; **Control**: everything, pause, skip and stop included) and Remove. Keep phones: for the day, or until idle 30 minutes. |
 | About → This screen is behind | Shows after an update on a screen still running the page from before, with a Reload button. A screen reloads by itself when nothing is playing. |
 
@@ -132,8 +136,10 @@ Diagnostics tests the one in use and, if it fails, names the ones that work; the
 - **The full-screen music player** returns to the bar above the dock when pulled down, or with ⌄.
 - **On a phone** the header has the page's name, a search button that opens the search field in its place (**Cancel** closes it) and the settings button. The dock is a bar at the foot of the screen: Home, Watch, Music, Games. Watch and Music open a sheet from the bottom with every app of theirs, the one you are in lit; tap the tab again, the dimmed page or drag the sheet down to close it. Hold an app in the sheet to pin it: one pin takes a fifth place in the bar, two or three become **Pinned**, which opens them as a short column. Hold a pin to remove it.
 - **A film or show on a phone** opens with its art across the top: Resume and ⋯ under its name, then Start over and **Up Next**. A show's season is one button that opens every season as a sheet; its episodes run down the page. In the player the picture stands at the top, with the controls and the season's episodes under it; turned on its side, the controls lie over the picture. Every player menu opens as a sheet. The phone's own brightness sets the picture's.
+- **Pull down to refresh.** At the top of a service's page, draw a finger down and let go once the button turns white. The page is read again from the service. Up on a controller at the very top does the same.
 - **Arrow keys or a controller** move a white ring between cards and buttons. Enter or A opens; Escape or B goes back. In a video, Space or A plays and pauses; left and right skip.
-- **The controller's other buttons.** LB and RB change the tab at the foot of the screen, and Watch and Music raise their apps. LT and RT change a page's own tabs. The right stick scrolls the page and slides a row. X opens a card's menu, Y the search. In a video, the right stick is the volume (up, down) and moves through it (left, right); LB and RB go to the previous and next. In a game every button is the game's.
+- **The controller's other buttons.** LB and RB change the tab at the foot of the screen, and Watch and Music raise their apps. LT and RT change a page's own tabs. The right stick scrolls the page and slides a row. X opens a card's menu, Y the search. In a video, the right stick is the volume (up, down) and moves through it (left, right); LB and RB go to the previous and next. In a game every button is the game's, in its small window too, and on the vehicle's other screen while a game plays on one.
+- **A controller and videos.** A controller paired to the vehicle reaches every page that is open, so a passenger's game on the rear screen could pause or skip a video in the front. A video leaves the controller alone until someone says otherwise: the first press asks **Use the controller for this video?** Settings → Display → Controller changes it for this screen: **Everywhere**, **Not in videos** or **Only games**.
 - **In a game,** the speaker at the top right mutes it, its advertisements too, as do the vehicle's Now Playing card and the steering wheel. **Quality** is in the game's menu: a PC or PlayStation changes at once, Xbox takes its data limit at once and its picture size with the next game, GeForce NOW both with the next game.
 - **Hold a card** in Continue Watching to mark it watched, which takes it out of the row, or to mark a part-watched one unwatched.
 - **The vehicle's own Now Playing card** shows what TesFlix is playing, with its picture (a film's poster, an episode's show's), and the steering wheel's buttons control it.
@@ -217,7 +223,7 @@ How much each person may use. One line for everyone, and a line of their own for
 |---|---|
 | Whole server, at once | Videos playing at once for everybody together. Not set: `MAX_STREAMS`. |
 | Each person, at once | Videos one person may have at once. Not set: `FRIEND_STREAMS`. |
-| Best picture | The tallest picture a person is sent: 1080p, 720p, 480p or 360p. Not set: `MAX_HEIGHT`. |
+| Best picture | The tallest picture a person is sent, from 2160p down to 360p. Not set: `MAX_HEIGHT`, which itself is no limit unless you set it. |
 | Data a month | Everything this server sends a person in a calendar month. |
 
 - Each person’s row shows what they have used this month beside their limit.
@@ -309,6 +315,10 @@ Add it under Settings → Sources → Watch → Add. Sign in from its page for H
 - **Up Next plays first**, then the playlist carries on.
 - **A video that can't be played** is skipped. After a few in a row it stops and says why.
 - **Where a video starts.** When the playlist moves on, a video under 20 minutes plays from its start, and a longer one from where you left it.
+- **Autoplay** goes on from a video on its own to the one YouTube suggests next. The Up Next card shows for the last ten seconds and counts to the end. A Short goes on to another Short. The switch is in the player and is each person's own, on to begin with. Up Next and a playlist come first.
+- **Refreshing Home** (pull down) puts first the videos you haven't been shown lately.
+- **More videos** under a video's bar (or a swipe up on the picture) raises YouTube's suggestions for it: a row, then a grid as you scroll, with more for as long as YouTube has them. Tap the picture above it to go back. On an upright phone the list is under the video.
+- **Search results stay.** Closing a video opened from them comes back to the same results, at the same place, without searching again.
 
 ## YouTube TV
 
@@ -358,18 +368,30 @@ Each person adds their own: Settings → Sources → Watch → Add. On the vehic
 - **A new device at the server's home**, and **risk**: as for Netflix.
 - **Signing out** (Settings → Sources → the service) takes its sign-in out of that person's browser profile.
 
-## Main and following screens
+## Browser
 
-Any screen signed in to your account can be a **following screen** (Settings → Display): the vehicle's rear screen, a tablet, a laptop. It shows what a main screen plays, in step, silent until its own sound slider is touched (headphones; on a phone, one sound button), or plays something of its own.
+Any website, on the vehicle's screen, while driving too.
 
-- It asks first, on any network: the vehicle's own, a tablet's mobile data, a screen at home. The main screen shows a small notice over the top of the picture, saying whether the screen is on this network or another, and **Hold to allow** lets it follow. It is remembered until removed in Settings → Devices. Choosing **Following screen** asks straight away. **Not now** makes it wait before asking again: a minute, then longer each time, up to an hour.
-- With more than one main screen on, it asks which to follow, with a picture of what each is playing (refreshed every few seconds while that list is open).
-- Each following screen has its own level, set on the main screen: Watch, Control or Choose. At Choose, picking something offers **Play for everyone**, **Add to Up Next** or **Just here**.
-- The main screen picking something else moves every following screen to it. Its ✕ stops them too, and each is offered **Keep watching here** for 15 seconds, from the same place.
-- Music on the main screen shows on a following screen as its Now Playing, with the same sound slider as a film (off until touched). A Spotify song too: after a skip, its sound comes back on the following screen as it does on the main screen.
-- Netflix, Disney+, HBO Max, Paramount+, Hulu, Crunchyroll, Prime Video, Apple TV, YouTube TV and a Spotify episode's picture are followed like any video, when played on the main screen, and a following screen at Choose may pick them **for everyone** too. GeForce NOW can't be followed (its picture never passes through the server).
-- **Each of them on one screen at a time.** Netflix, Prime Video, Apple TV, YouTube TV, Disney+, HBO Max, Paramount+, Hulu, Crunchyroll and Spotify each play in a browser of yours on the server, so two different ones play at once on two screens (up to `BROWSERS_PER_PERSON`, 3), and each one on one screen at a time. Starting one while another of your screens plays it asks first, for example "Netflix is playing on iPad", with **Play here** or **Not now**. The other screen stops and says where it went ("Netflix moved to Tesla"). A following screen at Watch or Control can't take one from its main screen; at Choose it is asked like any other screen. Up Next going on by itself never takes one: the title waits first in Up Next. A phone remote asks on the phone, for its vehicle. Signing in on a service's own page (Netflix, Apple TV, Disney+ and the others signed in on the screen, or on a phone with the screen's code) asks the same way, with **Sign in now**; the other screen says "Netflix stopped · Tesla is signing in to Netflix". A fourth service while three play asks about the one started first; that screen says "Netflix stopped · Tesla is playing Hulu". Prime Video, YouTube TV and Spotify sign in with a code and never ask. **Play for everyone** from a following screen is asked on that screen when a third screen plays it. Friends have their own browser and are never asked about yours.
-- The server sends the main screen's stream once more for each following screen: count that against your upload.
+- **Adding it.** Each person adds it for themselves: Settings → Sources → Add to Watch → Browser. Its tab then stands in the dock. Settings → Browser has the start page, favorites and **Hold to remove**.
+- **Its sandbox.** Browser opens any site, so its Chrome keeps each page away from the server's files, network and other programs. Where that can't work (a container started with `no-new-privileges`, or without Docker's usual capabilities), Browser isn't offered, and Admin → Server → Start-up checks says so.
+- **What it can't reach.** Your home network, the server and your home's own internet address, for everyone, the owner too. It uses the web's ports only (80, 443, 8080, 8443). Downloads are refused.
+- **Sign-ins.** It starts signed in nowhere, and keeps each person's cookies in their own profile in `/config/browser`. Settings → Browser → **Share my TesFlix sign-ins** opens Netflix, YouTube and the others signed in; off again takes them out.
+- **Memory.** It counts as one of the person's hidden browsers (`BROWSER_MEMORY_GB`), and is kept ready while one of their screens has TesFlix open.
+
+## Main and joined screens
+
+Any screen signed in to your account can be a **joined screen** (Settings → Display): the vehicle's rear screen, a tablet, a laptop. It shows what a main screen plays, in step, silent until its own sound slider is touched (headphones; on a phone, one sound button), or plays something of its own.
+
+- The first time you open TesFlix on a new screen while another of yours plays something, it shows what that one is playing (its artwork, how far in it is and the time left) and offers **Join** or **Not now** (it isn’t asked again; its ✕ leaves the choice for the next time). Settings → Display changes the choice later. This comes before **Select User**: joining needs no Plex user, and one is asked for when you leave. Once a screen has answered, Select User has its own **Join** button. If any user has a PIN, what plays is not named or shown, and joining asks for the user and PIN first.
+- While another main screen of yours is on, a **Join button** stands in the top bar. When something starts playing there it opens out to say "Join Windows 4", then closes again (on a phone it turns white). Tapping it shows what plays there over the whole screen, with **Join**. Up to four screens show side by side; five or more are a list, those that play first. It is lit while this screen has joined one, and then has **Leave**.
+- It asks first, on any network: the vehicle's own, a tablet's mobile data, a screen at home. The main screen shows a small notice over the top of the picture, saying whether the screen is on this network or another, and **Hold to allow** lets it join. It is remembered until removed in Settings → Devices. Allowed, it says what the screen may do, to change there and then. Choosing **Join** asks straight away. **Not now** makes it wait before asking again: a minute, then longer each time, up to an hour.
+- With more than one main screen on, it asks which to join, with a picture of what each is playing (refreshed every few seconds).
+- Each joined screen has its own level, set on the main screen: Watch, Control or Choose. At Choose, picking something offers **Play for everyone**, **Add to Up Next** or **Just here**.
+- The main screen picking something else moves every joined screen to it. Its ✕ stops them too, and each is offered **Keep watching here** for 15 seconds, from the same place.
+- Music on the main screen shows on a joined screen as its Now Playing, with the same sound slider as a film (off until touched). A Spotify song too: after a skip, its sound comes back on the joined screen as it does on the main screen.
+- Netflix, Disney+, HBO Max, Paramount+, Hulu, Crunchyroll, Prime Video, Apple TV, YouTube TV and a Spotify episode's picture are followed like any video, when played on the main screen, and a joined screen at Choose may pick them **for everyone** too. GeForce NOW can't be followed (its picture never passes through the server).
+- **Each of them on one screen at a time.** Netflix, Prime Video, Apple TV, YouTube TV, Disney+, HBO Max, Paramount+, Hulu, Crunchyroll and Spotify each play in a browser of yours on the server, so two different ones play at once on two screens (up to `BROWSERS_PER_PERSON`, 3), and each one on one screen at a time. Starting one while another of your screens plays it asks first, for example "Netflix is playing on iPad", with **Play here** or **Not now**. The other screen stops and says where it went ("Netflix moved to Tesla"). A joined screen at Watch or Control can't take one from its main screen; at Choose it is asked like any other screen. Up Next going on by itself never takes one: the title waits first in Up Next. A phone remote asks on the phone, for its vehicle. Signing in on a service's own page (Netflix, Apple TV, Disney+ and the others signed in on the screen, or on a phone with the screen's code) asks the same way, with **Sign in now**; the other screen says "Netflix stopped · Tesla is signing in to Netflix". A fourth service while three play asks about the one started first; that screen says "Netflix stopped · Tesla is playing Hulu". Prime Video, YouTube TV and Spotify sign in with a code and never ask. **Play for everyone** from a joined screen is asked on that screen when a third screen plays it. Friends have their own browser and are never asked about yours.
+- The server sends the main screen's stream once more for each joined screen: count that against your upload.
 
 ## Watch along
 
@@ -425,11 +447,13 @@ Add it under Settings → Sources → Watch and scan the code with your phone. E
 
 ## Stremio
 
-Add it under Settings → Sources → Watch and sign in with the code at **link.stremio.com**. Each person uses their own Stremio account, friends too.
+Add it under Settings → Sources → Watch and sign in with the code at **link.stremio.com**, or add an add-on by its link. Each person uses their own account and add-ons, friends too.
 
 - **The Stremio app** in the dock: Continue, then your add-ons' catalogs as rows. What you left partway also shows on Home.
 - **Search** searches your add-ons that can search.
-- **Playing:** the first stream from your add-ons that plays here. What you watch is saved to your Stremio library, so your other Stremio apps carry on from the same place.
+- **Add-ons by link:** in Settings → Sources → Stremio, choose **Add an add-on by link**, scan the code and paste the add-on's manifest link. TesFlix keeps the link in its own settings and doesn't send it to Stremio. Yours can be on your home network; a friend's has to be on the internet. If an add-on builds its stream links from an address you give it, use one TesFlix can reach.
+- **Without a Stremio account:** titles come from Cinemeta, Stremio's public catalog. Continue and watched status need the account.
+- **Playing:** the first stream that plays here, from add-ons you added by link, then your account's. What you watch is saved to your Stremio library, so your other Stremio apps carry on from the same place.
 - **Captions** come from your subtitle add-ons and from the file itself.
 - **Torrents** play through your Stremio streaming server, so your home connection joins them. Yours do; a friend's only if you switch on **Friends' torrents** in Settings → Sources → Stremio. With it off, friends still play their add-ons' other streams.
 
