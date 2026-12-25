@@ -99,7 +99,7 @@ function status(s) {
     <span class="muted hide-s">${s.converted || 0} converted here</span><span class="muted hide-s">${plural(s.browsers, 'hidden browser')} of ${s.browsersMax}</span>
     <span class="muted hide-s">${s.sending ? `sending ${rateText(s.sending)}` : 'nothing sent'}</span><span class="muted hide-s">up ${span(s.upSecs)}</span>`;
   repo = s.repo || repo;
-  $('foot').innerHTML = `${versionLink(s.version)} · ${buildLink(s.build)}${s.custom ? `<br>${repo ? outLink(repo, s.custom) : esc(s.custom)}` : ''}`;
+  $('foot').innerHTML = `${versionLink(s.version)} · ${buildLink(s.build)}${s.custom ? `<br>${repo ? outLink(repo, s.custom) : esc(s.custom)}${Number(s.release) > 0 ? ` · ${repo ? outLink(`${repo}/releases`, `release ${Number(s.release)}`) : `release ${Number(s.release)}`}` : ''}` : ''}`;
 }
 
 // ---- Live ---------------------------------------------------------------------------------------------------------

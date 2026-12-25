@@ -904,7 +904,7 @@ app.get('/api/session', wrap(async (req, res) => {
   // Where the owner reaches this server (kept for the page a Chrome on the server opens for a friend's advertisements, below).
   if (req.who && req.who.role !== 'friend' && req.protocol === 'https' && HOST_OK.test(String(req.get('host') || '')) && String(req.get('host')).toLowerCase() !== config.get().reachedAt) config.update({ reachedAt: String(req.get('host')).toLowerCase() });
   const w = req.who, s = req.carSession;
-  const out = { authed: true, version: `${VERSION} (${BUILD})`, repo: admin.REPO, custom: admin.CUSTOM, upstream: admin.UPSTREAM, requests: requests.on(), role: w.role, testSource: settings.testSource };
+  const out = { authed: true, version: `${VERSION} (${BUILD})`, repo: admin.REPO, custom: admin.CUSTOM, release: admin.RELEASE, upstream: admin.UPSTREAM, requests: requests.on(), role: w.role, testSource: settings.testSource };
   if (w.role === 'friend') {
     const f = friends.get(w.uid) || {};
     out.friend = { state: req.friendState, name: f.title || f.username || '', thumb: f.thumb ? '/api/avatar?u=' + encodeURIComponent(f.thumb) : '' };

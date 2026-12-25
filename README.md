@@ -23,7 +23,7 @@ One Docker container on your home server. The vehicle opens its address in the T
 </tr>
 </table>
 
-> This copy is [jeisonbeast/tesflix](https://github.com/jeisonbeast/tesflix), built on [TesFlix/tesflix](https://github.com/TesFlix/tesflix). It adds invites by email, a private or open server, Plex for guests, requests with Overseerr, per-person limits, Live TV sharing, your own branding and backup, and keeps itself current with TesFlix: see [Access](docs/settings.md#access-invites-and-live-tv-for-everyone).
+> This copy is [jeisonbeast/tesflix](https://github.com/jeisonbeast/tesflix), built on [TesFlix/tesflix](https://github.com/TesFlix/tesflix). It adds invites by email, a private or open server, Plex for guests, requests with Overseerr, per-person limits, Live TV sharing, your own branding and backup, and keeps itself current with TesFlix: see [Access](docs/settings.md#access-invites-and-live-tv-for-everyone). What each release added is in [Releases](docs/releases.md).
 
 ## Features
 
