@@ -327,8 +327,10 @@ ok((await owner.req('POST', '/api/admin/brand/logo', { remove: true })).status =
 await owner.req('POST', '/api/admin/brand', { name: '', accent: '' });
 ok((await signedOut.req('GET', '/api/brand')).body.custom === false, 'the name and colour cleared, it is TesFlix again');
 const about = (await owner.req('GET', '/api/session')).body;
-{ const notes = fs.readFileSync(new URL('../docs/releases.md', import.meta.url), 'utf8'), top = (notes.match(/^## Release (\d+) · v[\d.]+-jeison\.(\d+)$/m) || []);
-  ok(Number.isInteger(about.release) && about.release > 0 && Number(top[1]) === about.release && Number(top[2]) === about.release, `About says which release of this copy runs, and the newest notes are for it (release ${about.release}, notes ${top[1]})`); }
+{ // (The image is built without docs/: there the number alone is checked, here in the source the notes too.)
+  const file = new URL('../docs/releases.md', import.meta.url), notes = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const top = notes.match(/^## Release (\d+) · v[\d.]+-jeison\.(\d+)$/m) || [];
+  ok(Number.isInteger(about.release) && about.release > 0 && (!notes || (Number(top[1]) === about.release && Number(top[2]) === about.release)), `About says which release of this copy runs${notes ? `, and the newest notes are for it (release ${about.release}, notes ${top[1]})` : ` (release ${about.release})`}`); }
 ok(about.custom === 'Custom Version By Jeison' && about.repo === 'https://github.com/jeisonbeast/tesflix' && about.upstream === 'https://github.com/TesFlix/tesflix', 'About says whose version this is and where its code is');
 
 // ---- Plex for guests: one account for everyone with no share, each with their own watch history ------------------
