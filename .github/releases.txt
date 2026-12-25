@@ -1,0 +1,7 @@
+# Which commit each release of this copy is: "<tag> <commit>". A release in docs/releases.md with no line here is the
+# commit the Release workflow runs on (main, when it is run).
+v1.2.0-jeison.1 cc6152b03d21e2197cb5caad6f15246a0cd16029
+v1.2.0-jeison.2 e5e6c35116653ec295de11966b13caa83b126db6
+v1.2.0-jeison.3 a8b5532d87c15f3852428e361632e9026425036d
+v1.2.0-jeison.4 27469c1e0f9d5fc1f3e5ef26ebe1798d9967c5ed
+v1.5.0-jeison.5 08f7698342e07934b3a587d4b0d4f01184811d19

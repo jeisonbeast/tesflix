@@ -1,0 +1,27 @@
+# Publishes this copy's releases: every release written in docs/releases.md that GitHub doesn't have yet gets its tag,
+# a release page with its notes, and its own image (ghcr.io/jeisonbeast/tesflix:<x.y.z-jeison.n>).
+# Run it by hand: Actions → release → Run workflow. Releases already published are left as they are.
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Publish what the notes have and GitHub doesn't
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/publish-releases.mjs --publish | tee -a "$GITHUB_STEP_SUMMARY"

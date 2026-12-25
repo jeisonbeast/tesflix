@@ -13,6 +13,10 @@ ghcr.io/jeisonbeast/tesflix:1.5.0-jeison.5
 
 `ghcr.io/jeisonbeast/tesflix:latest` is always the newest build of `main`.
 
+To publish a release: write it at the top of the list below, raise `RELEASE` in `lib/admin.js` to its number, push,
+then run **Actions → release → Run workflow** on GitHub. It makes the tag, the release page and the image for every
+release here that GitHub doesn't have yet (`node tools/publish-releases.mjs` shows what it would do).
+
 ## Release 5 · v1.5.0-jeison.5
 
 Built on TesFlix 1.5.0.
