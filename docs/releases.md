@@ -1,14 +1,14 @@
 # Releases of this copy
 
 This copy is [jeisonbeast/tesflix](https://github.com/jeisonbeast/tesflix), built on [TesFlix/tesflix](https://github.com/TesFlix/tesflix).
-Each release is named for the TesFlix version it is built on, then its own number: `v1.5.0-jeison.5` is this copy's
-release 5, built on TesFlix 1.5.0. The number only goes up. Settings → About and the foot of the admin page say which
+Each release is named for the TesFlix version it is built on, then its own number: `v1.5.2-jeison.6` is this copy's
+release 6, built on TesFlix 1.5.2. The number only goes up. Settings → About and the foot of the admin page say which
 release is running.
 
 Every release has an image of its own, so a server can stay on one or go back to it:
 
 ```
-ghcr.io/jeisonbeast/tesflix:1.5.0-jeison.5
+ghcr.io/jeisonbeast/tesflix:1.5.2-jeison.6
 ```
 
 `ghcr.io/jeisonbeast/tesflix:latest` is always the newest build of `main`.
@@ -16,6 +16,22 @@ ghcr.io/jeisonbeast/tesflix:1.5.0-jeison.5
 To publish a release: write it at the top of the list below, raise `RELEASE` in `lib/admin.js` to its number, push,
 then run **Actions → release → Run workflow** on GitHub. It makes the tag, the release page and the image for every
 release here that GitHub doesn't have yet (`node tools/publish-releases.mjs` shows what it would do).
+
+## Release 6 · v1.5.2-jeison.6
+
+Built on TesFlix 1.5.2.
+
+New
+- Everything in TesFlix 1.5.1 and 1.5.2 (16 changes from the original), with all of this copy's features kept.
+- Player: Auto quality goes up without stopping the video, and three minutes are loaded ahead.
+- Streaming services: the player closes when a title ends, and live games play as live.
+- Games: the menu is a bar along the bottom that works with a controller, and game quality can be set by hand.
+- Sessions in the admin page says why a video stopped.
+
+Fixed (from TesFlix)
+- Live titles recover after a reconnect.
+- A still scene no longer pauses a recorded service.
+- Fewer stalls on a weak connection.
 
 ## Release 5 · v1.5.0-jeison.5
 

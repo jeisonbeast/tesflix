@@ -20,7 +20,7 @@ export function releasesIn(text) {
     const m = head.match(/^Release (\d+) · (v\d+\.\d+\.\d+-jeison\.(\d+))$/);
     if (!m || m[1] !== m[3]) throw new Error(`docs/releases.md: “${head}” isn’t “Release <n> · v<x.y.z>-jeison.<n>”`);
     const body = sec.slice(nl + 1).trim()
-      .replace(/^(New|Changed|Fixed)$/gm, '### $1')
+      .replace(/^(New|Changed|Fixed)( \([^)]*\))?$/gm, '### $1$2')
       .replace(/\n {2}(?=\S)/g, ' '); // (a line carried over in the file is one line on GitHub)
     return { n: Number(m[1]), tag: m[2], title: head, body: `${body}\n\n### Image\n\`\`\`\n${image}:${m[2].slice(1)}\n\`\`\`` };
   }).sort((a, b) => a.n - b.n);
