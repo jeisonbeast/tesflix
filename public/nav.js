@@ -5,8 +5,9 @@
 // and Y the search. Over a video: the right stick is the volume and moves through it, LB and RB the one before and after.
 // Usage: initNav({ mode, back, player, page, pad }).
 //   mode()    'page' (move between things), 'player' (keys drive the video) or 'off'
-//             (a game is on screen: the controller and keys belong to it)
+//             (a game is on screen: the controller and keys belong to it); 'menu': its menu is up, and has them
 //   back()    go back a page
+//   menuBack() the game menu's B
 //   player    { toggle(), skip(seconds), close(), step(d), volume(points), scrub(part), scrubbed() }
 //   page      { tab(d), sub(d), menu(card), search(), step(d), gaming() } (step: the song before or after, over the full
 //             music player; gaming: a game is going on in the small window: it has the controller, and the page none of it)
@@ -24,7 +25,7 @@ const visible = (el) => {
 // What can take the focus right now: only the top layer (a sheet, a menu, the player's
 // controls), otherwise the page with its top bar and dock.
 function layer() {
-  for (const sel of ['.pin-sheet', '.f-sheet', '#sheet:not([hidden])', '#p-menu:not([hidden])', '#np:not([hidden])', '#p-moresheet:not([hidden])', '#player:not([hidden])']) {
+  for (const sel of ['.pin-sheet', '#game.menu-open #game-menu', '.f-sheet', '#sheet:not([hidden])', '#p-menu:not([hidden])', '#np:not([hidden])', '#p-moresheet:not([hidden])', '#player:not([hidden])']) {
     const el = document.querySelector(sel);
     if (el) return el;
   }
@@ -113,11 +114,12 @@ function glideBy(x, y, dt) {
 
 const typing = (el) => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(el.type)));
 
-export function initNav({ mode, back, player, page, pad }) {
+export function initNav({ mode, back, menuBack, player, page, pad }) {
   let from = null; // (the card whose menu X opened: the ring goes back to it)
   const act = (what) => {
     const m = mode();
     if (m === 'off') return false;
+    if (m === 'menu' && what === 'back') return menuBack(), true;
     const at = document.activeElement;
     const onControl = at && at !== document.body && layer().contains(at);
     // More like this open over the video (its button still chosen): B puts it away first, as the keyboard's Escape does
@@ -174,6 +176,7 @@ export function initNav({ mode, back, player, page, pad }) {
     }
     if (typing(at)) return;
     if (e.key === ' ' && mode() === 'player' && (!at || at === document.body)) { if (act('ok')) e.preventDefault(); return; }
+    if (e.key === 'Escape' && mode() === 'menu') { act('back'); e.preventDefault(); return; }
     if (e.key === 'Backspace') { if (act('back')) e.preventDefault(); return; }
     if (e.key === 'Escape' && mode() === 'player' && !document.querySelector('.pin-sheet, #sheet:not([hidden]), #p-menu:not([hidden]), #p-moresheet:not([hidden])')) { if (act('back')) e.preventDefault(); }
   });
@@ -191,6 +194,7 @@ export function initNav({ mode, back, player, page, pad }) {
   const extra = (i) => {
     const m = mode(), sheet = layer() !== document.body, np = !!document.querySelector('#np:not([hidden])');
     document.body.classList.add('pad-on'); // (their letters show by what they turn: style.css)
+    if (m === 'menu') return;
     if (m === 'player') { if ((i === 4 || i === 5) && layer().id === 'player') player.step(i === 4 ? -1 : 1); return; }
     if ((i === 4 || i === 5) && np) return page.step(i === 4 ? -1 : 1);
     if (sheet) return; // (a sheet, a menu or the PIN pad is up: what is under it stays)

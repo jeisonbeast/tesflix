@@ -3,7 +3,7 @@
 import { $, esc, enc, anyPhone, onAnyPhoneChange, onPhone, onPhoneChange } from './util.js';
 import { markOf, markSays } from './mark.js';
 import { cardMeta, clearCard, keepMedia, keepPlaying, keepPosition, mediaButtons, skipTally } from './util.js';
-import { LEVEL_SAY, followerRows, goTo, levelSaid, levelSeg, ringedInitial, routeNow, rowLevel, rowSay } from './util.js';
+import { LEVEL_SAY, followerRows, goTo, levelSaid, levelSeg, ringedInitial, routeNow, rowLevel, rowSay, topStep } from './util.js';
 import { Player, setBoost, setCut, setMasterVolume, unlockAudio, supported, engineName, soundLines, pageSpeed, hevcDepth } from './player.js';
 import { LIFT_TOP, keepLift, liftAt, liftFor, liftHeard, liftLevel, liftOf, liftSource } from './lift.js';
 import { MultiPlayer } from './multiplayer.js';
@@ -55,7 +55,10 @@ const srcTop = (h) => (!h ? 1080 : h >= 2000 ? 2160 : h >= 1300 ? 1440 : 1080);
 // that height and those below it.
 const ladder = () => {
   const top = current && current.top;
-  if (top) return [top, ...LEVELS.filter(l => l < top)];
+  if (top) { // (540p is only ever a top: once the top has risen past it, it stays listed while it is what plays)
+    const a = [top, ...LEVELS.filter(l => l < top)];
+    return current.level < top && !a.includes(current.level) ? [...a, current.level].sort((x, y) => y - x) : a;
+  }
   const most = Math.min(screenTop(), decodesTop, srcTop(current && current.srcHeight));
   return LEVELS.filter(l => l <= most);
 };
@@ -286,6 +289,24 @@ function showAd(ad) {
   el.classList.add('nf-ad');
 }
 /** What Netflix says of its film ({t, dur, playing, title}), every couple of seconds: the player's clock and title are kept to it. */
+// A service often begins a title below its best and sharpens over the first minute, after its top was read: the top follows.
+// Auto measures the connection again before it goes up (maybeRaise); a chosen quality the top had cut short is taken up.
+let topSaw = 0; // (the last look's: two in a row must agree)
+function raiseTop(s) {
+  const c = current;
+  if (!c || !c.top || !c.topSeen || s.ad || !player || player.state !== 'playing') { topSaw = 0; return; }
+  const to = topStep(s.w, s.h), again = to === topSaw;
+  topSaw = to;
+  if (!again || to <= c.top) return;
+  c.top = to;
+  if (c.quality === 'auto') { if (!c.upHold) c.upAt = Date.now(); } // (lowered for stalls: its own wait holds)
+  else if (c.wanted > c.level) {
+    c.level = Math.min(c.wanted, to); c.quality = String(c.level); c.stalls = [];
+    mark('l', c.level);
+    player.reload();
+  }
+  renderLabels();
+}
 export function netflixSync(s) {
   if (s && s.has) {
     const now = performance.now(), n = s.shown ? s.shown.n : null;
@@ -294,6 +315,7 @@ export function netflixSync(s) {
     nfLine = `${String((current && current.sk) || 'netflix').padEnd(8)} ${s.w}×${s.h}${fps != null ? `, ${fps.toFixed(1)} a second` : ''}${s.shown ? `, ${s.shown.d} dropped` : ''}${s.own || (current && current.sk) !== 'netflix' ? '' : ' (its player not found)'}`
       + (s.rec ? `\nrecorded ${s.rec.h || ''}p by ${s.rec.by || ''}, ${s.rec.fps.toFixed(1)} a second, ${s.rec.drop} dropped, ${s.rec.dup} repeated` : '');
   }
+  if (ofNetflix() && s && s.has) raiseTop(s);
   if (!ofNetflix() || !player || !s || !s.has || player.rebasing || !player.wantPlay || player.state !== 'playing') { nfWas = null; nfOff = 0; return; }
   // (The next episode, or a name that came late. Netflix's page calls itself just "Netflix" whenever its player's controls are away: that never replaces a real name.)
   if (s.title && (s.show || (s.title !== 'Netflix' && !current.nfShow)) && $('p-title').textContent !== 'Couldn’t load this') {
@@ -309,13 +331,13 @@ export function netflixSync(s) {
   if (!(s.dur > 0) || !s.playing || !moving) { nfOff = 0; return; } // (an advert: Netflix's own clock waits, and so does this)
   const longer = Math.abs((player.duration || 0) - s.dur) > 2;
   // (Netflix's own player says exactly where it is. The others' are read off their page, a little behind: only a clear, lasting difference is followed, not every look's.)
-  const web = current.sk !== 'netflix';
+  const web = current.sk !== 'netflix', at = s.t - player.held; // (what is held here has left their player and isn't seen yet)
   if (web) { // (the middle of the last three looks, once they agree, so one slow answer moves nothing)
-    webDiffs = [...webDiffs, s.t - player.currentTime].slice(-3);
+    webDiffs = [...webDiffs, at - player.currentTime].slice(-3);
     const a = [...webDiffs].sort((x, y) => x - y);
     if (a.length === 3 && a[2] - a[0] < 1.5 && Math.abs(a[1] - webShift) > 0.75) webShift = a[1];
   }
-  nfOff = (web ? Math.abs((player.duration || 0) - s.dur) > 30 : longer) || Math.abs(s.t - (web ? pageTime() : player.currentTime)) > (web ? 20 : 8) ? nfOff + 1 : 0;
+  nfOff = (web ? Math.abs((player.duration || 0) - s.dur) > 30 : longer) || Math.abs(at - (web ? pageTime() : player.currentTime)) > (web ? 20 : 8) ? nfOff + 1 : 0;
   if (nfOff < (web ? 3 : 2)) return;
   nfOff = 0;
   player.duration = s.dur;
@@ -470,7 +492,8 @@ export async function openPlayer(sk, id, here = false, opened = false) {
   closeMenu();
   $('p-eps').hidden = true; $('p-eps').innerHTML = '';
   $('screen').hidden = false;
-  player = multi ? new MultiPlayer($('screen'), streamUrl) : new Player($('screen'), streamUrl, { liveSeek: sk === 'spotify' ? spotifySeek : inBrowser(sk) ? netflixSeek : null });
+  player = multi ? new MultiPlayer($('screen'), streamUrl) : new Player($('screen'), streamUrl, { wide: true, liveSeek: sk === 'spotify' ? spotifySeek : inBrowser(sk) ? netflixSeek : null,
+    movedOn: inBrowser(sk) ? async () => !!(await api(`${svcApi(sk)}/playing`)).over : null }); // (its recording ended: the title finished, or it was cut off and is asked for again)
   const me = player;
   $('player').classList.toggle('multi', multi); // (its tiles' controls only: style.css #player.multi)
   renderShorts((sk === 'youtube' || sk === 'xfile') && !multi && !small && inShorts(String(id), sk), sk);
@@ -520,7 +543,9 @@ export async function openPlayer(sk, id, here = false, opened = false) {
       return;
     }
     if (player !== me || !current || current.live) return;
-    if (!(await playNext(true)) && player === me && wantNextEp()) countNext(); // (the next episode, after a count of ten: countNext)
+    if (await playNext(true) || player !== me) return;
+    if (inBrowser(sk)) { leavePlayer(); return; } // (a service's title is over, and its page has nothing more of it to show)
+    if (wantNextEp()) countNext(); // (the next episode, after a count of ten: countNext)
   });
   player.addEventListener('stall', () => { if (player === me) mark('s'); });
   player.addEventListener('stall', onStall);
@@ -550,11 +575,11 @@ export async function openPlayer(sk, id, here = false, opened = false) {
     current.live = !!meta.live;
     current.relay = !!meta.relay; // (live as it plays, but a title, not a channel: no LIVE badge and no favorite star)
     current.onAir = !!meta.onAir; // (relayed, but on the air: a live channel or event of a service's own, with the LIVE badge and still no star)
-    current.top = Number(meta.top) || 0;
+    current.top = Number(meta.top) || 0; current.topSeen = !!meta.topSeen;
     current.srcHeight = Number(meta.srcHeight) || 0;
     if (current.quality !== 'auto' && current.level > ladder()[0]) current.level = ladder()[0]; // (a choice taller than this screen or title: its tallest)
     if (current.top) { // (nothing taller is asked for than it comes at; a saved choice above it is taken as its top)
-      if (current.quality !== 'auto' && Number(current.quality) > current.top) current.quality = String(current.top);
+      if (current.quality !== 'auto' && Number(current.quality) > current.top) { current.wanted = Number(current.quality); current.quality = String(current.top); }
       current.level = current.quality === 'auto' ? fit(current.level) : Number(current.quality);
     }
     current.fav = !!meta.fav;
@@ -1167,7 +1192,7 @@ async function maybeRaise() {
   const steps = autoLadder(), i = steps.indexOf(c.level), now = Date.now();
   if (i <= 0) return;
   if (!c.upAt) { c.upAt = now + UP_FIRST; return; }
-  if (now < c.upAt) return;
+  if (now < c.upAt || (p.eof && !(p.roomy && p.held > 30))) return; // (eof: all of it is here already, and little is left to see better)
   c.upAt = now + (c.upHold || UP_FIRST);
   net.at = 0; // (measured afresh: what is to spare beside the video playing now)
   const spare = await sampleSpeed();
@@ -1176,7 +1201,7 @@ async function maybeRaise() {
   if (!(spare >= (LEVEL_KBPS[up] - LEVEL_KBPS[c.level] + 200) * 1.5)) return;
   c.level = up; c.raisedAt = Date.now(); c.stalls = [];
   mark('l', up);
-  p.reload();
+  if (!p.carryOn() && !p.eof) p.reload(); // (what is held plays on while the better one is found: started over, a YouTube video stood still for 5 s at each step)
 }
 
 function onStall() {
@@ -1358,7 +1383,7 @@ function setBright(pct, save) {
 
 export function setQuality(q) {
   if (!current || !player || current.sk === 'multi') return; // (its sheet has one quality: asked again, the view would only start over)
-  current.quality = String(q);
+  current.quality = String(q); current.wanted = 0;
   current.level = current.quality === 'auto' ? fit(levelFor(net.kbps)) : Number(q);
   mark('l', current.level);
   current.stalls = [];
@@ -1798,7 +1823,7 @@ function reportHealth(done = true) {
   api('/api/health', { body: { kind: (sources().find(x => x.id === current.sk) || {}).kind || current.sk, live: !!current.live, size: s.size, screen: `${innerWidth}×${innerHeight} at ${Math.round(devicePixelRatio * 100) / 100}x`, mode: s.mode, codec: s.codec,
     drawn: s.drawn, dropped: s.dropped, stalls: s.stalls, reconnects: s.reconnects, secs, over: s.over, turns: s.turns, playMs: Math.round(s.playMs), fps: s.fps, step: s.step, unseen: s.unseen, // (what the screen could draw: player.js stats)
     gaps: s.gaps, gapMax: s.gapMax, leadMin: s.leadMin, long: s.long, longMax: s.longMax, hitch: s.hitch, speed: pageSpeed().ms, cores: pageSpeed().cores, // (how the sound kept up, and what class of device: player.js)
-    sid: current.sid, done, title: current.title || '', sub: current.about ?? current.subtitle ?? '', tl: current.tl, build: myBuild() } }).catch(() => {});
+    sid: current.sid, done, title: current.title || '', sub: current.about ?? current.subtitle ?? '', tl: current.tl, troubles: s.troubles, build: myBuild() } }).catch(() => {});
 }
 export function closePlayer(silent, nextSk = '') {
   if (shortsOn) renderShorts(false); // (a Short's own look goes with it: renderShorts)

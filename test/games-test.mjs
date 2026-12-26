@@ -43,8 +43,12 @@ ok(m.readInt16LE(6) === 1000 && m.readInt16LE(8) === 32767 && m.readInt16LE(10) 
 {
   const src = { height: 1080, fps: 60, kbps: 15000 };
   const rungs = rungsUnder(src);
-  ok(rungs.length === 5 && rungs.every(r => r.kbps <= 11250) && rungs[4].height === 360, 'five smaller pictures under 1080p60 at 15 Mb/s');
+  ok(rungs.length === 5 && rungs.every(r => r.kbps <= 11250) && rungs[4].height === 720, 'five smaller pictures under 1080p60 at 15 Mb/s');
   ok(rungsUnder({ height: 720, fps: 30, kbps: 4000 }).every(r => r.height <= 720 && r.fps <= 30 && r.kbps <= 3000), 'none larger, faster or heavier than its source');
+  for (const q of [[1080, 60, 15000], [1080, 30, 9000], [720, 60, 8000], [720, 30, 4000]]) {
+    const r = rungsUnder({ height: q[0], fps: q[1], kbps: q[2] });
+    ok(r.every(x => x.height >= 720 && x.fps >= 30) && r.at(-1).kbps === 1200 && r.every((x, i) => !i || x.kbps < r[i - 1].kbps), `${q[0]}p${q[1]}: steps down, never below 720p30: ${r.map(x => `${x.height}p${x.fps} ${x.kbps}`).join(', ')}`);
+  }
   ok(ratesUnder(12000)[0].kbps === 8400 && ratesUnder(2000).every(r => r.kbps >= 1200), 'the lower rates asked of Xbox');
   // A made-up connection: `link` kb/s; the picture arrives at its level's rate; checked every 100 ms.
   const levels = [src, ...rungs];
@@ -64,7 +68,7 @@ ok(m.readInt16LE(6) === 1000 && m.readInt16LE(8) === 32767 && m.readInt16LE(10) 
   };
   ok(run([[60, 40000]]).changes.length === 0, 'a good connection: nothing changes');
   const drop = run([[5, 40000], [10, 3000]]);
-  ok(drop.changes.length === 1 && drop.changes[0][0] < 6 && drop.changes[0][1] === 4, `15 Mb/s onto 3 Mb/s: within a second, straight to the picture that fits (540p at 1.8), and no further: ${JSON.stringify(drop.changes)}`);
+  ok(drop.changes.length === 1 && drop.changes[0][0] < 6 && drop.changes[0][1] === 4 && rungs[3].kbps === 2000, `15 Mb/s onto 3 Mb/s: within a second, straight to the picture that fits (720p30 at 2), and no further: ${JSON.stringify(drop.changes)}`);
   const back = run([[5, 40000], [10, 3000], [40, 40000]]);
   ok(back.level === 0 && back.changes.slice(1).every(([, to], i, a) => to === (i ? a[i - 1][1] : 4) - 1), `the connection back: one level at a time to the source's own: ${JSON.stringify(back.changes)}`);
   const stuck = run([[5, 40000], [120, 2500]]);

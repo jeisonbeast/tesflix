@@ -16,7 +16,7 @@ Your console is then on **Games** as **Xbox Remote Play**, with its state: Ready
 ## While playing
 
 - You see the console's own screen, from where it was left. Choose a game there with the controller.
-- **Menu:** hold **Create + Options** (View + Menu on an Xbox pad), or tap **•••**: Resume, Touch controller, Stats, Picture in picture, Xbox button, End.
+- **Menu:** hold **Create + Options** (View + Menu on an Xbox pad), or tap **•••**: the Xbox button, touch controller, stats, quality, picture in picture, and **Leave**.
 - **No gamepad:** the touch controller comes on by itself.
 - **Turning the console off:** hold the Xbox button and choose from the console's power options.
 - **Picture:** up to 1080p at 60 fps; Settings → Playback → Games sets it.

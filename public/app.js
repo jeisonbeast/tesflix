@@ -37,7 +37,7 @@ import { closePlayer, current, minimizePlayer, nudgeVolume, openPlayer, player, 
 import { multiCommand, showMulti } from './multiview.js';
 import { initPull, pullRefresh } from './pullrefresh.js';
 import { innerPage, samePage } from './wayback.js';
-import { closeGame, game, inPip, openGame, showGameLib, showGames, showPcAdd, showPsAdd, warmGameArt } from './games.js';
+import { closeGame, game, gameMenuBack, inPip, openGame, showGameLib, showGames, showPcAdd, showPsAdd, warmGameArt } from './games.js';
 // What the shared core asks of the other parts (it loads first, so it can't import them).
 Object.assign(hooks, { carId: () => carId, signedOut: showLogin, friendWaiting: showFriendWait, homeChanged: () => showHome(true), chooseEnded });
 
@@ -934,8 +934,9 @@ boot();
 // game the controller and keyboard belong to the game.
 let padAsked = false;
 initNav({
-  mode: () => (game && !inPip() ? 'off' : !$('player').hidden ? 'player' : 'page'),
+  mode: () => (document.querySelector('#game.menu-open') ? 'menu' : game && !inPip() ? 'off' : !$('player').hidden ? 'player' : 'page'),
   back: () => history.back(),
+  menuBack: () => gameMenuBack(),
   player: {
     // (A multi-view: the tile heard, as a phone's commands are; its ordinary transport is hidden and plays nothing.)
     toggle: () => (current && current.sk === 'multi' ? multiCommand({ type: 'toggle' }) : $('p-play').click()),
@@ -954,7 +955,7 @@ initNav({
   // The controller (Settings → Display → Controller, `pad`, this screen's own): 'pages' (not in a video, until someone says
   // so), 'all' or 'off'. A game always has it, and one on another screen of the same vehicle has it from this one.
   pad: {
-    may: (m) => !gameNear() && (prefs().pad === 'all' || (prefs().pad === 'pages' && m === 'page')),
+    may: (m) => m === 'menu' || !gameNear() && (prefs().pad === 'all' || (prefs().pad === 'pages' && m === 'page')),
     pressed: (m) => {
       if (m !== 'player' || padAsked || prefs().pad !== 'pages' || gameNear()) return;
       padAsked = true; // (once a visit; answered by a finger only: the controller can't reach it)

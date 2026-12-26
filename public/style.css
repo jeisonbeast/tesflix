@@ -1774,13 +1774,51 @@ body.flat .setup.has-games .ob-glow { display: block; }
 /* Every game's mute, beside the button in the corner: the menu's three dots, or the X of GeForce NOW's wait. Muted, it is lit. */
 .game-snd { position: absolute; top: 20px; right: 88px; z-index: 4; opacity: .55; }
 .game-snd.on, .gfn-wait .game-snd { opacity: 1; }
-.game-q { display: flex; gap: 4px; padding: 4px; border-radius: 30px; background: rgba(255,255,255,.10); }
-.game-q button { flex: 1 1 auto; min-height: 50px; padding: 0 6px; border: 0; border-radius: 26px; background: transparent; color: var(--fg-2); font: inherit; font-size: 16px; font-weight: 600; white-space: nowrap; }
-.game-q button.on { background: rgba(255,255,255,.9); color: var(--bg); }
 .game.menu-open .tpad { opacity: 0; pointer-events: none; }
-.game-menu { position: absolute; z-index: 5; width: min(460px, calc(100% - 32px)); padding: 18px; border-radius: 32px; display: flex; flex-direction: column; gap: 10px; }
-.game-menu .btn { width: 100%; }
-.game-menu p { margin: 6px 0 0; text-align: center; font-size: 15px; }
+/* The game menu: a bar over the foot of the game, and the panel Quality and Leave open over it */
+#game-menu[hidden], .gm-pop[hidden] { display: none; }
+#game-menu { position: absolute; inset: 0; z-index: 5; pointer-events: none; background: linear-gradient(transparent 54%, rgba(0,0,0,.82)); animation: gm-in .18s ease-out; }
+.gm-caps, .gm-pop { pointer-events: auto; background: var(--pane); border: 1px solid var(--line); }
+.gm-pop { background: #1C1C20; } /* (solid: the game's name and its messages are under it) */
+.game.menu-open .game-more { z-index: 6; opacity: .85; }
+@media (max-width: 860px), (max-height: 720px) { .game:has(.gm-pop:not([hidden])) :is(.game-more, .game-snd) { visibility: hidden; } } /* (it reaches up to them) */
+.gm-bar { position: absolute; left: 40px; right: 40px; bottom: calc(env(safe-area-inset-bottom, 0px) + 32px); display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+.gm-name { min-width: 0; } .gm-name h2 { margin: 0; font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-name span { display: block; font-size: 17px; line-height: 22px; color: #D1D1D6; }
+.gm-acts { flex: none; display: flex; gap: 12px; } .gm-caps { display: flex; gap: 4px; padding: 4px; border-radius: 30px; }
+.gm-caps .cap { color: var(--fg); } .gm-caps .cap .q-h { color: var(--fg-on); } .gm-caps .cap[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.gm-pop { position: absolute; right: 40px; bottom: calc(env(safe-area-inset-bottom, 0px) + 108px); width: 392px; max-height: calc(100% - 124px - env(safe-area-inset-bottom, 0px)); padding: 16px; border-radius: 28px; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 16px; touch-action: pan-y; animation: gm-in .18s ease-out; }
+.gm-pop > * { flex: none; } .gm-pop h2 { margin: 4px 0 0 16px; font-size: 22px; line-height: 28px; font-weight: 700; }
+.gm-list { border-radius: 24px; background: rgba(255,255,255,.07); overflow: hidden; }
+.gm-row { width: 100%; min-height: 60px; padding: 8px 16px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--fg); display: flex; align-items: center; gap: 12px; font: inherit; font-size: 17px; font-weight: 600; text-align: left; cursor: pointer; }
+.gm-row:last-child { border-bottom: 0; } .gm-row span { flex: 1; } .gm-row em { font-style: normal; font-weight: 400; font-size: 15px; color: var(--fg-on); } .gm-row.red { color: #FF6961; }
+.gm-row svg { flex: none; width: 22px; color: var(--blue); visibility: hidden; } .gm-row[aria-checked="true"] svg { visibility: visible; }
+.gm-row:focus-visible { outline-offset: -4px; border-radius: 24px; }
+.gm-cust { padding: 16px; display: grid; gap: 12px; } .gm-cust > * { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; font-size: 17px; font-weight: 600; white-space: nowrap; }
+.gm-cust .seg.sm button { min-width: 64px; min-height: 48px; padding: 0 10px; }
+@keyframes gm-in { from { opacity: 0; } }
+@media (max-width: 1100px) { .gm-bar { flex-direction: column; align-items: stretch; gap: 16px; } .gm-acts { justify-content: space-between; } }
+@media (max-width: 860px) {
+  .gm-bar { left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); } .gm-name h2 { font-size: 28px; line-height: 34px; }
+  .gm-acts { gap: 8px; } .gm-caps:first-child { flex: 1; } .gm-caps { gap: 0; }
+  .gm-caps .cap { flex: 1 1 auto; min-width: 48px; height: 60px; padding: 0 2px; flex-direction: column; gap: 2px; font-size: 13px; line-height: 16px; border-radius: 26px; } .gm-caps .cap .q-h { display: none; }
+  .gm-pop { right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 100px); width: min(392px, calc(100% - 32px)); max-height: calc(100% - 116px - env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 370px) { .gm-caps .cap { min-width: 40px; } .gm-caps .cap > span { display: none; } .gm-pop { padding: 12px; } .gm-cust { padding: 12px; } .gm-cust > * { font-size: 15px; line-height: 20px; white-space: normal; } .gm-cust .seg.sm button { min-width: 54px; padding: 0 6px; } }
+@media (prefers-reduced-motion: reduce) { #game-menu, .gm-pop { animation: none; } }
+/* …and in Settings → Playback, under Game quality */
+.gq-open { width: 100%; font: inherit; color: inherit; background: none; border-width: 0; text-align: left; cursor: pointer; }
+.gq-open .chev { transition: transform .2s ease; } .gq-open[aria-expanded="true"] .chev { transform: rotate(90deg); }
+#gq-adv { border-top: 1px solid var(--line); }
+.set-row.gq-say { min-height: 0; padding-bottom: 2px; border-bottom: 0; }
+.set-row.gq-say .hint, .set-row.gq-fit .hint { white-space: normal; }
+.set-row.gq-fit { flex-wrap: nowrap; }
+#gq-adv .seg.sm button { min-width: 84px; min-height: 48px; }
+@media (max-width: 480px) {
+  #gq [data-gq-seg] button { flex: 1 1 auto; padding: 0 2px; font-size: 13px; white-space: nowrap; }
+  #gq-adv .seg.sm button { min-width: 58px; padding: 0 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .gq-open .chev { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .game-msg .spin { animation: none; } }
 
 /* PS5 card: PlayStation blue, the face-button shapes, a Play pill */
@@ -1908,14 +1946,6 @@ body.flat .setup.has-games .ob-glow { display: block; }
 .tpad.tp-idle .pm-stick.on:not(.press) { opacity: .6; }
 @media (prefers-reduced-motion: reduce) { .tpad, .tpad svg * { transition: none !important; } }
 
-/* Game menu switch */
-.game-sw { display: flex; justify-content: space-between; align-items: center; }
-/* (a backdrop elsewhere is also called .sw and is tilted: none of that here) */
-.game-sw .sw { inset: auto; display: block; transform: none; opacity: 1; width: 50px; height: 30px; border-radius: 15px; background: rgba(255,255,255,.25); position: relative; flex: 0 0 50px; transition: background-color .2s; }
-.game-sw .sw i { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .2s cubic-bezier(.2,.8,.2,1); }
-.game-sw .sw.on { background: var(--ok); }
-.game-sw .sw.on i { transform: translateX(20px); }
-
 /* Pull down to shrink: a handle that follows the finger */
 .game-pull { position: absolute; top: 14px; left: 50%; margin-left: -60px; width: 120px; height: 34px; display: grid; place-items: center; z-index: 3; pointer-events: none; opacity: .35; transition: opacity .2s; }
 .game-pull span { width: 54px; height: 6px; border-radius: 3px; background: #fff; transition: width .2s; }
@@ -1925,7 +1955,7 @@ body.flat .setup.has-games .ob-glow { display: block; }
 /* Picture in picture: the game in a corner while you browse */
 .game-pip-x { display: none; }
 .game.pip { inset: auto 24px 112px auto; width: min(420px, 46vw); height: auto; aspect-ratio: 16 / 9; border-radius: 18px; overflow: hidden; z-index: 70; box-shadow: 0 20px 60px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.14); cursor: pointer; transition: box-shadow .2s; }
-.game.pip .tpad, .game.pip .game-snd, .game.pip .game-more, .game.pip .game-menu, .game.pip .game-pull, .game.pip .game-stats { display: none; }
+.game.pip .tpad, .game.pip .game-snd, .game.pip .game-more, .game.pip #game-menu, .game.pip .game-pull, .game.pip .game-stats { display: none; }
 .game-stats { left: 24px; top: 24px; z-index: 3; color: #fff; }
 .game.pip .game-msg { font-size: 14px; gap: 8px; }
 .game.pip .game-pip-x { display: grid; place-items: center; position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; z-index: 2; }

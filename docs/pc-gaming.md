@@ -26,9 +26,9 @@ Your Steam and Epic games then show in the vehicle. Tap one to play.
 | **Touch mouse** (touch controller off) | Tap to click, hold or two-finger tap for a right click, drag to drag, two fingers moved together to scroll. Pull down from the top edge to shrink the game into a corner. |
 | **Typing** | A phone paired as a remote shows a keyboard during a PC game. A keyboard the vehicle's browser receives works too. |
 | **Controller** | Appears on the PC as an Xbox controller: Cross is A, Circle B, Square X, Triangle Y, Options is Menu, Create is View, PS opens Steam or the Game Bar. |
-| **Menu** | Hold **Create + Options**, or tap **•••**: Resume, touch controller, stats, picture in picture, **Quit <game>**, **End**. |
-| **End** | Leaves the game running on the PC; tap it again to carry on. |
-| **Quit <game>** | Closes it on the PC. Starting a different game also closes the running one. |
+| **Menu** | Hold **Create + Options**, or tap **•••**: touch controller, stats, quality, picture in picture and **Leave**. Tap the game, or press Circle, to go back to it. |
+| **Leave → Stop streaming** | Leaves the game running on the PC; tap it again to carry on. |
+| **Leave → Quit game** | Closes it on the PC. Starting a different game also closes the running one. |
 | Closing the game on the PC | Ends the stream. |
 | Picture | Up to 1080p at 60 fps; Settings → Playback → Games sets it. HEVC when the vehicle and PC both support it, otherwise H.264. |
 

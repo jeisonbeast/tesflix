@@ -344,7 +344,7 @@ export function playGame(canvas, opts) {
   ws.onerror = () => {};
 
   // ---- controller ----
-  let lastSent = '', lastAt = 0, comboSince = 0, menuOpen = false;
+  let lastSent = '', lastAt = 0, comboSince = 0, menuOpen = false, letGo = false;
   const pad = new DataView(new ArrayBuffer(17));
   pad.setUint8(0, 1);
   const allPads = () => navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
@@ -353,17 +353,23 @@ export function playGame(canvas, opts) {
   const axis = (v) => Math.max(-32767, Math.min(32767, Math.round((v || 0) * 32767)));
   // The on-screen touch controller (see setTouch), combined with a paired one.
   const touch = { buttons: 0, l2: 0, r2: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
+  // The menu takes the controller: what was held is let go in the game, or it would go on (walking, accelerating) behind the menu.
+  function toMenu() {
+    menuOpen = true;
+    if (ws.readyState === 1) { const none = new Uint8Array(17); none[0] = 1; ws.send(none.buffer); }
+  }
   function readPad() {
     const gp = activePad();
     const b = (i) => !!(gp && gp.buttons[i] && gp.buttons[i].pressed);
     // Hold Create + Options: TesFlix's menu (not sent to the console).
     if (b(8) && b(9)) {
       if (!comboSince) comboSince = performance.now();
-      else if (!menuOpen && performance.now() - comboSince > HOLD_MENU_MS) { menuOpen = true; opts.onMenu && opts.onMenu(); }
+      else if (!menuOpen && performance.now() - comboSince > HOLD_MENU_MS) { toMenu(); opts.onMenu && opts.onMenu(); }
       return;
     }
     comboSince = 0;
     if (menuOpen) return; // the menu has the controller
+    if (letGo) { if (gp && gp.buttons.some(x => x && x.pressed)) return; letGo = false; } // (the press that closed it isn't one in the game)
     let buttons = touch.buttons;
     for (const [i, bit] of MAP) if (b(i)) buttons |= bit;
     const val = (i) => (gp && gp.buttons[i] && gp.buttons[i].value) || 0;
@@ -414,7 +420,8 @@ export function playGame(canvas, opts) {
     setQuiet(on) { quiet = !!on; if (vol) vol.gain.setTargetAtTime(quiet ? 0 : 1, audio.currentTime, 0.015); },
     /** Xbox: the data limit chosen during the game, {kbps, auto} (lib/games/xbox.js). */
     rate(r) { if (ws.readyState === 1) ws.send(JSON.stringify({ cmd: 'rate', ...r })); },
-    menuClosed() { menuOpen = false; comboSince = 0; lastSent = ''; },
+    menuOpened() { toMenu(); },
+    menuClosed() { menuOpen = false; letGo = true; comboSince = 0; lastSent = ''; },
     /** The touch controller's state: {buttons, l2, r2, lx, ly, rx, ry} (sticks -1…1). */
     setTouch(t) { Object.assign(touch, t); readPad(); },
     send(cmd) { if (ws.readyState === 1) ws.send(JSON.stringify({ cmd })); },

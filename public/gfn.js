@@ -4,7 +4,7 @@
 import { $, autoGameLevel, esc, goTo, routeNow } from './util.js';
 import { HELD, backdrop, chrome, codeTiles, pageBefore } from './app.js';
 import { nameCard, endCard, onQuiet, quietNow, setQuiet, soundBtn } from './gamesound.js';
-import { GAME_QUALITY, allSections, api, pref, reloadSession, toast, view } from './core.js';
+import { GAME_QUALITY, allSections, api, gameAsk, gameLevel, pref, reloadSession, toast, view } from './core.js';
 import { PAD_SVG, glAccount, glRows, openGame } from './games.js';
 import { setupPage, waitLine } from './setup.js';
 import { attach } from './netflix-view.js';
@@ -94,8 +94,7 @@ export async function showGfnPlay(id, name) {
   else if (!game.id) return leave();
   else { pref.set('gfnWaiting', game); pref.set('lastGfnGame', game.id); pref.set('lastGfnGameAt', Date.now()); }
   // The picture's size is asked for with the rig, so it is chosen now: the Settings choice, or Auto's present step.
-  const forced = pref.get('gameQuality', 'auto');
-  const quality = GAME_QUALITY[forced] || GAME_QUALITY[autoGameLevel(pref.get('gameAuto', null))] || GAME_QUALITY.high;
+  const quality = gameLevel() === 'auto' ? GAME_QUALITY[autoGameLevel(pref.get('gameAuto', null))] || GAME_QUALITY.high : gameAsk();
   clearTimeout(timer);
   if (!$('game')) setQuiet(false); // (another game goes on in the small window: its sound is left as it is)
   setupPage(`<div class="gfn-q"><div class="gfn-ad" id="gfn-ad" hidden><canvas id="gfn-pic" width="1280" height="720" aria-label="Advertisement"></canvas>${soundBtn()}</div>

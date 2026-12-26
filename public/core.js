@@ -162,9 +162,38 @@ export function undoable(text, commit, after) {
 addEventListener('pagehide', () => { for (const go of [...pendingUndo]) go(); });
 addEventListener('hashchange', () => { for (const go of [...pendingUndo]) go(); });
 
-// Game streams: picture size, frames a second and data rate (Settings → Playback → Games).
+// Game streams: picture size, frames a second and data rate (Settings → Playback → Game quality).
 // (Auto picks between these: autoGameLevel in util.js.)
 export const GAME_QUALITY = { high: { height: 1080, fps: 60, kbps: 15000 }, balanced: { height: 720, fps: 60, kbps: 8000 }, data: { height: 720, fps: 30, kbps: 4000 } };
+// Custom (its Advanced options): a size, frames a second (Xbox always sends 60), and whether it follows the connection (`fit`;
+// GeForce NOW always does, by itself). Its data rate comes from the other two.
+const GAME_SAY = { auto: 'Follows your connection speed, down to 720p at 30.', high: '1080p at 60, about 15 Mb/s.', balanced: '720p at 60, about 8 Mb/s.', data: '720p at 30, about 4 Mb/s.' };
+const customKbps = (c) => (c.height === 1080 ? (c.fps === 60 ? 15000 : 9000) : c.fps === 60 ? 8000 : 4000);
+const customOf = (c) => ({ height: c && c.height === 720 ? 720 : 1080, fps: c && c.fps === 30 ? 30 : 60, fit: !c || c.fit !== false });
+export const isXbox = (kind) => kind === 'xbox' || kind === 'xhome';
+/** The choice in force: 'auto', 'high', 'balanced', 'data' or 'custom'. */
+export const gameLevel = () => { const l = pref.get('gameQuality', 'auto'); return l === 'custom' || GAME_QUALITY[l] ? l : 'auto'; };
+/** What Advanced options show: Custom's own, or the same as the choice in force. */
+export const gameOptions = () => {
+  const l = gameLevel(), q = GAME_QUALITY[l] || GAME_QUALITY.high;
+  return l === 'custom' ? customOf(pref.get('gameCustom', null)) : { height: q.height, fps: q.fps, fit: l === 'auto' };
+};
+/** Custom as it was last left (never chosen yet: as the choice in force). */
+export const lastCustom = () => { const c = pref.get('gameCustom', null); return c ? customOf(c) : gameOptions(); };
+export const setCustom = (c) => { pref.set('gameCustom', customOf(c)); pref.set('gameQuality', 'custom'); };
+/** The picture to ask for: {height, fps, kbps, auto}. (auto: it follows the connection) */
+export const gameAsk = () => {
+  const l = gameLevel(), c = gameOptions();
+  if (l === 'custom') return { height: c.height, fps: c.fps, kbps: customKbps(c), auto: c.fit };
+  return { ...(GAME_QUALITY[l] || GAME_QUALITY.high), auto: l === 'auto' };
+};
+export const gameSay = () => {
+  const l = gameLevel(), c = gameOptions();
+  if (l !== 'custom') return GAME_SAY[l];
+  return `${c.height}p at ${c.fps}, ${c.fit ? 'up to' : 'about'} ${customKbps(c) / 1000} Mb/s.`;
+};
+export const FIT_SAY = (c, kind = 'pc') => (isXbox(kind) || (c.height === 720 && c.fps === 30) ? 'Lowers the bitrate on a weak connection.' : 'Lowers the bitrate on a weak connection, then the picture, down to 720p at 30.');
+export const ADVANCED_SAY = 'Changes the picture sent to TesFlix, not the game’s own settings.';
 
 // Scripted scrolling glides unless the browser asks for less motion.
 export const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');

@@ -544,6 +544,7 @@ function open() {
     if (e.detail.state === 'error' || e.detail.state === 'ended') retryTimer = setTimeout(() => { if (fp === me) open(); }, 1500);
     if (e.detail.state === 'playing') showControls(); else if (e.detail.state === 'paused') showControls(true);
   });
+  me.addEventListener('stall', () => { if (fp === me) api('/api/car/follow', { body: { car: carId, dry: true } }).catch(() => {}); }); // (the main screen sees to it that there is more in hand: player.js holdBack)
   me.open(at.t);
   if (!mv) loadSubs();
 }

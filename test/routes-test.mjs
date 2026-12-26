@@ -225,8 +225,8 @@ ok((await req('POST', '/api/tips/seen', { tip: 'other', names: [] })).status ===
     'GET /api/scores', 'GET /api/scores/settings', 'POST /api/scores/settings', 'GET /api/scores/teams', 'GET /api/scores/img', 'GET /api/scores/sample', // (Scores: their own settings and strip)
     ...svc('/api/yt', ['status', 'signin', 'music-rate/:id', 'live', 'live/:cat', 'feed/:kind', 'channel/:id', 'next/:id', 'related/:id', 'autoplay'], ['signin', 'signout', 'enable', 'warm', 'music', 'music-rate', 'rate', 'music-warm', 'autoplay']),
     ...svc('/api/ytv', ['status', 'signin', 'guide', 'home', 'play', 'category', 'library'], ['signin', 'signout', 'open', 'leave']),
-    ...svc('/api/prime', ['signin', 'status', 'home', 'more', 'row', 'guide', 'search', 'subs'], ['signin', 'signout', 'open', 'seek', 'control', 'subs']),
-    ...svc('/api/appletv', ['status', 'check', 'home', 'row', 'room', 'search', 'subs'], ['signin', 'pair', 'signout', 'open', 'leave', 'seek', 'control', 'subs']),
+    ...svc('/api/prime', ['signin', 'status', 'playing', 'home', 'more', 'row', 'guide', 'search', 'subs'], ['signin', 'signout', 'open', 'seek', 'control', 'subs']),
+    ...svc('/api/appletv', ['status', 'check', 'playing', 'home', 'row', 'room', 'search', 'subs'], ['signin', 'pair', 'signout', 'open', 'leave', 'seek', 'control', 'subs']),
     ...svc('/api/netflix', ['status', 'playing', 'home', 'more', 'search', 'title/:id', 'subs'], ['pair', 'control', 'profile', 'open', 'seek', 'subs', 'leave', 'close', 'signout']),
     ...svc('/api/web/:svc', ['status', 'playing', 'home', 'search', 'more', 'subs', 'profiles/pic/:n'], ['to-signin', 'pair', 'control', 'open', 'act', 'seek', 'subs', 'leave', 'close', 'signout', 'profiles', 'profiles/pick', 'profiles/pin', 'profiles/cancel']), // (profiles: their own sheet, public/svcwho.js)
     ...svc('/api/spotify', ['ready', 'liked/:id'], ['pair', 'liked', 'speed', 'seek', 'picture', 'release', 'signout']),

@@ -28,7 +28,7 @@ Then **Games → PS Remote Play → Play**. A resting console wakes by itself.
 
 ## While playing
 
-- **Menu:** hold **Create + Options**, or tap **•••**: Resume, touch controller, stats, picture in picture, the PS button, Put to rest, End.
+- **Menu:** hold **Create + Options**, or tap **•••**: the PS button, touch controller, stats, quality, picture in picture, and **Leave** (Stop streaming, Rest mode).
 - **Picture:** up to 1080p at 60 fps; Settings → Playback → Games sets it. HEVC when the vehicle supports it, otherwise H.264.
 
 ## If something goes wrong

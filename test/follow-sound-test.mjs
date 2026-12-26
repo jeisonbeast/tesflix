@@ -2,7 +2,8 @@
 // from the front, what is done at each size of difference, the volume slider's off and on (and the main screen's, with its
 // boost: public/lift.js), and the audio clock's place staying whole through a new speed and a move.
 // Usage: node test/follow-sound-test.mjs   (part of npm test)
-import { followTrim, followHow, followVolume, followPlace, followSongKey, streamSecond, soundHeard, recordedFrom, filmShift, Player, TRIM_MAX, FOLLOW_VOL_MIN, _FollowClock, soundCapable, aacPlayable, copySound, BOOST_MAX as PLAYER_BOOST_MAX } from '../public/player.js';
+import { followTrim, followHow, followVolume, followPlace, followSongKey, streamSecond, soundHeard, recordedFrom, startNeed, pictureDry, dryWhy, filmShift, Player, TRIM_MAX, FOLLOW_VOL_MIN, _FollowClock, soundCapable, aacPlayable, copySound, BOOST_MAX as PLAYER_BOOST_MAX } from '../public/player.js';
+import { topStep } from '../public/util.js';
 import { BOOST_MAX, LIFT_SNAP, LIFT_TOP, LIFTS_KEPT, boostIn, gainOf, keepLift, liftAt, liftFor, liftHeard, liftLevel, liftOf, liftSource } from '../public/lift.js';
 
 let failed = 0;
@@ -173,10 +174,18 @@ ok(followSongKey(null) === '' && followSongKey({ view: 'browse' }) === '', 'noth
 // ---- A film recorded on the server, asked for again after its service went on by itself (2026-12-14) ----
 {
   const rec = { realtime: true, liveSeek: () => 0, live: false };
+  const film = { realtime: true, hasVideo: true };
+  ok(startNeed(film) === 0.8 && startNeed({ ...film, rt: 1.2 }) === 1.2 && startNeed({ ...film, quick: true }) === 0.3, 'a video recorded as it plays starts on 0.8 s, less after a move');
+  ok(startNeed({ ...film, dryAgo: 0 }) === 4 && startNeed({ ...film, quick: true, dryAgo: 60e3 }) === 4 && startNeed({ ...film, dryAgo: 6 * 60e3 }) === 0.8, '…on 4 s once it has run dry, for five minutes');
+  { const why = (o) => dryWhy({ held: 16, quiet: 100, videoDry: true, audioDry: true, ...o }).join();
+    ok(why({ held: 2000 }) === 'page,2' && why({ quiet: 3000 }) === 'quiet,3' && why({ audioDry: false }) === 'picture,0' && why({ videoDry: false }) === 'sound,0' && why({}) === 'slow,0', 'why it ran dry is told apart'); }
+  ok(!pictureDry({ realtime: true, behind: 0.5 }) && pictureDry({ realtime: true, behind: 1.2 }) && pictureDry({ realtime: false, behind: 0 }), 'a still scene of a recording (two pictures a second) is not a picture run dry');
+  ok(startNeed({ realtime: true, dryAgo: 0, rt: 0.8 }) === 0.8 && startNeed({ afterStall: true }) === 4 && startNeed({}) === 1.2, 'a song and a file are as they were');
+  ok(topStep(960, 540) === 540 && topStep(1280, 534) === 720 && topStep(1920, 804) === 1080 && topStep(416, 224) === 480 && topStep(0, 0) === 0, 'a service’s picture as a quality step, a wide film by its width');
   ok(recordedFrom(1428, '0.27', rec) === 0.27, 'a recording of a service’s player asked for at 1428 s that starts at 0.27 s (its next episode): its place is the stream’s');
   ok(recordedFrom(100, '101.5', rec) === 100 && recordedFrom(100, null, rec) === 100 && recordedFrom(100, '', rec) === 100 && recordedFrom(100, 'x', rec) === 100, '…within 2 s, or with no start said: where it was asked');
-  ok(recordedFrom(1428, '0', { ...rec, live: true }) === 1428 && recordedFrom(1428, '0', { ...rec, realtime: false }) === 1428 && recordedFrom(1428, '0', { realtime: true, live: false }) === 1428,
-    '…never for a live channel, a stream that isn’t a recording, or a follower (no liveSeek: it keeps the stream’s own clock)');
+  ok(recordedFrom(1428, '0', { ...rec, live: true }) === 0 && recordedFrom(160, '0', { realtime: true, live: true }) === 0 && recordedFrom(160, null, { realtime: true, live: true }) === 160 && recordedFrom(1428, '0', { live: true }) === 1428 && recordedFrom(160, '0', { realtime: true, live: true, followFn: () => null }) === 160 && recordedFrom(1428, '0', { ...rec, realtime: false }) === 1428 && recordedFrom(1428, '0', { realtime: true, live: false }) === 1428,
+    '…a live recording connected again counts from its own beginning; never a live channel, a stream that isn’t a recording, or a follower (no liveSeek: it keeps the stream’s own clock)');
   ok(filmShift({ sync: { t: 120, shift: 1247.08 } }) === 1247.08 && filmShift({ sync: { t: 1 } }) === 0 && filmShift(null) === 0 && filmShift({ sync: { shift: 'x' } }) === 0,
     'watch along: the film’s time is the stream’s plus the main screen’s shift once its film was moved on the server (none: as it is)');
   // A follower whose stream ended (the main screen opened a new stream of the film) asks again where the main screen is, not at its own place.
@@ -188,6 +197,48 @@ ok(followSongKey(null) === '' && followSongKey({ view: 'browse' }) === '', 'noth
   await new Promise(r => setTimeout(r, 900));
   console.warn = warn;
   ok(asked.length === 1 && asked[0] === 1406.1, `a follower’s stream cut short: asked again where the main screen is (${asked[0]} s), not at its own 156.8 s, which only the ended stream held`);
+}
+
+// ---- A better quality, changed to with no stop: the stream asked for again from the end of what is held ----
+{
+  const at = (o) => { const p = Object.create(Player.prototype), did = [];
+    Object.assign(p, { state: 'playing', eof: false, join: null, epoch: 1, live: false, realtime: false, aNext: null, rate: 1, clock: {}, hasVideo: true, hasAudio: false, vdec: { state: 'configured' }, vq: [{ key: true, time: 40 }, { time: 40.1 }],
+      dryTries: 0, resumeTries: 0, stats: { reconnects: 0 }, abort: { abort: () => did.push('left') }, _ahead: () => 30, _rejoin: () => did.push(`from ${p.join.at}`), ...o });
+    return { p, did, took: p.carryOn() }; };
+  const warn = console.warn; console.warn = () => {};
+  const a = at({}), no = [{ eof: true }, { live: true }, { realtime: true }, { _ahead: () => 5 }, { state: 'paused' }, { join: { got: false } }].map(at);
+  await new Promise(r => setTimeout(r, 900));
+  console.warn = warn;
+  ok(a.took && a.did.join() === 'left,from 40' && a.p.stats.reconnects === 0 && a.p.epoch === 1, 'a better quality: what is held is kept and plays on, the rest asked for from its end, and it is no reconnect');
+  ok(no.every(x => !x.took && !x.did.length), '…not with little held, nor live, recorded as it plays, or all here already: started over there, as before');
+}
+
+// ---- A video that is a file: minutes held, within a size, and a better quality put in place of what is held ----
+{
+  const D = 1024 / 48000;
+  const at = (o = {}, secs = 180, kbps = 4000) => {
+    const p = Object.create(Player.prototype), vq = [], aq = [];
+    for (let t = 0; t < secs; t += 0.5) vq.push({ key: t % 5 === 0, time: t, duration: 0.5, data: { byteLength: kbps * 1000 / 8 / 2 } });
+    for (let t = 0; t < secs; t += D) aq.push({ time: t, duration: D, data: { byteLength: 400 } });
+    return Object.assign(p, { state: 'playing', roomy: true, hasVideo: true, hasAudio: true, rate: 1, c0: 0, target: 0, weighedAt: -Infinity, vq, aq, aqi: 0, vback: [], pendingAudio: [], aback: [], lastV: secs, lastA: secs, aSkip: -Infinity, aCut: null, aWait: null,
+      eof: false, join: null, epoch: 1, stats: {}, abort: { abort() { p.left = true; } }, vdec: { state: 'configured' }, adec: { state: 'configured' }, clock: { started: true, now: () => 40, scheduledUntil: 41 }, asked: [], _load(t) { p.asked.push(t); } }, o); };
+  ok(at()._room() === 180 && at({ c0: 40 })._room() === 60 && at({ c0: 30 })._room() === 100, 'a file holds three minutes ahead, grown to from one as it is watched');
+  ok(at({ roomy: false })._room() === 60 && at({ standby: true })._room() === 15 && at({}, 180, 20000)._room() === 60, '…one for anything else, and for one so big that three would be past 100 MB');
+  const back = (kbps, roomy) => { const p = at({ roomy }, 0); for (let t = 0; t < 240; t += 0.5) p._keepBack({ key: t % 5 === 0, time: t, data: { byteLength: kbps * 1000 / 8 / 2 } }); return 239.5 - p.vback[0].time; };
+  ok(back(4000, true) >= 90 && back(4000, true) < 120 && back(4000, false) < 55 && back(20000, true) >= 25 && back(20000, true) < 55, `90 s of what has played is kept, less of a big one (${[back(4000, true), back(4000, false), back(20000, true)].join(', ')} s)`);
+  const p = at(), took = p.carryOn(), all = p.vq.length;
+  ok(took && p.left && p.asked.join() === '55' && p.vq.length === all, 'a better quality is asked for from 15 s ahead, and all that is held stays until it is here');
+  const j = p.join; p._swapIn(j);
+  const last = p.aq[p.aq.length - 1];
+  ok(p.lastV === 55 && p.vq[p.vq.length - 1].time === 54.5 && last.mark && Math.abs(last.end - 55) <= D && p.lastA === last.end && !j.swap, '…then takes the place of what is held from there, picture and sound');
+  const late = at(); late.carryOn(); late.clock.now = () => 56; late._swapIn(late.join);
+  ok(late.lastV === 60, '…from further on when it was slow to come');
+  const on = at(); on.carryOn(); on.clock.now = () => 100; const went = on._swapIn(on.join);
+  ok(went === false && on.asked.join() === '55,115' && on.vq.length === all && on.join.swap, '…and asked for again from there when the person has skipped well past it, with nothing held let go');
+  const heard = at({}, 180); heard.carryOn(); heard.aqi = Math.round(62 / D); heard.pendingAudio = heard.aq.slice(Math.round(42 / D), heard.aqi).map(s => ({ ts: s.time, buf: { duration: D } })); heard._swapIn(heard.join);
+  ok(heard.aq.every(s => s.mark || s.time < 55) && heard.aqi === heard.aq.length - 1, '…its sound taken back even where it was decoded already: a step back over it plays none of it twice');
+  const whole = at({ eof: true }); whole.carryOn(); whole._fail(Object.assign(new Error('no'), { fatal: true, why: 'answer' }));
+  ok(whole.eof && !whole.join && whole.vq.length === all, '…and when it doesn’t come at all, a video held to its end plays on as it was');
 }
 
 // ---- Can this browser play it at all (a watch-along device: an older iPad has the picture's decoder, not the sound's) ----

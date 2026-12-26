@@ -16,8 +16,32 @@ import { BOOST_MAX, boostIn, gainOf } from './lift.js';
 
 const AHEAD_MAX = 60;      // stop reading the network this far ahead (s): a skip of 30 s lands inside what is held
 const BACK_KEEP = 25;      // …and this much of what has just played is kept, so a step back needs no reload (s)
+// A video that is a file (`wide`: public/playback.js; never live, recorded as it plays, at a speed or following) holds more, so
+// that several skips in a row, and a longer stretch without a connection, need nothing from the server.
+const ROOM_AHEAD = 180;    // read this far ahead (s), growing to it from AHEAD_MAX by ROOM_GROW s a second watched: a video left at once costs little data
+const ROOM_GROW = 4;
+const ROOM_BACK = 90;      // …and this much kept of what has played (s)
+const ROOM_BYTES = 100 * 2 ** 20, ROOM_BACK_BYTES = 50 * 2 ** 20; // …within these: past them AHEAD_MAX and BACK_KEEP, as any other
+const SOUND_HELD = 12;     // its sound is decoded only this far ahead (s): decoded it is about 16 times the size
+const SWAP_IN = 15;        // a better quality takes over from what is held this far ahead (s): time to find it, and soon seen
 const START_BUFFER = 1.2;  // seconds buffered before starting or resuming
 const STALL_BUFFER = 4;    // …after running dry mid-play: enough that it doesn't stop again at once
+const DRY_RECENT = 5 * 60e3; // …and a video recorded as it plays starts on as much for this long after running dry (ms)
+/** Seconds to hold before playing. Of a stream that arrives only as fast as it plays, what is held at the start is all there
+ *  ever is: `rt` for sound, 0.8 at least with a picture, and STALL_BUFFER for a picture that ran dry `dryAgo` ms ago. */
+export const startNeed = ({ realtime, hasVideo, quick, afterStall, rt = 0.4, dryAgo = Infinity }) => {
+  if (!realtime) return afterStall ? STALL_BUFFER : START_BUFFER;
+  if (hasVideo && dryAgo < DRY_RECENT) return STALL_BUFFER;
+  return quick ? 0.3 : hasVideo ? Math.max(rt, 0.8) : rt;
+};
+/** Has the picture run dry, with none left to show? A service's recording leaves out pictures that repeat (lib/netflix.js
+ *  filmArgs), so a still scene has two a second: with less than that in hand it looked dry, and paused for STALL_BUFFER with
+ *  nothing wrong (2026-12-25). The last picture stays up meanwhile. `behind`: seconds since the last one that came ended. */
+const STILL_FOR = 1;
+export const pictureDry = ({ realtime, behind }) => !realtime || behind > STILL_FOR;
+/** Why it ran dry, and seconds: the page itself was held up, nothing arrived, only the picture or only the sound was missing,
+ *  or what arrived was too little (`held`, `quiet`: ms). */
+export const dryWhy = ({ held, quiet, videoDry, audioDry }) => (held > 700 ? ['page', held / 1000] : quiet > 700 ? ['quiet', quiet / 1000] : videoDry && !audioDry ? ['picture', 0] : audioDry && !videoDry ? ['sound', 0] : ['slow', 0]);
 let rtNeed = 0.4;         // …for sound that arrives only as fast as it plays; grows after a gap, for the rest of the drive
 // Sound is lined up this far ahead of the clock (s), from this page's thread: a hold-up of the page longer than that is a
 // gap in the sound. 1 s on a quick page; from the start on one that measures slow (pageSpeed); and, for the rest of the
@@ -33,6 +57,7 @@ const MAX_FRAMES = 6;      // decoded frames held at once (they hold GPU memory)
 const MAX_RETRIES = 4;
 const START_TIMEOUT_MS = 45000; // the server answers once ffmpeg has something: a cold Plex conversion can take a while
 const STALL_TIMEOUT_MS = 15000; // no bytes for this long while we're asking for more: reconnect
+const CARRY_MIN = 12;      // a better quality is changed to without a stop with this much held (s): finding it can take 5
 const DRY_TRIES = 12;      // reconnects tried with nothing left to play, before starting over (and then giving up)
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -329,10 +354,13 @@ export function followPlace(y, now) {
 /** Where a stream asked for at `asked` begins (`from`: its X-Start). A recording of a service's own player on the server (a
  * film of Netflix's or Crunchyroll's: `realtime` with `liveSeek`, not live) starts where that player is, which need not be
  * where it was asked for: the service may have gone on to its next episode by itself. Waited for at the place asked, its
- * sound was let go as too early and the player stayed "buffering" for good (2026-12-14). Anything else: where it was asked. */
-export const recordedFrom = (asked, from, { realtime, liveSeek, live } = {}) => {
+ * sound was let go as too early and the player stayed "buffering" for good (2026-12-14). A live one counts from its own
+ * beginning each time: connected again at 160 s, it stood still for 160 s (2026-12-25). (Not to a
+ * follower, which joins the main screen's stream partway.) Anything else: where it was asked. */
+export const recordedFrom = (asked, from, { realtime, liveSeek, live, followFn } = {}) => {
   const s = from === null || from === undefined || from === '' ? NaN : Number(from);
-  return realtime && liveSeek && !live && Number.isFinite(s) && Math.abs(s - asked) > 2 ? s : asked;
+  if (!realtime || !Number.isFinite(s)) return asked;
+  return (live && !followFn) || (!live && liveSeek && Math.abs(s - asked) > 2) ? s : asked;
 };
 /** How far the film's time is from its stream's on the main screen (its report's `sync.shift`): a film recorded on the server
  * and moved there keeps its stream (_rebase), so a follower, which plays that stream on its own clock, adds this to show the
@@ -498,10 +526,12 @@ export class Player extends EventTarget {
     super();
     this.audioOnly = !!opts.audioOnly;
     this.standby = !!opts.standby;
+    this.wide = !!opts.wide; // (may hold minutes: ROOM_AHEAD)
     this.silent = !!opts.silent;
     this.followFn = opts.follow || null;
     // opts.movedOn(): a follower's stream ending short is asked about first: a Promise, true when the screen it follows went
     // on to another title (the server ends the stream it copied as that one starts). Expected then: no warning, no reconnect.
+    // Of a title recorded from a service's own player: true when it has finished there.
     this.movedOn = opts.movedOn || null;
     // liveSeek(t) -> the second it really went to. For a source that plays in real time on the
     // server (Spotify): it is moved there and this stream carries on, see _rebase().
@@ -519,7 +549,8 @@ export class Player extends EventTarget {
     this.height = 0;
     this.volume = 1;
     this.epoch = 0;
-    this.stats = { drawn: 0, dropped: 0, stalls: 0, reconnects: 0, mode: '', codec: '', size: '', since: Date.now(), // (what Diagnostics shows of this playback)
+    this.lostAt = 0; this.cameAt = 0; // (_arrived)
+    this.stats = { troubles: [], drawn: 0, dropped: 0, stalls: 0, reconnects: 0, mode: '', codec: '', size: '', since: Date.now(), // (what Diagnostics shows of this playback)
       gaps: 0, gapMax: 0, leadMin: null, long: 0, longMax: 0, hitch: 0, // (how the sound kept up: see pageSpeed above)
       // What the screen could draw, while playing in view: of the pictures dropped, those the drawing loop had no turn for
       // (`over`: a 60-a-second video on a screen drawing 50) as against those lost; the loop's `turns` and the time they
@@ -552,6 +583,8 @@ export class Player extends EventTarget {
     if (!this.clock || !this.clock.started) return this.target || 0;
     return Math.max(0, this.clock.now() - this.clock.latency * (this.clock.rate || 1));
   }
+  // Seconds held and not played yet.
+  get held() { const n = this._ahead(); return Number.isFinite(n) ? Math.max(0, n) : 0; }
   // The second of this stream's own clock being heard (what a screen following a live recording keeps in step on:
   // phones.js `sync`). Held where it was while a move is under way (_rebase), until the first sound from the new place.
   get streamTime() {
@@ -596,6 +629,15 @@ export class Player extends EventTarget {
     await this._open(start);
   }
 
+  /** A screen that follows this one ran dry. It can hold no more than this one is behind what has arrived, so of a video
+   *  that arrives only as it plays, this one waits once until it holds STALL_BUFFER, and they all have that much in hand. */
+  holdBack() {
+    if (this.followFn || !this.realtime || !this.hasVideo || this.state !== 'playing' || this.eof || this.held > STALL_BUFFER - 1) return false;
+    this.dryAt = Date.now(); this.afterStall = true;
+    this.clock.pause();
+    this._set('buffering');
+    return true;
+  }
   play() {
     this.wantPlay = true;
     clearTimeout(this.liveTimer);
@@ -687,7 +729,7 @@ export class Player extends EventTarget {
     this._emit('time');
   }
 
-  // A seek to somewhere already held (up to a minute ahead, about 25 s back) is done here and
+  // A seek to somewhere already held (up to a minute ahead and 25 s back, or minutes: ROOM_AHEAD) is done here and
   // now: nothing is asked of the server and the stream being read carries on. The picture
   // starts again from the keyframe before the place, the sound from the buffer that covers
   // it. False when the place isn't held (then the stream is opened again there).
@@ -704,7 +746,12 @@ export class Player extends EventTarget {
       for (let i = 0; i < vAll.length && vAll[i].time <= t; i++) if (vAll[i].key) k = i;
       if (k < 0) return false;
     }
-    if (this.hasAudio) {
+    let ai = -1;
+    if (this.hasAudio && this.roomy) {
+      if (!this.adec || this.adec.state !== 'configured' || !this.acfg) return false;
+      for (let i = 0; i < this.aq.length; i++) if (!this.aq[i].mark && this.aq[i].time <= t + 0.05) ai = i;
+      if (ai < 0) return false;
+    } else if (this.hasAudio) {
       aAll = this.aback.concat(this.pendingAudio);
       if (!aAll.length || aAll[0].ts > t + 0.05) return false;
       while (j < aAll.length && aAll[j].ts + aAll[j].buf.duration * rate <= t) j++;
@@ -720,6 +767,10 @@ export class Player extends EventTarget {
       this.needKey = true; this.flushed = false;
     }
     if (aAll) { this.aback = aAll.slice(0, j); this.pendingAudio = aAll.slice(j); }
+    if (ai >= 0) { // (decoded again from there, two pieces early: the first a decoder gives is not whole)
+      try { this.adec.reset(); this.adec.configure(this.acfg); } catch { return false; }
+      this.aqi = Math.max(0, ai - 2); this.pendingAudio = []; this.aWait = null; this.aCut = null; this.aSkip = -Infinity;
+    }
     this.target = t;
     this.afterStall = false;
     this.clock.reset(); this.clock.pause();
@@ -734,9 +785,14 @@ export class Player extends EventTarget {
     const b = this.vback;
     b.push(s);
     if (b.length % 48) return;
-    const from = s.time - BACK_KEEP;
-    let cut = 0;
-    for (let i = 1; i < b.length && b[i].time <= from; i++) if (b[i].key) cut = i;
+    const from = s.time - BACK_KEEP, most = this.roomy ? s.time - ROOM_BACK : from;
+    let cut = 0, left = 0;
+    for (const x of b) left += x.data.byteLength;
+    let kept = left; // (bytes from the last cut on)
+    for (let i = 1; i < b.length && b[i].time <= from; i++) {
+      left -= b[i - 1].data.byteLength;
+      if (b[i].key && (b[i].time <= most || kept > ROOM_BACK_BYTES)) { cut = i; kept = left; }
+    }
     if (cut) b.splice(0, cut);
   }
 
@@ -747,6 +803,81 @@ export class Player extends EventTarget {
 
   // Reopen at the current position, e.g. after urlFor changed (quality, audio track).
   reload() { this.retries = 0; this._open(this.currentTime); }
+  /** The stream asked for again as it is wanted now (a better quality), from the end of what is held, which plays on
+   *  meanwhile: nothing stops. False when it can't be done so (little held, live, recorded as it plays): see reload(). */
+  carryOn() {
+    if (this.state !== 'playing' || (this.join && !this.join.got) || this._ahead() < CARRY_MIN) return false;
+    if (this.roomy && this._swap()) return true;
+    if (this.eof) return false;
+    const reading = this.abort;
+    if (!this._resume()) return false;
+    this.stats.reconnects--; // (asked for, not a drop)
+    reading.abort(); // (its reader leaves quietly: _load)
+    return true;
+  }
+  // With minutes held, what is held past SWAP_IN is replaced, once the better one is here (_swapIn): until then all of it
+  // stays, so one that is slow to come, or never does, costs nothing.
+  _swap() {
+    if (!this.clock || this.vdec?.state !== 'configured' || (this.hasAudio && this.adec?.state !== 'configured')) return false;
+    const k = this._keyFrom(this._place() + SWAP_IN);
+    if (k < 0) return false;
+    const reading = this.abort, at = this.vq[k].time;
+    this.join = { at, end: null, wait: true, swap: true, was: this.eof };
+    this.eof = false;
+    reading.abort();
+    this._load(at, this.epoch, this.join);
+    return true;
+  }
+  _swapIn(j) {
+    const soonest = this._place() + audioLead + 1; // (sound lined up already can't be taken back)
+    let k = this._keyFrom(Math.max(j.at, soonest));
+    if (k < 0) { k = this.vq.length - 1; while (k >= 0 && !(this.vq[k].key && !this.vq[k].hide)) k--; } // (skipped to near the end of what is held: from its last group)
+    // (Skipped on meanwhile, well past where it was asked for: all of that would have to come, unseen, first. Asked for again from there.)
+    if (k >= 0 && this.vq[k].time > j.at + 15) {
+      this.join = null; this.eof = j.was;
+      if (this._swap()) return false;
+      this.join = j; this.eof = false;
+      throw Object.assign(new Error('Skipped past it'), { fatal: false, why: 'changed' });
+    }
+    if (k < 0 || this.vq[k].time < soonest) throw Object.assign(new Error('The stream changed'), { restart: true, why: 'changed' });
+    j.at = this.lastV = this.vq[k].time;
+    this.vq.length = k;
+    j.end = this.hasAudio ? this._cutSound(j.at) : j.at;
+    j.swap = false;
+    return true;
+  }
+  _place() { return this.clock && this.clock.started ? this.clock.now() : this.target; }
+  _keyFrom(t) { return this.vq.findIndex(s => s.key && !s.hide && s.time >= t); }
+  // Sound held packed (roomy) ends at `at`, or where the decoder already has it; answers where. The mark left there has the
+  // decoder start afresh for what is added after it (_feedSound).
+  _cutSound(at) {
+    const q = this.aq, p = this.pendingAudio;
+    let n = q.length, end;
+    while (n > this.aqi && !q[n - 1].mark && q[n - 1].time + q[n - 1].duration / 2 > at) n--;
+    q.length = n;
+    if (n > this.aqi) end = q[n - 1].mark ? q[n - 1].end : q[n - 1].time + q[n - 1].duration;
+    else {
+      let m = p.length;
+      while (m && p[m - 1].ts + p[m - 1].buf.duration / 2 > at) m--;
+      p.length = m;
+      end = m ? p[m - 1].ts + p[m - 1].buf.duration : Math.max(this.clock.scheduledUntil, this._place());
+      this.aCut = end; // (what the decoder still has past it comes again)
+      while (n && !q[n - 1].mark && q[n - 1].time + q[n - 1].duration / 2 > end) n--; // (nor twice after a step back)
+      q.length = this.aqi = n;
+    }
+    q.push({ mark: true, time: end, duration: 0, end });
+    this.lastA = end;
+    return end;
+  }
+  // How far ahead to read now (s).
+  _room() {
+    if (this.standby) return STANDBY_AHEAD;
+    if (!this.roomy) return AHEAD_MAX;
+    const now = performance.now();
+    if (!(now - this.weighedAt < 500)) { this.weighedAt = now; this.weight = 0; for (const s of this.vq) this.weight += s.data.byteLength; }
+    if (this.weight > ROOM_BYTES) return AHEAD_MAX;
+    return Math.min(ROOM_AHEAD, AHEAD_MAX + ROOM_GROW * Math.max(0, this._place() - this.c0));
+  }
 
   destroy() {
     this.destroyed = true;
@@ -768,6 +899,7 @@ export class Player extends EventTarget {
     for (const f of this.frames || []) f.close();
     this.frames = []; this.vq = []; this.pendingAudio = []; this.aq = []; this.aqi = 0;
     this.vback = []; this.aback = []; // what has just played (see _jump)
+    this.roomy = false; this.aWait = null; this.aCut = null; this.aSkip = -Infinity; this.weighedAt = -Infinity; // (roomy: see ROOM_AHEAD)
     this.akq = null; this.soundIn = false; // (following silent: the sound kept, see sound())
     if (this.clock) { this.clock.reset(); this.clock.pause(); }
   }
@@ -802,21 +934,21 @@ export class Player extends EventTarget {
       const abort = this.abort;
       // (waitWhile: while it's true at the deadline, the wait starts over. A paused song from
       // Spotify sends nothing until it plays again, and that isn't a stall.)
-      const within = (promise, ms, what, waitWhile) => {
+      const within = (promise, ms, what, why, waitWhile) => {
         let timer;
         const late = new Promise((_, no) => {
-          const due = () => { if (waitWhile && waitWhile()) { timer = setTimeout(due, ms); return; } no(Object.assign(new Error(what), { fatal: false })); abort.abort(); };
+          const due = () => { if (waitWhile && waitWhile()) { timer = setTimeout(due, ms); return; } no(Object.assign(new Error(what), { fatal: false, why, n: ms / 1000 })); abort.abort(); };
           timer = setTimeout(due, ms);
         });
         promise.catch(() => {});
         return Promise.race([promise, late]).finally(() => clearTimeout(timer));
       };
-      const res = await within(fetch(this.urlFor(start, this.liveBehind || 0), { signal: abort.signal, cache: 'no-store', credentials: 'same-origin' }), START_TIMEOUT_MS, 'TesFlix took too long to start this. Try again.');
+      const res = await within(fetch(this.urlFor(start, this.liveBehind || 0), { signal: abort.signal, cache: 'no-store', credentials: 'same-origin' }), START_TIMEOUT_MS, 'TesFlix took too long to start this. Try again.', 'start');
       if (!res.ok) {
         let msg = 'TesFlix didn’t answer. Try again.';
         console.warn('Stream answered', res.status);
         try { const j = await res.json(); msg = j.error || msg; if (j.ref) msg += ` (ref ${j.ref})`; } catch {} // (the reference of the server's record of it)
-        throw Object.assign(new Error(msg), { fatal: res.status !== 503 && res.status < 500 });
+        throw Object.assign(new Error(msg), { fatal: res.status !== 503 && res.status < 500, why: 'answer', n: res.status });
       }
       if (epoch !== this.epoch) return;
       if (!join) {
@@ -833,24 +965,27 @@ export class Player extends EventTarget {
       this.target = this._startOf(start, res.headers); // (a recording of a service's own player: from where it really is)
       this.height = Number(res.headers.get('X-Height')) || 0;
       this.stats.mode = res.headers.get('X-Video') || '';
+      this.c0 = this.target; // (how far behind live is counted from where this stream begins)
       this._emit('info');
-      }
+      } else { this.height = Number(res.headers.get('X-Height')) || this.height; this.stats.mode = res.headers.get('X-Video') || this.stats.mode; } // (another quality: carryOn)
       let vcfg = this.vcfg; // how this stream's picture is to be decoded (on each of its keyframes)
       const demux = new Fmp4Demuxer();
       const reader = res.body.getReader();
       for (;;) {
-        while (epoch === this.epoch && this._ahead() > (this.standby ? STANDBY_AHEAD : AHEAD_MAX)) await sleep(250);
+        while (epoch === this.epoch && this._ahead() > this._room()) await sleep(250);
         if (epoch !== this.epoch) { reader.cancel().catch(() => {}); return; }
-        const { value, done } = await within(reader.read(), STALL_TIMEOUT_MS, 'The connection stalled. Try again.', () => this.audioOnly && !this.wantPlay);
+        const { value, done } = await within(reader.read(), STALL_TIMEOUT_MS, 'The connection stalled. Try again.', 'silent', () => this.audioOnly && !this.wantPlay);
         if (epoch !== this.epoch) return;
         if (done) break;
+        this._arrived();
         const out = demux.push(value);
         if (out.tracks) {
           if (!join) await this._configure(out.tracks, epoch);
-          else if (!await this._joinTracks(out.tracks)) throw Object.assign(new Error('The stream changed'), { restart: true }); // (made a way that can't be joined on: start over from here)
+          else if (!await this._joinTracks(out.tracks)) throw Object.assign(new Error('The stream changed'), { restart: true, why: 'changed' }); // (made a way that can't be joined on: start over from here)
           vcfg = this.vlast;
         }
         if (epoch !== this.epoch) return;
+        if (join && join.swap && out.samples.length && !this._swapIn(join)) return;
         if (out.samples.length) { this.retries = 0; this.resumeTries = 0; this.dryTries = 0; if (join) join.got = true; }
         for (const s of out.samples) {
           if (s.trackId !== (s.kind === 'video' ? this.vTrack : this.aTrack)) { this._otherSample(s); continue; } // (a track this player doesn't play)
@@ -866,15 +1001,18 @@ export class Player extends EventTarget {
           }
           else if (this.akq) this._keepSound(s); // (following: see sound())
           else if (this.adec) {
+            if (join && this.roomy && s.time < join.end - 3 * s.duration) continue; // (held already; the last few start the decoder: _cutSound)
             if (this.aNext == null) this.lastA = Math.max(this.lastA, s.time + s.duration); // (once the sound's time is counted here, _takeAudio keeps this)
             this.aq.push(s); // (decoded a little each turn: _feedSound)
           }
         }
       }
       // Nothing arrived at all: usually a hiccup at the source, so retry a couple of times first.
-      if (!this.hasVideo && !(this.audioOnly && this.hasAudio)) throw Object.assign(new Error(this.audioOnly ? 'This song didn’t play' : 'There’s no picture in this video'), { fatal: this.retries >= 2 });
+      if (!this.hasVideo && !(this.audioOnly && this.hasAudio)) throw Object.assign(new Error(this.audioOnly ? 'This song didn’t play' : 'There’s no picture in this video'), { fatal: this.retries >= 2, why: 'empty' });
+      // (Paused: the recording of a live title ended with it, and Play asks for it again. Reconnected instead, it was recorded, and played on in its page, all through the pause.)
+      if (this.live && this.realtime && this.hasVideo && !this.wantPlay) { if (this.dvr) this.liveHeld = true; else this.heldAt = this.currentTime; return; }
       // A live channel never really ends: the provider dropped us, so reconnect.
-      if (this.live) throw Object.assign(new Error('The channel stopped. Try again.'), { fatal: false });
+      if (this.live) throw Object.assign(new Error('The channel stopped. Try again.'), { fatal: false, why: 'ended' });
       // A stream that stops well short of the known duration was cut off
       // (server restart, tunnel hiccup): reconnect instead of ending.
       const lastAt = this.hasVideo ? this.lastV : this.lastA;
@@ -883,16 +1021,34 @@ export class Player extends EventTarget {
         if (this.movedOn && await this.movedOn().catch(() => false)) { if (epoch === this.epoch) this.eof = true; return; } // (what it held plays out; its screen opens the next title)
         if (epoch !== this.epoch) return;
         console.warn(`Stream ended early at ${lastAt.toFixed(1)} s`);
-        throw Object.assign(new Error(this.audioOnly ? 'The song stopped. Try again.' : 'The video stopped. Try again.'), { fatal: false });
+        throw Object.assign(new Error(this.audioOnly ? 'The song stopped. Try again.' : 'The video stopped. Try again.'), { fatal: false, why: 'ended' });
       }
       this.eof = true;
     } catch (err) {
       if (epoch !== this.epoch || err.name === 'AbortError') return;
+      if (!err.why) err.why = err instanceof TypeError ? 'net' : 'other'; // (a fetch or a read that failed: the connection was lost)
       this._fail(err);
     }
   }
+  // What went wrong along the way and why, for the owner's Sessions (lib/sessions.js troubles): [seconds from the start, what,
+  // why, a number]. 's' ran dry, 'r' the connection was given up and made again, 'b' something arrived again, 'e' stopped.
+  _trouble(what, why, n = 0) {
+    const s = this.stats;
+    if (s.troubles && s.troubles.length < 40) s.troubles.push([Math.round((Date.now() - s.since) / 1000), what, why, Math.round(n * 10) / 10]);
+  }
+  _arrived() {
+    const now = performance.now();
+    if (this.lostAt) { this._trouble('b', '', (now - this.lostAt) / 1000); this.lostAt = 0; }
+    this.cameAt = now;
+  }
 
   _fail(err) {
+    if (this.join && this.join.swap && err.why) err.fatal = false; // (what is held plays on, and its rest is asked for from its end)
+    const again = !err.fatal && !this.destroyed && this.retries < MAX_RETRIES;
+    const why = err.why || 'decode', j = this.join;
+    if (j && j.swap && j.was && err.why && !this.destroyed) { this.join = null; this.eof = true; return; } // (all of it is held, and the better one didn't come)
+    if (!this.destroyed && !(again && this.lostAt && this.lostWhy === why)) this._trouble(again ? 'r' : 'e', why, err.n); // (tried over and over for one reason: said once, and when it is back)
+    if (again) { this.lostWhy = why; this.lostAt = this.lostAt || performance.now(); }
     if (!err.fatal && !this.destroyed && !err.restart && this._resume()) return;
     if (!err.fatal && this.retries < MAX_RETRIES && !this.destroyed) {
       this.retries++;
@@ -909,7 +1065,7 @@ export class Player extends EventTarget {
     this._set('error', err.message || String(err));
   }
 
-  // The connection dropped (or went quiet) partway. What is held, up to a minute ahead, goes
+  // The connection dropped (or went quiet) partway. What is held (_room) goes
   // on playing, and the stream is asked for again from where the held part ends: the picture
   // from its last whole group (a keyframe on), the sound from its last piece. If the
   // connection is back before the held part runs out, nothing is seen or heard of it.
@@ -921,7 +1077,7 @@ export class Player extends EventTarget {
     if (!this.hasVideo && !this.hasAudio) return false;
     if (this.hasVideo && (!this.vdec || this.vdec.state !== 'configured')) return false;
     if (this.hasAudio && (!this.adec || this.adec.state !== 'configured')) return false;
-    if (this.join && this.join.got) this.join = null; // (it had carried on, and dropped again: from where that ends)
+    if (this.join && (this.join.got || this.join.swap)) this.join = null; // (it had carried on, and dropped again: from where that ends)
     if (!this.join) {
       let at = null;
       if (this.hasVideo) {
@@ -950,7 +1106,8 @@ export class Player extends EventTarget {
     const j = this.join;
     if (j.end == null) {
       let end = j.at;
-      if (this.hasAudio) {
+      if (this.hasAudio && this.roomy) end = this._cutSound(j.at);
+      else if (this.hasAudio) {
         this._feedSound(Infinity);
         try { await this.adec.flush(); } catch {} // (what the sound decoder still had comes out first)
         if (epoch !== this.epoch || this.destroyed || this.join !== j) return;
@@ -1049,6 +1206,7 @@ export class Player extends EventTarget {
       if (ok) { this.akq = []; this.akqEnd = -Infinity; }
     }
     this.hasAudio = aok;
+    this.roomy = this.wide && this.hasVideo && !this.live && !this.realtime && (this.rate || 1) === 1 && !this.followFn;
     if (this.clock) this.clock.destroy();
     this.clock = aok ? new (this.followFn ? FollowClock : AudioClock)(audioContext(), this.stats) : new WallClock();
     this.clock.held = this.standby;
@@ -1116,12 +1274,21 @@ export class Player extends EventTarget {
   // held up the picture, the controls and the lining up of the sound for seconds on a slow processor.
   _feedSound(max = SOUND_TURN) {
     const q = this.aq, d = this.adec;
-    if (!d || d.state !== 'configured' || this.aqi >= q.length) return;
-    for (let n = 0; n < max && this.aqi < q.length && (max === Infinity || d.decodeQueueSize < 2 * SOUND_TURN); n++) {
+    if (!d || d.state !== 'configured' || this.aqi >= q.length || this.aWait) return;
+    if (this.roomy && this._soundAhead() > SOUND_HELD) return;
+    for (let n = 0; n < max && this.aqi < q.length && (max === Infinity || d.decodeQueueSize < 2 * Math.max(max, SOUND_TURN)); n++) {
       const s = q[this.aqi++];
+      if (s.mark) { // (another stream's sound from here on: what the decoder still has comes out first)
+        const tok = this.aWait = {};
+        d.flush().catch(() => {}).then(() => { if (this.aWait === tok) { this.aWait = null; this.aCut = null; this.aSkip = s.end; } });
+        break;
+      }
       d.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round(s.time * 1e6), duration: Math.round(s.duration * 1e6), data: s.data }));
     }
-    if (this.aqi >= q.length) { q.length = 0; this.aqi = 0; }
+    if (this.roomy) { // (kept, packed, for a step back)
+      const from = this._place() - ROOM_BACK - 5;
+      if (this.aqi > 512 && q[512].time < from) { q.splice(0, 512); this.aqi -= 512; }
+    } else if (this.aqi >= q.length) { q.length = 0; this.aqi = 0; }
     else if (this.aqi > 512) { q.splice(0, this.aqi); this.aqi = 0; }
   }
   // Seconds of sound decoded ahead of the clock (lined up or not): what can be heard without the decoder.
@@ -1172,7 +1339,8 @@ export class Player extends EventTarget {
       if (this.rebasing) return;
       if (this.rate !== 1 || this.aNext != null) { const raw = ts; if (this.aNext == null) this.aNext = ts; ts = this.aNext; this.aNext += dur * this.rate; this.lastA = this.aNext; this.rawPair = { m: ts, r: raw, k: this.rate || 1 }; } // (once counting, always: a speed may be changed back to 1 mid-stream. rawPair: streamTime)
       if (ts + dur * (this.rate || 1) < this.target + 0.001) return; // (also the encoder's lead-in piece, which ends where the sound starts)
-      if (this.join && this.join.end != null && ts < this.join.end - dur / 2) return; // (already held, from before the connection dropped)
+      if (this.roomy) { if (ts < this.aSkip - dur / 2 || (this.aCut != null && ts > this.aCut - dur / 2)) return; } // (_cutSound)
+      else if (this.join && this.join.end != null && ts < this.join.end - dur / 2) return; // (already held, from before the connection dropped)
       const ctx = audioContext();
       const buf = ctx.createBuffer(d.numberOfChannels, d.numberOfFrames, d.sampleRate);
       copySound(d, buf); // (straight in: no copy in between, where the browser converts as it copies)
@@ -1230,6 +1398,7 @@ export class Player extends EventTarget {
     while (this.pendingAudio.length && this.pendingAudio[0].ts < horizon) {
       const { ts, buf } = this.pendingAudio.shift();
       c.schedule(buf, ts);
+      if (this.roomy) continue; // (a step back decodes it again: aq)
       this.aback.push({ ts, buf });
       while (this.aback.length && this.aback[0].ts < ts - BACK_KEEP - 2) this.aback.shift();
     }
@@ -1264,7 +1433,7 @@ export class Player extends EventTarget {
   _readyToStart() {
     if (this.hasVideo && !this.frames.length) return false;
     if (!this.hasVideo && !this.pendingAudio.length && !this.eof) return false;
-    const need = this.realtime ? (this.quick ? 0.3 : this.hasVideo ? Math.max(rtNeed, 0.8) : rtNeed) : this.afterStall ? STALL_BUFFER : START_BUFFER;
+    const need = startNeed({ realtime: this.realtime, hasVideo: this.hasVideo, quick: this.quick, afterStall: this.afterStall, rt: rtNeed, dryAgo: this.followFn ? Infinity : Date.now() - (this.dryAt || 0) }); // (a screen that follows keeps to its main screen's place: more in hand comes from that one, holdBack)
     // The sound counts as far as it is decoded, not as far as it has arrived: on a slow processor the decoded sound trailed
     // what had arrived by seconds, and starting on what had only arrived ran dry at once, again and again.
     const allIn = this.eof && this.aqi >= this.aq.length && (!this.adec || this.adec.decodeQueueSize === 0);
@@ -1323,7 +1492,7 @@ export class Player extends EventTarget {
     }
     if (this.destroyed || !this.clock || (!this.vdec && !(this.audioOnly && this.adec))) return;
     if (this.akq && this.adec) this._feedKept();
-    this._feedSound();
+    this._feedSound(held > 250 ? 4 * SOUND_TURN : SOUND_TURN); // (out of view a turn comes about once a second)
     if (this.soundIn) this._soundSwap();
     if (this.followFn) this._follow();
     this._feedVideo();
@@ -1369,7 +1538,7 @@ export class Player extends EventTarget {
       if (counted && !moved && pt > prev) { this.fpsN += n; this.fpsS += pt - this.lastT; if (this.fpsS > 2) { const raw = this.fpsN / this.fpsS; if (!st.fps || Math.abs(raw - st.fps) > 0.08) st.fps = Math.round(raw * 10) / 10; } } // (the figure shown moves only once the measure is clearly past the next tenth: at 24.05 it flickered between 24 and 24.1)
       this.lastT = pt; st.step = c.stepMs;
 
-      const videoDry = this.hasVideo && !this.frames.length && !this.vq.length && !this.eof && (!this.vdec || this.vdec.decodeQueueSize === 0);
+      const videoDry = this.hasVideo && !this.frames.length && !this.vq.length && !this.eof && (!this.vdec || this.vdec.decodeQueueSize === 0) && pictureDry({ realtime: this.realtime, behind: this.clock.now() - this.lastV });
       const begun = !this.clock.ctx || this.clock.ctx.currentTime >= this.clock.anchorCtx; // (not while it waits for the song before to end)
       const audioDry = begun && this.hasAudio && !this.eof && !this.pendingAudio.length && this.clock.scheduledUntil < this.clock.now() + 0.15;
       if (videoDry || audioDry) {
@@ -1377,7 +1546,9 @@ export class Player extends EventTarget {
         this._set('buffering');
         if (this.realtime) rtNeed = Math.min(START_BUFFER, rtNeed + 0.4);
         this.stats.stalls++;
-        this.afterStall = true;
+        const [why, n] = dryWhy({ held, quiet: performance.now() - (this.cameAt || 0), videoDry, audioDry });
+        this._trouble('s', why, n);
+        this.afterStall = true; this.dryAt = Date.now();
         this._emit('stall'); // ran dry mid-play: the network can't keep up
       } else if (this.eof && !this.frames.length && !this.vq.length && t >= (this.realtime && !this.hasVideo ? this.lastA : Math.min(this.hasVideo ? this.lastV : this.lastA, this.duration || Infinity)) - 0.15) { // (a song from Spotify ends where its sound does: after a skip its clock can be a second ahead of the sound)
         this.wantPlay = false;

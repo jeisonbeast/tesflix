@@ -4,7 +4,7 @@ import { openNews, openTour, releasesFor, tourFor } from './news.js';
 import { LEVEL_SAY, followerRows, goTo, levelChip, levelSaid, levelSeg, ringedInitial, rowLevel, rowSay } from './util.js';
 import { runDiagnostics, checkSpeed, checkLocation, setup as diagSetup } from './diagnostics.js';
 import { HELD, MAX_PINS, backdrop, chrome, dockApps, goFullscreen, isTesla, pins, renderFs, togglePin } from './app.js';
-import { GAME_QUALITY, SUB_LANGS, allSections, api, forgetHome, myBuild, pref, prefs, reloadSession, session, signedOutBy, sized, sourceName, sources, toast, undoable, view } from './core.js';
+import { ADVANCED_SAY, FIT_SAY, SUB_LANGS, allSections, api, forgetHome, gameLevel, gameOptions, gameSay, isStale, lastCustom, myBuild, pref, prefs, reloadSession, session, setCustom, signedOutBy, sized, sourceName, sources, toast, undoable, view } from './core.js';
 import { BRAND, ICONS } from './icons.js';
 import { nameLogo } from './mark.js'; // (each imports the other: neither uses the other's until a page is drawn)
 import { BACK_SVG, showLogin } from './setup.js';
@@ -47,7 +47,34 @@ function langSay(c) {
 }
 const CHECK = '<svg class="chk" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
 // What the picked game quality is: only the one that is on is told.
-const GAME_SAY = { auto: 'Follows your connection speed.', high: '1080p at 60, about 15 Mb/s.', balanced: '720p at 60, about 8 Mb/s.', data: '720p at 30, about 4 Mb/s. Xbox stays at 60.' };
+// Playback's Game quality: the choice, and Advanced options under it (closed each time the page opens). Changing one of
+// those makes the choice Custom.
+const gameRows = (open = false) => {
+  const o = gameOptions();
+  return `<div class="set-row col">${seg('gameQuality', gameLevel(), [['auto', 'Auto'], ['high', 'Best'], ['balanced', 'Balanced'], ['data', 'Data saver'], ['custom', 'Custom']]).replace('data-pref="gameQuality"', 'data-gq-seg')}
+      <span class="hint">${gameSay()}</span></div>
+    <button type="button" class="set-row gq-open" id="gq-open" aria-expanded="${open}" aria-controls="gq-adv"><span class="set-label grow">Advanced options</span>${CHEVRON}</button>
+    <div id="gq-adv"${open ? '' : ' hidden'}><div class="set-row gq-say"><span class="hint">${ADVANCED_SAY}</span></div>
+      <div class="set-row"><span class="set-label">Resolution</span>${optSeg('height', o.height, [[1080, '1080p'], [720, '720p']])}</div>
+      <div class="set-row"><span class="set-label">Frames a second</span>${optSeg('fps', o.fps, [[60, '60'], [30, '30']])}</div>
+      <label class="set-row gq-fit"><span><span class="set-label">Adjust to my connection</span><span class="hint">${FIT_SAY(o)}</span></span><input type="checkbox" class="switch" id="gq-fit" ${o.fit ? 'checked' : ''}></label></div>`;
+};
+const optSeg = (k, now, list) => `<div class="seg sm" role="radiogroup" data-gq-opt="${k}">${list.map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === now}" class="${v === now ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>`;
+function wireGameRows() {
+  const box = $('gq'); if (!box) return;
+  const draw = (open, focus) => { box.innerHTML = gameRows(open); const f = focus && box.querySelector(focus); if (f) f.focus({ preventScroll: true }); };
+  const isOpen = () => !$('gq-adv').hidden;
+  box.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'gq-open') return draw(!isOpen(), '#gq-open');
+    const o = b.closest('[data-gq-opt]');
+    if (o) { setCustom({ ...gameOptions(), [o.dataset.gqOpt]: Number(b.dataset.v) }); return draw(true, `[data-gq-opt="${o.dataset.gqOpt}"] .on`); }
+    const v = JSON.parse(b.dataset.v);
+    if (v === 'custom') setCustom(lastCustom()); else pref.set('gameQuality', v);
+    draw(v === 'custom' || isOpen(), '[data-gq-seg] .on');
+  };
+  box.onchange = (e) => { if (e.target.id !== 'gq-fit') return; setCustom({ ...gameOptions(), fit: e.target.checked }); draw(true, '#gq-fit'); };
+}
 function toggle(name, on, label, hint = '') {
   return `<label class="set-row"><span><span class="set-label">${esc(label)}</span>${hint ? `<span class="hint">${esc(hint)}</span>` : ''}</span>
     <input type="checkbox" class="switch" data-pref="${name}" ${on ? 'checked' : ''}></label>`;
@@ -264,12 +291,11 @@ export async function showSettings(section = 'sources', arg) {
       <p class="muted">${dev.kind === 'pc' ? 'TesFlix for PC stays installed on the PC. To link it again, add it under Sources → Games.' : 'To link it again, add it under Sources → Games.'}</p>`;
   } else if (section === 'playback') {
     body = `<h1>Playback</h1>
-      <p class="group-h">Starting quality</p>
+      <p class="group-h">Video quality</p>
       <div class="group"><div class="set-row col">${seg('quality', p.quality, [['auto', 'Auto'], ['1080', '1080p'], ['720', '720p'], ['480', '480p'], ['360', '360p']])}
         <span class="hint">Auto follows your connection speed.</span></div></div>
-      ${isFriend() && !session.xbox && !session.gfn && !session.psn ? '' : `<p class="group-h">Games</p>
-      <div class="group"><div class="set-row col">${seg('gameQuality', GAME_QUALITY[p.gameQuality] ? p.gameQuality : 'auto', [['auto', 'Auto'], ['high', 'Best'], ['balanced', 'Balanced'], ['data', 'Data saver']])}
-        <span class="hint" id="gq-say">${GAME_SAY[p.gameQuality] || GAME_SAY.auto}</span></div></div>`}
+      ${isFriend() && !session.xbox && !session.gfn && !session.psn ? '' : `<p class="group-h">Game quality</p>
+      <div class="group" id="gq">${gameRows()}</div>`}
       <p class="group-h">Player</p>
       <div class="group">
         ${toggle('resume', p.resume, 'Resume where you left off')}
@@ -340,7 +366,7 @@ export async function showSettings(section = 'sources', arg) {
       <div class="group">
         <div class="set-row"><span class="set-label grow">Version</span><span class="hint">${versionLinks(session.version || '', session.repo)}</span></div>
         ${session.custom ? `<div class="set-row"><span class="grow"><span class="set-label">${esc(session.custom)}</span><span class="hint">${Number(session.release) > 0 ? (/^https:\/\//.test(String(session.repo || '')) ? `<a class="link" href="${esc(session.repo)}/releases" target="_blank" rel="noopener">Release ${Number(session.release)}</a> · ` : `Release ${Number(session.release)} · `) : ''}${/^https:\/\//.test(String(session.repo || '')) ? `<a class="link" href="${esc(session.repo)}" target="_blank" rel="noopener">${esc(String(session.repo).replace(/^https:\/\//, ''))}</a>` : ''}${/^https:\/\//.test(String(session.upstream || '')) ? ` · built on <a class="link" href="${esc(session.upstream)}" target="_blank" rel="noopener">TesFlix</a>` : ''}</span></span></div>` : ''}
-        ${myBuild() && session.version && !String(session.version).includes(`(${myBuild()})`) ? `<div class="set-row tap"><span class="grow"><span class="set-label">This screen is behind</span><span class="hint">It is still running build ${esc(myBuild())}.</span></span><button class="btn-s" id="reload-now">Reload</button></div>` : ''}
+        ${isStale() ? `<div class="set-row tap"><span class="grow"><span class="set-label">This screen is behind</span><span class="hint">It is still running build ${esc(myBuild())}.</span></span><button class="btn-s" id="reload-now">Reload</button></div>` : ''}
         ${session.update && session.update.available ? `<div class="set-row"><span class="grow"><span class="set-label">Update available</span><span class="hint">Build ${esc(session.update.latest)} is out. On Unraid: Docker → Check for Updates → Apply Update.</span></span><span class="dot ok"></span></div>` : ''}
         <div class="set-row"><span class="grow"><span class="set-label">Sign out of this screen</span><span class="hint">Other vehicles stay signed in.</span></span><button class="btn-s hold" id="logout"><span class="fill"></span><span class="lbl">Hold to sign out</span></button></div>
       </div>
@@ -699,12 +725,12 @@ let devicesTimer = null;
 export function devicesChanged() { clearTimeout(devicesTimer); devicesTimer = setTimeout(() => { const box = $('scr-list'); if (box && box.querySelector('form.rename')) return devicesChanged(); if (box) renderScreens(); }, 200); }
 
 function wireSettings() {
+  wireGameRows();
   view.querySelectorAll('.seg[data-pref]').forEach(g => g.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     const v = JSON.parse(b.dataset.v);
     pref.set(g.dataset.pref, v);
     g.querySelectorAll('button').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
-    if (g.dataset.pref === 'gameQuality') $('gq-say').textContent = GAME_SAY[v];
     if (g.dataset.pref === 'capSize') view.querySelector('.cap-preview').className = `cap-preview cap-${v}`;
   }));
   // Main or following: the page starts again in its new part (a following screen connects as one and follows).

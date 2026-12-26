@@ -508,3 +508,6 @@ export function leaveOnClose(sk, { watching, starting, pageOwns, showing, leave 
 export const CHOOSE = ((typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('choose')) || '').slice(0, 64); // (a test loads this file with no page)
 /** A request's address, saying who chooses (as it is, on any other page). */
 export const chooseUrl = (p) => (CHOOSE ? `${p}${p.includes('?') ? '&' : '?'}choose=${encodeURIComponent(CHOOSE)}` : p);
+
+/** The quality step a service's own picture of `w` by `h` is (a wide film by its width: 1280 by 534 is 720p). */
+export const topStep = (w, h) => { const n = Math.max(Number(h) || 0, (Number(w) || 0) * 9 / 16); return n ? [480, 540, 720, 1080].find(s => s >= n * 0.95) || 1080 : 0; };

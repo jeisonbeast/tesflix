@@ -93,6 +93,7 @@ export function connectCar() {
   carEvents.addEventListener('askanswer', (e) => askEnded(JSON.parse(e.data)));
   carEvents.addEventListener('followask', (e) => { followAsk(JSON.parse(e.data)); devicesChanged(); });
   carEvents.addEventListener('followasked', (e) => { followAsked(JSON.parse(e.data)); devicesChanged(); });
+  carEvents.addEventListener('dry', () => { if (player && player.holdBack) player.holdBack(); }); // (a follower's picture ran dry)
   carEvents.addEventListener('chosen', (e) => chosenBy(JSON.parse(e.data).by));
   carEvents.addEventListener('chosenby', (e) => followChosen(JSON.parse(e.data))); // (following: another follower picked what the main screen plays)
   carEvents.addEventListener('moved', (e) => lostPlayer(JSON.parse(e.data)));

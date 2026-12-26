@@ -332,7 +332,7 @@ function renderPicker(p, opened) {
   const w = Math.max(...all.map(m => m.x + m.w)) - x0, h = Math.max(...all.map(m => m.y + m.h)) - y0, k = Math.min(W / w, H / h);
   const box = (m) => `left:${(W - w * k) / 2 + (m.x - x0) * k + 3}px;top:${(H - h * k) / 2 + (m.y - y0) * k + 3}px;width:${m.w * k - 6}px;height:${m.h * k - 6}px`;
   const thin = (m) => (m.w * k < 150 ? ' thin' : '');
-  const msg = p.msg || (p.missing ? `${p.missing} isn’t connected. Plug it in, or choose another.` : wait ? '' : 'Games open here while you play in the vehicle. Your monitors go back when you quit the game.');
+  const msg = p.msg || (p.missing ? `${p.missing} isn’t connected. Plug it in, or choose another.` : wait ? '' : 'Games open here while you play in the vehicle.');
   const kind = p.kind || (p.missing ? 'warn' : '');
   const def = !wait && (list.length || p.saved);
   $('over').innerHTML = `<div class="picker${opened ? ' fade' : ''}"><h1>Stream from</h1>

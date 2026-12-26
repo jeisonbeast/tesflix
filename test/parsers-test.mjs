@@ -820,6 +820,16 @@ lines
   }
   const nf = await import('../lib/netflix.js');
   check(nf.rowsFit('home', { cat: '' }) && nf.rowsFit('shows', { cat: 'genre-83' }) && nf.rowsFit('movies', { cat: 'genre-34399' }) && !nf.rowsFit('shows', { cat: '' }) && !nf.rowsFit('movies', { cat: 'genre-83' }) && !nf.rowsFit('new', { cat: '' }) && !nf.rowsFit('mine', { cat: '' }) && !nf.rowsFit('home', null) && !nf.rowsFit('home', { cat: 'genre-83' }), 'netflix: Home’s rows sent with another page are not taken for that page (Shows, Movies, New and My Netflix each read their own)');
+  {
+    const look = (list) => list.reduce((was, [secs, dur, edge, id = '1']) => nf.airOf(was, { id, dur, edge, at: secs * 1000 }), null);
+    check(!look([[0, 3693]]).live && look([[0, 3693, true], [0.6, 3693.6, true]]).live && !look([[0, 3693], [0.6, 3693.6]]).live && look([[0, 3693], [0.6, 3693.6], [1.2, 3694.2]]).live,
+      'netflix: a length that grows with the clock is a live broadcast, at its end after one look, behind it after two');
+    check(!look([[0, 6300], [2.4, 6300], [4.8, 6300]]).live && !look([[0, 6300, true], [0.6, 6300, true]]).live && !look([[0, 60], [2.4, 6300], [4.8, 6300]]).live && !look([[0, 6300], [2.4, 6303], [4.8, 6303]]).live,
+      'netflix: a film is not, in its credits, once its length is known, or after one correction of it');
+    const on = look([[0, 100, true], [1, 101, true], [2, 0], [3, 103]]);
+    check(on.live && look([[0, 100, true], [1, 101, true], [2, 101, true]]).live && !nf.airOf(on, { id: '2', dur: 6300, at: 9e3 }).live && nf.airOf(on, { id: '1', dur: 103.1, at: 3100 }) === on,
+      'netflix: live stays live when its length stands still or isn’t known a moment, and another title is judged afresh');
+  }
   const at = (p, h = 'www.netflix.com', m = '') => nf.signedInAt({ p, h, m });
   check(at('/browse') === true && at('/watch/80100172') === true && at('/login') === false && at('/gb/login') === false && at('/somewhere-new') === null && at('/browse', 'example.com') === null && nf.pageOf({ p: '/x', h: 'evilnetflix.com' }) === '',
     'netflix: signed in or not is read from which of Netflix’s own pages is showing (not known anywhere else)');
@@ -1980,7 +1990,30 @@ lines
 // Moving a title about in a player on the server (lib/seek.js): where it is and how long it is, read off a page made up here, and a move made in it.
 {
   const vm = await import('node:vm');
-  const { seeker, whereOf } = await import('../lib/seek.js');
+  const { seeker, whereOf, grown, unsure } = await import('../lib/seek.js');
+  // Live though its player gives it a length, on any service: that length grows. A film's doesn't, and isn't held up to tell.
+  { const it = {}, look = (secs, end, vt, id = 'a') => grown(it, id, { end, vt }, secs * 1000);
+    const first = look(0, 100, 90), ask = unsure(it, { dur: 100, end: 100, vt: 90 }), second = look(1, 101, 91), film = {};
+    grown(film, 'f', { end: 6000, vt: 60 }, 0); const quick = !unsure(film, { dur: 6000, end: 6000, vt: 60 });
+    // (What a service's page answers, before it is known to be live, says enough to look again.)
+    const src = fs.readFileSync(new URL('../lib/webvideo.js', import.meta.url), 'utf8'), made = /const out = \{ watch:[^\n]*/.exec(src);
+    check(!!made && /end: s\.end, vt: s\.vt/.test(made[0]) && unsure({ grows: { looks: 1, grew: 0 } }, { dur: 100 }) === false, 'a service’s look carries what telling live needs');
+    check(first === null && ask && second === 10 && look(2, 0, 0) === 0 && look(3, 6000, 5, 'b') === null && quick && grown(film, 'f', { end: 6000, vt: 61 }, 1000) === null, 'live told by a length that grows', { first, ask, second, quick }); }
+  // A title that has finished, told from its player: it stands at its end, its player closes, or a clip plays in its place.
+  // Not in the credits, while the next episode is waited for, paused partway, or in an advert.
+  { const { endingOf } = await import('../lib/seek.js');
+    const run = (looks) => { let was = null; for (const [secs, t, dur, more = {}] of looks) was = endingOf(was, { id: 'a', t, dur, up: true, ads: true, at: secs * 1000, ...more }); return !!(was && was.over); };
+    const up = { up: false }, no = { ads: false }, stood = (more) => [[0, 2530, 2534, more], [2, 2533, 2534, more], [4, 2533, 2534, more], [20, 2533, 2534, more]];
+    const over = { stands: run([...stood(), [32, 2533, 2534]]), film: run(stood({ film: true })), gone: run([[0, 2500, 2534], [2, 0, 0, up], [30, 0, 0, up]]),
+      clip: run([[0, 2400, 2534], [2, 1, 81], [7, 6, 81]]), clipStood: run([[0, 2400, 2534], [2, 80, 81], [4, 81, 81], [7, 81, 81]]), afterAd: run([[0, 2530, 2534], [2, 0, 0, { ad: true }], [4, 0, 0, up], [32, 0, 0, up]]),
+      clipUntold: run([[0, 2500, 2534, no], [2, 1, 200, no], [100, 99, 200, no], [250, 199, 200, no]]) };
+    const on = { waits: run(stood()), next: run([...stood(), [24, 3, 1400, { id: 'b' }], [60, 23, 1400, { id: 'b' }]]), sameAddress: run([...stood(), [24, 3, 2400], [60, 39, 2400]]),
+      advert: run([[0, 2200, 2534, no], [2, 1, 30, no], [20, 19, 30, no], [32, 30, 30, no], [34, 1, 60, no], [90, 57, 60, no], [94, 2200, 2534, no]]), advertLate: run([[0, 2400, 2534, no], [2, 1, 30, no], [34, 1, 60, no], [90, 57, 60, no], [150, 2400, 2534, no]]), advertGap: run([[0, 1200, 2534, no], [2, 1, 30, no], [30, 29, 30, no], [32, 0, 0, up], [70, 0, 0, up]]), credits: run([[0, 2400, 2534], [20, 2420, 2534]]),
+      paused: run([[0, 900, 2534], [60, 900, 2534]]), early: run([[0, 900, 2534], [2, 0, 0, up], [60, 0, 0, up]]), back: run([...stood(), [22, 2533, 2534], [24, 40, 2534], [60, 76, 2534]]), live: run([[0, 100, 101, { live: true }], [60, 160, 161, { live: true }]]) };
+    check(Object.values(over).every(Boolean) && !Object.values(on).some(Boolean), 'a title that has finished is told, and nothing else is', { over, on });
+    // (Every service that records a title looks for its end while it does.)
+    const files = ['netflix', 'webvideo', 'appletv', 'primeplay'].filter(f => !/unwatch = endWatch\(/.test(fs.readFileSync(new URL(`../lib/${f}.js`, import.meta.url), 'utf8')));
+    check(!files.length, 'every recorded service watches for a title’s end', files); }
   const page = (v, labels = []) => {
     const label = (s) => ({ textContent: s, children: [] });
     const all = (q) => q === '*' ? [v] : /video/.test(q) ? [v] : q === 'span, div, time, p' ? labels.map(label) : [];

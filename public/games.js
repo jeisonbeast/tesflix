@@ -10,7 +10,7 @@ import { touchController } from './touchpad.js';
 import { hevcSupported, playGame } from './game.js';
 import { pcInput } from './pcinput.js';
 import { HELD, backdrop, chrome, forgetPage, route } from './app.js';
-import { GAME_QUALITY, PLAY_DARK, api, pref, session, smooth, toast, view } from './core.js';
+import { GAME_QUALITY, PLAY_DARK, api, gameAsk, gameLevel, gameOptions, isXbox, lastCustom, pref, session, setCustom, smooth, toast, view } from './core.js';
 import { BRAND, ICONS } from './icons.js';
 import { SERVICES } from './services.js';
 import { skeletonGrid, skeletonRows } from './cards.js';
@@ -634,8 +634,19 @@ export async function showPsAdd() {
 export let game = null, gameTouch = null, gameInput = null;
 let gameAutoSince = 0; // when this game last started or stepped down on Auto quality (0: not on Auto)
 export let gameInfo = null; // {kind, name, where} of the game on screen, for the phones
-export const GAME_LEVELS = [['auto', 'Auto'], ['high', 'Best'], ['balanced', 'Balanced'], ['data', 'Data saver']]; // (core.js GAME_QUALITY; Settings → Playback too)
-const SWITCH = (on) => `<span class="sw${on ? ' on' : ''}" aria-hidden="true"><i></i></span>`;
+export const GAME_LEVELS = [['auto', 'Auto'], ['high', 'Best'], ['balanced', 'Balanced'], ['data', 'Data saver'], ['custom', 'Custom']]; // (core.js GAME_QUALITY; Settings → Playback too)
+const GI = (p, w = 2) => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const GM = {
+  home: GI('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>'),
+  stats: GI('<path d="M3 12h4l3-8 4 16 3-8h4"/>'),
+  quality: GI('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
+  pip: GI('<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><rect x="11.5" y="11" width="7.5" height="6" rx="1.2" fill="currentColor" stroke="none"/>'),
+  leave: GI('<path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/>', 2.2),
+  tick: GI('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 3),
+};
+const GAME_ON = { pc: 'PC', ps: 'PlayStation', xbox: 'Xbox Cloud', xhome: 'Xbox', gfn: 'GeForce NOW' };
+/** The game menu's B button (public/nav.js): what is open over the bar is put away, then the bar. */
+export let gameMenuBack = () => {};
 export const inPip = () => !!($('game') && $('game').classList.contains('pip'));
 
 // kind 'ps': id is the console. kind 'pc': id is "<pc id>:<game key>", name the
@@ -658,29 +669,54 @@ export async function openGame(kind, id, name, where, here = false) {
     <pre class="stats game-stats" id="game-stats" hidden></pre>
     <div class="game-pull" id="game-pull" aria-hidden="true"><span></span></div>
     ${soundBtn()}
-    <button class="glass-btn game-more" id="game-more" aria-label="Game menu">•••</button>
+    <button class="glass-btn game-more" id="game-more" aria-label="Game menu" aria-expanded="false">•••</button>
     <button class="game-pip-x" id="game-pip-x" aria-label="End">${CLOSE_SVG}</button>
-    <div class="game-menu glass" id="game-menu" hidden role="menu">
-      <button class="btn" data-act="resume">Resume</button>
-      <button class="btn ghost game-sw" data-act="touch">Touch controller${SWITCH(pref.get('touchPad', false))}</button>
-      <button class="btn ghost game-sw" data-act="stats">Stats${SWITCH(pref.get('gameStats', false))}</button>
-      <button class="btn ghost" data-act="pip">Picture in picture</button>
-      <div class="game-q" role="group" aria-label="Quality">${GAME_LEVELS.map(([v, l]) => `<button type="button" data-gq="${v}">${l}</button>`).join('')}</div>
-      ${pc ? `<button class="btn ghost" data-act="quit">Quit ${esc(name || 'game')}</button>` : kind === 'xbox' || kind === 'xhome' ? '<button class="btn ghost" data-act="home">Xbox button</button>' : kind === 'gfn' ? '<button class="btn ghost" data-act="home">Guide button</button>' : `<button class="btn ghost" data-act="home">PS button</button>
-      <button class="btn ghost" data-act="rest">Put ${esc(name || 'it')} to rest</button>`}
-      <button class="btn ghost danger-txt" data-act="end">End</button>
-      <p class="muted">Hold ${kind === 'ps' ? 'Create + Options' : 'View + Menu'} for the menu. Pull down to shrink.</p>
+    <div id="game-menu" hidden>
+      <div class="gm-bar">
+        <div class="gm-name"><h2>${esc(name || GAME_ON[kind])}</h2>${(where || GAME_ON[kind]) === (name || GAME_ON[kind]) ? '' : `<span>${esc(where || GAME_ON[kind])}</span>`}</div>
+        <div class="gm-acts" role="toolbar" aria-label="Game menu">
+          <div class="gm-caps">
+            ${pc ? '' : `<button class="cap" data-act="home" aria-label="${kind === 'ps' ? 'PS' : kind === 'gfn' ? 'Guide' : 'Xbox'} button">${GM.home}<span>${kind === 'ps' ? 'PS' : kind === 'gfn' ? 'Guide' : 'Xbox'}</span></button>`}
+            <button class="cap" data-act="touch" aria-label="Touch controller" aria-pressed="false">${ICONS.games}<span>Controller</span></button>
+            <button class="cap" data-act="stats" aria-pressed="false">${GM.stats}<span>Stats</span></button>
+            <button class="cap" data-act="quality" aria-haspopup="true" aria-expanded="false">${GM.quality}<span>Quality</span><span class="q-h" id="gm-q"></span></button>
+            <button class="cap" data-act="pip" aria-label="Picture in picture">${GM.pip}<span>Mini</span></button>
+          </div>
+          <div class="gm-caps"><button class="cap" data-act="leave" aria-haspopup="true" aria-expanded="false">${GM.leave}<span>Leave</span></button></div>
+        </div>
+      </div>
+      <div class="gm-pop" id="gm-pop" hidden></div>
     </div>`;
   document.body.appendChild(el);
   chrome(false);
   const msg = (t) => { if (!$('game-msg')) return; $('game-msg').hidden = !t; if (t) $('game-state').textContent = t; };
-  const menu = (open) => { $('game-menu').hidden = !open; el.classList.toggle('menu-open', open); if (!open && game) game.menuClosed(); };
+  // The menu: a bar over the foot of the game, up until it is put away (•••, a touch on the game, or B). Quality and Leave open
+  // a panel over it (`pop`: which). While it is up the controller moves in it (public/nav.js), and none of it reaches the game.
+  let pop = '';
+  const byPad = () => document.body.classList.contains('nav-on');
+  const setPop = (which) => {
+    pop = which;
+    for (const k of ['quality', 'leave']) el.querySelector(`[data-act="${k}"]`).setAttribute('aria-expanded', String(pop === k));
+    $('gm-pop').hidden = !pop;
+    if (!pop) return;
+    drawPop();
+    $('gm-pop').scrollTop = 0;
+    if (byPad()) { const b = $('gm-pop').querySelector('.gm-row[aria-checked="true"]') || $('gm-pop').querySelector('button'); if (b) b.focus({ preventScroll: true }); }
+  };
+  const menu = (open) => {
+    if (open === el.classList.contains('menu-open')) return;
+    $('game-menu').hidden = !open; setPop('');
+    el.classList.toggle('menu-open', open);
+    $('game-more').setAttribute('aria-expanded', String(open));
+    if (!open && el.contains(document.activeElement)) document.activeElement.blur();
+    if (game) { if (open) game.menuOpened(); else game.menuClosed(); }
+  };
+  gameMenuBack = () => { const was = pop; if (!was) return menu(false); setPop(''); el.querySelector(`[data-act="${was}"]`).focus({ preventScroll: true }); };
   let ending = 0; // (said why it ended, then closed: this game's screen alone, and not once it is connected again)
   const endSoon = () => { clearTimeout(ending); ending = setTimeout(() => { if ($('game') === el) closeGame(); }, 6000); };
   const setTouch = (on, keep = true) => { // (keep: remember it for the next game)
     if (keep) pref.set('touchPad', on);
-    const sw = el.querySelector('[data-act="touch"] .sw');
-    if (sw) sw.classList.toggle('on', on);
+    el.querySelector('[data-act="touch"]').setAttribute('aria-pressed', String(on));
     if (on && !gameTouch) gameTouch = touchController(el, (t) => game && game.setTouch(t), kind === 'ps' ? 'ps' : 'xbox'); // (a PlayStation gets a DualSense; the rest are played as an Xbox pad)
     if (!on && gameTouch) { gameTouch.destroy(); gameTouch = null; }
   };
@@ -689,8 +725,7 @@ export async function openGame(kind, id, name, where, here = false) {
   let statsTimer = null;
   const setStats = (on) => {
     pref.set('gameStats', on);
-    const sw = el.querySelector('[data-act="stats"] .sw');
-    if (sw) sw.classList.toggle('on', on);
+    el.querySelector('[data-act="stats"]').setAttribute('aria-pressed', String(on));
     clearInterval(statsTimer); statsTimer = null;
     const box = $('game-stats');
     if (!box) return;
@@ -719,33 +754,55 @@ export async function openGame(kind, id, name, where, here = false) {
     };
     draw(); statsTimer = setInterval(draw, 1000);
   };
-  $('game-more').onclick = () => menu($('game-menu').hidden);
+  $('game-more').onclick = () => menu(!el.classList.contains('menu-open'));
   // The quality, as in Settings → Playback and kept for the next game too. A PC or PlayStation is connected to again at it (its
   // game goes on); Xbox takes the data limit at once and the picture's size with its next game; GeForce NOW all with the next.
-  const drawQ = () => { const now = GAME_QUALITY[pref.get('gameQuality', 'auto')] ? pref.get('gameQuality', 'auto') : 'auto'; el.querySelectorAll('[data-gq]').forEach(b => { b.classList.toggle('on', b.dataset.gq === now); b.setAttribute('aria-pressed', String(b.dataset.gq === now)); }); };
   let again = null; // (set once it is connected: goes round again at the quality chosen)
+  const drawQ = () => { $('gm-q').textContent = GAME_LEVELS.find(([v]) => v === gameLevel())[1]; };
   drawQ();
-  el.querySelector('.game-q').onclick = (e) => {
-    const b = e.target.closest('[data-gq]'); if (!b || b.classList.contains('on')) return;
-    const was = GAME_QUALITY[pref.get('gameQuality', 'auto')] || GAME_QUALITY.high, v = b.dataset.gq, q = GAME_QUALITY[v] || GAME_QUALITY.high;
-    pref.set('gameQuality', v); drawQ();
-    if (kind === 'xbox' || kind === 'xhome') { if (game) game.rate({ kbps: q.kbps, auto: v === 'auto' }); toast(was.height === q.height ? `Up to ${q.kbps / 1000} Mb/s` : `Up to ${q.kbps / 1000} Mb/s now, ${q.height}p from your next game`); }
-    else if (kind === 'gfn') toast('From your next game');
-    else if (again) { menu(false); again(); }
+  // (An Xbox always sends 60, so its choices are told apart by the data they take.)
+  const about = (v) => { const q = GAME_QUALITY[v], o = gameOptions(); return v === 'auto' ? 'Follows your connection' : q ? `${q.height}p, ${isXbox(kind) ? `${q.kbps / 1000} Mb/s` : q.fps}` : gameLevel() === 'custom' ? `${o.height}p${isXbox(kind) ? '' : `, ${o.fps}`}` : ''; };
+  const seg = (k, now, list) => `<div class="seg sm" role="radiogroup" data-opt="${k}">${list.map(([v, l]) => `<button type="button" role="radio" data-v="${v}" class="${now === v ? 'on' : ''}" aria-checked="${now === v}">${l}</button>`).join('')}</div>`;
+  const drawPop = (focus) => {
+    const now = gameLevel(), o = gameOptions(), row = (act, label, cls = '') => `<button type="button" class="gm-row${cls}" data-act="${act}"><span>${label}</span></button>`;
+    $('gm-pop').innerHTML = pop === 'leave' ? `<div class="gm-list">${row('end', 'Stop streaming')}${pc ? row('quit', 'Quit game', ' red') : kind === 'ps' ? row('rest', 'Rest mode', ' red') : ''}</div>`
+      : `<h2>Quality</h2><div class="gm-list" role="radiogroup" aria-label="Quality">${GAME_LEVELS.map(([v, l]) => `<button type="button" class="gm-row" role="radio" aria-checked="${v === now}" data-gq="${v}">${GM.tick}<span>${l}</span><em>${about(v)}</em></button>`).join('')}</div>
+      ${now !== 'custom' ? '' : `<div class="gm-list gm-cust"><div>Resolution${seg('height', o.height, [[1080, '1080p'], [720, '720p']])}</div>
+        ${isXbox(kind) ? '' : `<div>Frames a second${seg('fps', o.fps, [[60, '60'], [30, '30']])}</div>`}
+        ${kind === 'gfn' ? '' : `<label>Adjust to my connection<input type="checkbox" class="switch" id="gm-fit" ${o.fit ? 'checked' : ''}></label>`}</div>`}`;
+    const f = focus && $('gm-pop').querySelector(focus); if (f) f.focus({ preventScroll: true });
   };
+  const chosen = (was) => {
+    drawQ();
+    const q = gameAsk();
+    if (JSON.stringify(q) === JSON.stringify(was)) return;
+    if (isXbox(kind)) { if (game) game.rate({ kbps: q.kbps, auto: q.auto }); toast(`Up to ${q.kbps / 1000} Mb/s${was.height === q.height ? '' : ` now, ${q.height}p from your next game`}`); }
+    else if (kind === 'gfn') toast('From your next game');
+    else if (again) again();
+  };
+  $('gm-pop').onclick = (e) => {
+    const b = e.target.closest('button'), was = gameAsk(); if (!b) return;
+    const o = b.closest('[data-opt]');
+    if (o) { setCustom({ ...gameOptions(), [o.dataset.opt]: Number(b.dataset.v) }); drawPop(`[data-opt="${o.dataset.opt}"] .on`); return chosen(was); }
+    const v = b.dataset.gq; if (!v) return;
+    if (v === 'custom') { if (gameLevel() !== 'custom') setCustom(lastCustom()); drawPop('[data-gq="custom"]'); $('gm-pop').scrollTop = $('gm-pop').scrollHeight; }
+    else { pref.set('gameQuality', v); gameMenuBack(); }
+    chosen(was);
+  };
+  $('gm-pop').onchange = (e) => { if (e.target.id !== 'gm-fit') return; const was = gameAsk(); setCustom({ ...gameOptions(), fit: e.target.checked }); chosen(was); };
   // A touch anywhere off the open menu closes it, and goes no further (it isn't a click in the game).
-  el.addEventListener('pointerdown', (e) => { if ($('game-menu').hidden || e.target.closest('#game-menu, #game-more')) return; e.preventDefault(); e.stopPropagation(); menu(false); }, true);
+  el.addEventListener('pointerdown', (e) => { if (!el.classList.contains('menu-open') || e.target.closest('.gm-caps, .gm-pop, #game-more')) return; e.preventDefault(); e.stopPropagation(); menu(false); }, true);
   $('game-pip-x').onclick = (e) => { e.stopPropagation(); closeGame(); };
   $('game-menu').onclick = (e) => {
     const act = e.target.closest('[data-act]') && e.target.closest('[data-act]').dataset.act;
     if (!act) return;
-    if (act === 'resume') menu(false);
-    if (act === 'touch') setTouch(!pref.get('touchPad', false));
+    if (act === 'quality' || act === 'leave') setPop(pop === act ? '' : act);
+    if (act === 'touch') setTouch(!gameTouch);
     if (act === 'stats') setStats(!pref.get('gameStats', false));
     if (act === 'pip') { menu(false); pulledAt = Date.now(); gamePip(true); } // (this same tap reaches the picture next: it must not open it again)
     if (act === 'home') { game && game.send('home'); menu(false); }
     if (act === 'rest') { game && game.send('rest'); closeGame(); }
-    if (act === 'quit') { game && game.quit(); closeGame(); } // End leaves a PC game running, to pick up later
+    if (act === 'quit') { game && game.quit(); closeGame(); } // (Stop streaming leaves a PC game running, to pick up later)
     if (act === 'end') closeGame();
   };
   // In picture-in-picture, a tap on the little window brings it back.
@@ -755,7 +812,7 @@ export async function openGame(kind, id, name, where, here = false) {
   // Pull down from the top of the screen to shrink the game into a corner.
   let pull = null;
   el.addEventListener('pointerdown', (e) => {
-    if (inPip() || !$('game-menu').hidden || e.target.closest('.tpad svg, button')) return;
+    if (inPip() || el.classList.contains('menu-open') || e.target.closest('.tpad svg, button')) return;
     const top = el.getBoundingClientRect().top;
     if (e.clientY - top > ((pc || kind === 'gfn') && !pref.get('touchPad', false) ? 28 : Math.max(90, innerHeight * 0.18))) return; // on a PC the screen is also a mouse: only the top edge pulls
     pull = { y: e.clientY, id: e.pointerId };
@@ -802,20 +859,20 @@ export async function openGame(kind, id, name, where, here = false) {
     if (!pc) msg('Connecting…');
     const hevc = await hevcSupported();
     // Quality: one of the three steps when forced; otherwise Auto (see autoGameLevel in core.js).
-    let forced = pref.get('gameQuality', 'auto'), auto = !GAME_QUALITY[forced];
-    // On Auto the server fits the picture to the connection as the game goes, with no connecting again
+    let forced = gameLevel(), auto = forced === 'auto', ask = gameAsk();
+    // On Auto (and Custom that follows the connection) the server fits the picture to the connection as the game goes, with no connecting again
     // (lib/games/relay.js): the game is asked for at its best. GeForce NOW's picture never passes through
     // the server (NVIDIA fits it itself), so its Auto still picks a step for the whole game.
-    let fitted = auto && kind !== 'gfn';
-    let level = fitted ? GAME_STEPS[0] : auto ? autoGameLevel(pref.get('gameAuto', null)) : forced;
+    let fitted = ask.auto && kind !== 'gfn';
+    let level = !auto ? forced : fitted ? GAME_STEPS[0] : autoGameLevel(pref.get('gameAuto', null));
     if (auto && !fitted) { pref.set('gameAuto', { level, dropped: false, good: false }); gameAutoSince = Date.now(); }
-    let swapping = false;
+    let swapping = false, asked = '';
     const connect = () => {
       game = playGame($('game-screen'), {
-        kind, id, hevc, auto: fitted, car: carId, quiet: quietNow(), ...GAME_QUALITY[level],
-        ...(pc ? { openText: startText, startingText: `Connecting to ${where || 'your PC'}…` } : kind === 'xbox' ? { openText: `Starting ${name || 'the game'} on Xbox…`, startingText: 'Waiting for an Xbox server…' } : kind === 'xhome' ? { openText: `Connecting to ${name || 'your Xbox'}…`, startingText: `Connecting to ${name || 'your Xbox'}…` } : kind === 'gfn' ? { openText: 'Connecting to GeForce NOW…', socket: () => gfnSocket({ kbps: GAME_QUALITY[level].kbps, car: carId, name }) } : {}),
+        kind, id, hevc, car: carId, quiet: quietNow(), ...(auto ? GAME_QUALITY[level] : ask), auto: fitted,
+        ...(pc ? { openText: startText, startingText: `Connecting to ${where || 'your PC'}…` } : kind === 'xbox' ? { openText: `Starting ${name || 'the game'} on Xbox…`, startingText: 'Waiting for an Xbox server…' } : kind === 'xhome' ? { openText: `Connecting to ${name || 'your Xbox'}…`, startingText: `Connecting to ${name || 'your Xbox'}…` } : kind === 'gfn' ? { openText: 'Connecting to GeForce NOW…', socket: () => gfnSocket({ kbps: (auto ? GAME_QUALITY[level] : ask).kbps, car: carId, name }) } : {}),
         onState: msg,
-        onMenu: () => { if (inPip()) gamePip(false); menu(true); },
+        onMenu: () => { if (inPip()) gamePip(false); document.body.classList.add('nav-on'); menu(true); el.querySelector('#game-menu button').focus({ preventScroll: true }); },
         // The connection can't keep up: on Auto, connect again one step lower (the game itself keeps running).
         onSlow: () => {
           const i = GAME_STEPS.indexOf(level);
@@ -835,17 +892,19 @@ export async function openGame(kind, id, name, where, here = false) {
           else closeGame();
         },
       });
+      if (el.classList.contains('menu-open')) game.menuOpened();
+      asked = JSON.stringify(ask);
       game.unlockAudio();
       if (gameInput) { try { gameInput.destroy(); } catch {} gameInput = null; }
-      if (pc || kind === 'gfn') gameInput = pcInput($('game-screen'), game, () => !inPip() && !!$('game-menu') && $('game-menu').hidden && !pref.get('touchPad', false));
+      if (pc || kind === 'gfn') gameInput = pcInput($('game-screen'), game, () => !inPip() && !!$('game') && !$('game').classList.contains('menu-open') && !pref.get('touchPad', false));
     };
     connect();
     let soon = 0;
     again = () => { clearTimeout(soon); soon = setTimeout(round, 600); }; // (a moment, for someone going along the choices: each is a connection made)
     const round = () => {
-      if ($('game') !== el) return;
+      if ($('game') !== el || asked === JSON.stringify(gameAsk())) return; // (gone back to what it is at)
       clearTimeout(ending); $('game-msg').classList.remove('ended');
-      forced = pref.get('gameQuality', 'auto'); auto = !GAME_QUALITY[forced]; fitted = auto && kind !== 'gfn'; level = auto ? GAME_STEPS[0] : forced;
+      forced = gameLevel(); auto = forced === 'auto'; ask = gameAsk(); fitted = ask.auto; level = auto ? GAME_STEPS[0] : forced;
       swapping = true;
       try { if (game) game.stop(); } catch {}
       swapping = false;
@@ -867,7 +926,7 @@ function gamePip(on) {
   if (!el) return;
   el.classList.toggle('pip', on);
   if (on && gameInput) gameInput.resetZoom(); // the small picture shows the whole screen
-  if (on) { $('game-menu').hidden = true; route(); }
+  if (on) route();
   else chrome(false);
   publishState(true);
 }

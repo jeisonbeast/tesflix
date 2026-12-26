@@ -453,6 +453,12 @@ await wait(300);
   await fol.req('POST', '/api/car/follow-ask', { car: FOL, lead: CAR });
   await car.req('POST', '/api/car/follow-answer', { car: CAR, id: FOL, allow: true });
   await wait(150);
+  // A follower's picture that ran dry is told to its main screen, whatever its level, and to no other.
+  { const dry = () => (carHeard.join('').match(/event: dry\n/g) || []).length, n0 = dry();
+    const a = (await fol.req('POST', '/api/car/follow', { car: FOL, dry: true })).status; await wait(100); const n1 = dry();
+    const b = (await tab.req('POST', '/api/watch/cmd', { type: 'dry' })).status; await wait(100); const n2 = dry();
+    const c = (await car.req('POST', '/api/car/follow', { car: CAR, dry: true })).status; await wait(100);
+    ok(a === 204 && b === 204 && c === 204 && n1 === n0 + 1 && n2 === n0 + 2 && dry() === n2 && remoteMod.leadOf(FOL) === CAR, `a following screen and a device that ran dry each tell the main screen; it still follows (${[a, b, c, n1 - n0, n2 - n1]})`); }
   // A device joined from a screen that itself follows: Choose stays capped (Watch there, as phase 1 had it); on a following
   // screen's own (not a main screen), at most Control.
   { const dv = { id: 'x', car: FOL, who: { uid: 'owner' }, level: 'choose' };

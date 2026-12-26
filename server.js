@@ -54,6 +54,7 @@ import * as ytchannel from './lib/ytchannel.js';
 import * as guestgames from './lib/guestgames.js';
 import * as telemetry from './lib/games/telemetry.js';
 import * as sessions from './lib/sessions.js';
+import * as pace from './lib/pace.js';
 import * as who from './lib/who.js';
 import * as friends from './lib/friends.js';
 import { WebSocketServer } from 'ws';
@@ -93,7 +94,7 @@ for (const level of ['error', 'warn']) {
   };
 }
 
-const VERSION = '1.5.0';
+const VERSION = '1.5.2';
 for (const w of config.warnings) console.error(`Settings: ${w}`);
 if (notify.misconfigured()) console.error('Settings: NOTIFY_URL isn’t a web address; no notifications will be sent');
 if (notify.unknownEvents().length) console.error(`Settings: NOTIFY_EVENTS has ${notify.unknownEvents().join(', ')}, which isn’t one of ${Object.keys(notify.KINDS).join(', ')}`);
@@ -1114,7 +1115,7 @@ app.get('/api/car/mirror/view', wrap(async (req, res) => {
   if (!v || v.uid !== String(req.who.uid)) return res.status(409).json({ error: 'Not following a multi-view', code: 'NOT_FOLLOWING' });
   viewEvents(v, req, res, multiview.stateOf, (r) => { const let_go = remote.holdStream(fid, () => { if (!r.writableEnded) r.end(); }); r.once('close', let_go); });
 }));
-app.post('/api/car/follow', (req, res) => { const b = req.body || {}; remote.setOnItsOwn(myScreen(req), !b.on, b.on ? str(b.lead, 64) : ''); res.status(204).end(); });
+app.post('/api/car/follow', (req, res) => { const b = req.body || {}; if (b.dry) { const lead = remote.leadOf(myScreen(req)); if (lead) remote.toScreens(lead, 'dry', {}); } else remote.setOnItsOwn(myScreen(req), !b.on, b.on ? str(b.lead, 64) : ''); res.status(204).end(); });
 // The main screens this following screen may choose from (the picker: public/follow.js), and a recent still of what one
 // plays: any main screen of its own account (the same person's sign-in, and TesFlix's own
 // pictures), never another account's. Following one still asks first, on any network (mayFollow).
@@ -1668,6 +1669,7 @@ app.get('/api/prime/search', primeOn((req) => primeplay.search(str(req.query.q, 
 app.get('/api/src/prime/item/:id', primeOn(async (req) => ({ type: 'movie', title: 'Amazon Prime Video', relay: true, top: primeplay.TOP, ...(await primeplay.timing(req.params.id)), quality: prime.quality(), ...primeplay.info(req.params.id, Number(req.query.at) || 0) })));
 app.post('/api/prime/seek', primeOn((req) => primeplay.seek(str((req.body || {}).id, 40), (req.body || {}).t))); // move the title playing (the vehicle's player's time bar)
 app.post('/api/prime/control', primeOn((req) => primeplay.control(str((req.body || {}).id, 40), !!(req.body || {}).play))); // play or pause it
+app.get('/api/prime/playing', primeOn(() => primeplay.finished())); // whether the title has finished, as its recording ends
 app.get('/api/prime/subs', primeOn((req) => primeplay.subs(str(req.query.id, 40), req.query.fresh === '1'))); // its own subtitles and audio languages
 app.post('/api/prime/subs', primeOn((req) => primeplay.setSubs(str((req.body || {}).id, 40), str((req.body || {}).kind, 8), str((req.body || {}).track, 200))));
 
@@ -1702,6 +1704,7 @@ app.get('/api/src/appletv/next/:id', (req, res) => res.json({ next: null }));
 app.get('/api/src/appletv/item/:id', appletvOn(async (req) => ({ type: 'movie', title: 'Apple TV', relay: true, top: appletv.TOP, ...(await appletv.timing(req.params.id)), quality: appletv.quality(), ...appletv.info(req.params.id) })));
 app.post('/api/appletv/seek', appletvOn((req) => appletv.seek(str((req.body || {}).id, 400), (req.body || {}).t))); // move the title playing (the vehicle's player's time bar)
 app.post('/api/appletv/control', appletvOn((req) => appletv.control(str((req.body || {}).id, 400), !!(req.body || {}).play))); // play or pause it
+app.get('/api/appletv/playing', appletvOn(() => appletv.finished())); // whether the title has finished, as its recording ends
 app.get('/api/appletv/subs', appletvOn((req) => appletv.subs(str(req.query.id, 400), req.query.fresh === '1'))); // its own subtitles and audio languages
 app.post('/api/appletv/subs', appletvOn((req) => appletv.setSubs(str((req.body || {}).id, 400), str((req.body || {}).kind, 8), str((req.body || {}).track, 200))));
 
@@ -2034,7 +2037,7 @@ app.get('/api/src/netflix/item/:id', wrap(async (req, res) => {
   const now = await netflix.playingSoon();
   if (!now.has) return res.status(409).json({ error: 'Nothing is playing on Netflix. Start a film, then watch it here.' });
   const top = await topOf(now, () => netflix.playing());
-  res.json({ type: now.episode ? 'episode' : 'movie', title: now.title || 'Netflix', grandparent: now.show || '', parentIndex: now.season || null, index: now.episode || null, live: !(now.dur > 0), duration: now.dur || 0, viewOffset: now.t || 0, top, thumb: netflix.openedArt() || undefined, tracks: { audio: [], subs: [] } });
+  res.json({ type: now.episode ? 'episode' : 'movie', title: now.title || 'Netflix', grandparent: now.show || '', parentIndex: now.season || null, index: now.episode || null, live: !(now.dur > 0), duration: now.dur || 0, viewOffset: now.live ? 0 : now.t || 0, top, topSeen: true, thumb: netflix.openedArt() || undefined, tracks: { audio: [], subs: [] } });
 }));
 app.get('/api/src/netflix/next/:id', (req, res) => res.json({ next: null })); // (Netflix goes on to the next episode by itself)
 app.post('/api/src/netflix/progress', (req, res) => res.status(204).end()); // (Netflix keeps its own place)
@@ -2046,7 +2049,7 @@ app.get('/api/src/:sk/item/:id', (req, res, next) => {
     const now = await s.playingSoon();
     if (!now.has) return res.status(409).json({ error: `Nothing is playing on ${s.name}. Start something, then watch it here.` });
     const top = await topOf(now, () => s.playing(), s.spec.top);
-    res.json({ type: 'movie', title: now.title || s.name, live: !(now.dur > 0), duration: now.dur || 0, viewOffset: now.live ? 0 : now.t || 0, top, ...(now.station ? { station: now.station } : {}), ...(now.live && now.back ? { began: Date.now() - Math.round(now.back * 1000) } : {}), thumb: relayed.picUrl(s.id, s.openedArt()) || s.openedArt() || undefined, tracks: { audio: [], subs: [] } }); // (ours where it can be: what the vehicle shows is passed on to phones)
+    res.json({ type: 'movie', title: now.title || s.name, live: !(now.dur > 0), duration: now.dur || 0, viewOffset: now.live ? 0 : now.t || 0, top, topSeen: !s.spec.top, ...(now.station ? { station: now.station } : {}), ...(now.live && now.back ? { began: Date.now() - Math.round(now.back * 1000) } : {}), thumb: relayed.picUrl(s.id, s.openedArt()) || s.openedArt() || undefined, tracks: { audio: [], subs: [] } }); // (ours where it can be: what the vehicle shows is passed on to phones)
   })(req, res);
 });
 app.get('/api/src/:sk/next/:id', (req, res, next) => (WEB.has(req.params.sk) ? res.json({ next: null }) : next()));
@@ -2183,7 +2186,7 @@ app.post('/api/health', (req, res) => {
   if (b.music || (b.sid && b.done === false)) playbacks.pop(); // (music, or (still going: only the session is brought up to date)
   if (playbacks.length > 30) playbacks.shift();
   // (a page from before sessions sends no id: each of its reports is a session that has ended)
-  sessions.note({ ...b, sid: b.sid || crypto.randomBytes(9).toString('base64url'), done: b.done !== false, kind: b.music ? 'music' : 'video', svc: t(b.kind), who: w.role === 'friend' ? `friend:${w.uid}` : 'owner', car: String(req.get('x-tc-car') || '').slice(0, 12), build: b.build });
+  sessions.note({ ...b, pace: b.music ? null : pace.since(paceKey(req, req.get('x-tc-car')), Date.now() - n(b.secs, 1e6) * 1000 - 10e3), sid: b.sid || crypto.randomBytes(9).toString('base64url'), done: b.done !== false, kind: b.music ? 'music' : 'video', svc: t(b.kind), who: w.role === 'friend' ? `friend:${w.uid}` : 'owner', car: String(req.get('x-tc-car') || '').slice(0, 12), build: b.build });
   res.status(204).end();
 });
 // The steering-wheel presses the check page received lately, for the owner to read after a drive.
@@ -2475,9 +2478,11 @@ app.get('/api/stream/test', (req, res) => {
   sendStream(req, res, args, { duration: 600, start, speed: speedOf(req.query.speed), mode: `transcode:${settings.encoder}`, height: Math.min(720, lim.maxHeight) });
 });
 
+const paceKey = (req, car) => `${req.who && req.who.role === 'friend' ? req.who.uid : 'owner'}|${String(car || '').slice(0, 64)}`;
 app.get('/api/stream/:sk/:id', wrap((req, res) => streamRoute(req, res)));
 async function streamRoute(req, res) {
   if (outOfData(res)) return; // (whichever service the video is from)
+  pace.watch(res, paceKey(req, req.query.car));
   if (req.params.sk === 'netflix') return netflix.streamFilm(req, res);
   if (WEB.has(req.params.sk)) return WEB.get(req.params.sk).streamFilm(req, res);
   if (req.params.sk === 'ytv') return ytvplay.stream(req, res, req.params.id);
